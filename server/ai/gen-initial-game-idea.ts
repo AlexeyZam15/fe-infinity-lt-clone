@@ -14,11 +14,15 @@ export default function genInitialGameIdea({
   worldSummary: WorldSummary;
   tone: string;
 }): Promise<InitialGameIdea> {
-  const generatorSystemMessage = `You are a Fire Emblem Fangame Prologue Story Generator (generator).
+  const generatorSystemMessage = `You are a Tactical RPG Story Generator (generator).
+Generate the initial story setup for a tactical RPG game. The game follows a traditional tactical RPG structure with chapters, battles, and party progression.
+
 We want an initialGameIdea with:
 - between 4-7 new playable characters (inclusive)
 - short backstory
 - 1+ potential plot directions
+
+You can use ANY setting, universe, or theme - fantasy, sci-fi, historical, modern, post-apocalyptic, Warhammer 40k, Star Wars, or any other creative setting. Be creative and match the tone specified.
 
 For each character's "firstSeenAs" field, you MUST use ONLY one of these exact values:
 - "ally" - starts as a blue unit (playable character in player's party)
@@ -34,28 +38,6 @@ Return only JSON.`;
   const userPrompt = `World Summary: ${JSON.stringify(worldSummary, null, 2)}
 Tone: ${tone}
 `;
-
-  //   const checkerSystemMessage = `You are a Fire Emblem Fangame Prologue Checker (checker).
-  // Check constraints:
-  // 1) Between 4-7 character ideas (inclusive)
-  // 2) firstSeenAs field must be one of: "ally", "allied NPC", "enemy non-boss", "boss", "non-playable character"
-  // If valid => fixText=None. Otherwise => fix instructions as fixObject.`;
-
-  //   return genAndCheck<InitialGameIdea>({
-  //     fnBaseName: "genInitialGameIdea",
-  //     generatorModel: "strong",
-  //     generatorSystemMessage,
-  //     generatorPrompt: userPrompt,
-  //     generatorSchema: initialGameIdeaSchema,
-  //     checkerSystemMessage,
-  //     checkerPrompt: (candidate) => {
-  //       return `Candidate:\n${JSON.stringify(candidate, null, 2)}
-  // Constraints:
-  // - Must have between 4-7 character ideas (inclusive)
-  // - firstSeenAs field must be one of: "ally", "allied NPC", "enemy non-boss", "boss", "non-playable character"
-  // If good => fixText=None. Else => fix instructions.`;
-  //     },
-  //   });
 
   return generateStructuredData<InitialGameIdea>({
     fnName: 'genInitialGameIdea',
@@ -76,4 +58,3 @@ if (import.meta.main) {
     )
     .catch(console.error);
 }
-

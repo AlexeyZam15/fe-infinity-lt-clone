@@ -1,0 +1,69 @@
+import { Game } from "@/types/game";
+
+export type LoadingAction =
+  | "play"
+  | "generate"
+  | "delete"
+  | "test"
+  | "regenerate"
+  | "editor"
+  | null;
+
+export interface GameDetailState {
+  data: {
+    success: boolean;
+    game?: Game;
+    error?: string;
+    creationError?: string;
+  } | null;
+  loading: boolean;
+  creationError: string | null;
+  loadingAction: LoadingAction;
+  newGameModalOpen: boolean;
+  dialogOpen: boolean;
+  confirmNextChapterOpen: boolean;
+  confirmRegenerateOpen: boolean;
+  generatingChapterModalOpen: boolean;
+  generationError: string | null;
+  oldChapterCount: number | null;
+  deletingFailedGame: boolean;
+  fixGameBugsModalOpen: boolean;
+}
+
+export interface GameDetailContextType {
+  nid: string | undefined;
+  state: GameDetailState;
+  actions: GameDetailActions;
+  derived: GameDetailDerived;
+}
+
+export interface GameDetailActions {
+  setData: React.Dispatch<React.SetStateAction<GameDetailState["data"]>>;
+  setLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  setCreationError: React.Dispatch<React.SetStateAction<string | null>>;
+  setLoadingAction: React.Dispatch<React.SetStateAction<LoadingAction>>;
+  setNewGameModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setConfirmNextChapterOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setConfirmRegenerateOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setGeneratingChapterModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setGenerationError: React.Dispatch<React.SetStateAction<string | null>>;
+  setOldChapterCount: React.Dispatch<React.SetStateAction<number | null>>;
+  setDeletingFailedGame: React.Dispatch<React.SetStateAction<boolean>>;
+  setFixGameBugsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  handlePlay: () => Promise<void>;
+  handleConfirmNextChapter: () => Promise<void>;
+  handleConfirmRegenerate: () => Promise<void>;
+  handleGenerateNextChapter: () => void;
+  handleTestGeneration: () => Promise<void>;
+  handleConfirmDelete: () => Promise<void>;
+  handleReturnHome: () => Promise<void>;
+  handleOpenInEditor: () => Promise<void>;
+  handleFixGameBugs: () => void;
+  handleCloseGenerationError: () => void;
+}
+
+export interface GameDetailDerived {
+  disabled: boolean;
+  isNew: boolean;
+}

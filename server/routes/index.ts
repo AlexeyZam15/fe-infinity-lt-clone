@@ -21,21 +21,18 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
         // Handle OpenAI API key
         if (body.openaiApiKey && typeof body.openaiApiKey === "string") {
           setApiKey(body.openaiApiKey);
-          // Remove the API key from the request body to prevent logging
           delete body.openaiApiKey;
         }
 
         // Handle Anthropic API key
         if (body.anthropicApiKey && typeof body.anthropicApiKey === "string") {
           setApiKey(body.anthropicApiKey);
-          // Remove the API key from the request body to prevent logging
           delete body.anthropicApiKey;
         }
       }
     }
   } catch (error) {
     console.error("Error processing API keys:", error);
-    // Continue even if API key processing fails
   }
 
   await next();
@@ -72,44 +69,35 @@ export async function handleRequest(req: Request): Promise<Response> {
   // Process API keys from query parameters for GET/HEAD requests
   if (req.method === "GET" || req.method === "HEAD") {
     try {
-      // Check for API key in URL query parameters
       const openaiApiKey = url.searchParams.get("openaiApiKey");
 
       if (openaiApiKey) {
         if (openaiApiKey.trim() === "") {
-          // If empty string is passed, treat as reset request
           setApiKey("");
         } else {
           setApiKey(openaiApiKey);
         }
-
-        // Remove the parameter to avoid exposing the key in logs
         url.searchParams.delete("openaiApiKey");
       }
     } catch (error) {
       console.error("Error processing API key from query parameters:", error);
-      // Continue even if processing fails
     }
   }
 
   // Process API key for POST/PUT requests
   if (req.method === "POST" || req.method === "PUT") {
     try {
-      // Clone the request to avoid consuming the body
       const reqClone = req.clone();
       const contentType = req.headers.get("content-type");
 
       if (contentType && contentType.includes("application/json")) {
         const body = await reqClone.json();
 
-        // Check for and process API key
         if (body && typeof body === "object") {
-          // Handle OpenAI API key
           if ("openaiApiKey" in body) {
             const openaiApiKey = body.openaiApiKey;
             if (typeof openaiApiKey === "string") {
               if (openaiApiKey.trim() === "") {
-                // If empty string is passed, treat as reset request
                 setApiKey("");
               } else {
                 setApiKey(openaiApiKey);
@@ -120,14 +108,12 @@ export async function handleRequest(req: Request): Promise<Response> {
       }
     } catch (error) {
       console.error("Error processing API key:", error);
-      // Continue even if processing fails
     }
   }
 
   // Process the request and get the response
   let response: Response;
 
-  // Add health check endpoint
   if (req.method === "GET" && url.pathname === "/health") {
     response = handleHealthCheck();
   } else if (
@@ -145,40 +131,35 @@ export async function handleRequest(req: Request): Promise<Response> {
   ) {
     response = await handleUnitPlacement(req);
   } else if (req.method === "GET" && url.pathname === "/ping") {
-    // "Ping" route
     response = await handlePing();
   } else if (req.method === "GET" && url.pathname === "/check-update") {
-    // Add check-update route
     const { handleCheckUpdate } = await import("./check-update.ts");
     response = await handleCheckUpdate(req);
   } else if (req.method === "GET" && url.pathname === "/games") {
     const { handleListGames } = await import("./list-games.ts");
     response = await handleListGames(req);
   } else if (req.method === "GET" && /^\/games\/[^/]+$/.test(url.pathname)) {
-    // GET /games/<nid> for a single game
     const { handleGetGame } = await import("./get-game.ts");
     response = await handleGetGame(req);
   } else if (
     req.method === "GET" && url.pathname === "/test-similarity-search"
   ) {
-    // Test similarity search route
     const { handleTestSimilaritySearch } = await import(
       "./test-similarity-search.ts"
     );
     response = await handleTestSimilaritySearch(req);
   } else if (req.method === "POST" && url.pathname === "/test-api-key") {
-    // Test OpenAI API key route
     const { handleTestApiKey } = await import("./test-api-key.ts");
     response = await handleTestApiKey(req);
   } else if (req.method === "POST" && url.pathname === "/create-game") {
-    // "Create Game" route
     response = await handleCreateGame(req);
+  } else if (req.method === "POST" && url.pathname === "/resume-game") {
+    const { handleResumeGame } = await import("./create-game.ts");
+    response = await handleResumeGame(req);
   } else if (req.method === "POST" && url.pathname === "/generate-story") {
-    // Generate a new story idea (title, description, tone)
     const { handleGenerateStory } = await import("./generate-story.ts");
     response = await handleGenerateStory(req);
   } else if (req.method === "POST" && url.pathname === "/add-mock-game") {
-    // Add mock game route
     const { handleAddMockGame } = await import("./add-mock-game.ts");
     response = await handleAddMockGame(req);
   } else if (req.method === "POST" && url.pathname === "/run-game") {
@@ -224,14 +205,10 @@ export async function handleRequest(req: Request): Promise<Response> {
     );
     response = await handleTestChapterGeneration(req);
   } else {
-    // Default route
     response = new Response("Not Found", { status: 404 });
   }
 
-  // Get the existing headers from the response
   const headers = new Headers(response.headers);
-
-  // Add CORS headers to the response
   headers.set("Access-Control-Allow-Origin", "*");
   headers.set(
     "Access-Control-Allow-Methods",
@@ -239,7 +216,6 @@ export async function handleRequest(req: Request): Promise<Response> {
   );
   headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
-  // Return a new response with the same body, status, and updated headers
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -248,7 +224,6 @@ export async function handleRequest(req: Request): Promise<Response> {
 }
 
 if (import.meta.main) {
-  // Example usage for local testing
   const request = new Request("https://example.com/ping", { method: "GET" });
   handleRequest(request).then(async (res) => {
     console.log("Test route responded with:", await res.text());

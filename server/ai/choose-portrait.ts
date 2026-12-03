@@ -5,6 +5,25 @@ import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 import similaritySearch from "@/vector-db/similarity-search.ts";
 import { VectorType } from "@/vector-db/types/vector-type.ts";
 
+// Вспомогательная функция для выбора стандартного портрета, если поиск не дал результатов
+function getFallbackPortrait(gender: string, usedPortraits: string[], logger: any): string {
+  const malePortraits = ["Man1", "Man2", "Man3", "OldMan1"];
+  const femalePortraits = ["Woman1", "Woman2"];
+
+  const options = gender === "male" ? malePortraits : femalePortraits;
+  const available = options.filter(p => !usedPortraits.includes(p));
+
+  if (available.length > 0) {
+    const chosen = available[Math.floor(Math.random() * available.length)];
+    logger.warn(`Используем fallback (generic) портрет: ${chosen}`);
+    return chosen;
+  }
+
+  // Если каким-то чудом все базовые портреты уже заняты, просто переиспользуем первый
+  logger.warn(`Все generic портреты заняты, переиспользуем ${options[0]}`);
+  return options[0];
+}
+
 export default async function choosePortrait({
   characterIdea,
   usedPortraits,
@@ -34,10 +53,11 @@ export default async function choosePortrait({
     });
 
     if (!results.length) {
-      logger.warn("No portrait results found for search query", {
+      logger.warn("No portrait results found for search query, using fallback", {
         query,
       });
-      throw new Error("No portrait matches found.");
+      // Вместо падения с ошибкой возвращаем заглушку
+      return getFallbackPortrait(characterIdea.gender, usedPortraits, logger);
     }
 
     // Try each result in order of similarity until finding an unused one
@@ -54,12 +74,11 @@ export default async function choosePortrait({
       limit *= 2; // Double the search space
       if (limit > 50) {
         // Safety limit to prevent excessive searches
-        logger.warn("Exhausted portrait search after reaching limit=50", {
+        logger.warn("Exhausted portrait search after reaching limit=50, using fallback", {
           query,
         });
-        throw new Error(
-          "No unused portrait matches found after extensive search."
-        );
+        // Вместо падения с ошибкой возвращаем заглушку
+        return getFallbackPortrait(characterIdea.gender, usedPortraits, logger);
       }
       logger.info(
         `All portraits in top ${
@@ -88,4 +107,3 @@ if (import.meta.main) {
       console.error("Error choosing portrait:", err);
     });
 }
-
