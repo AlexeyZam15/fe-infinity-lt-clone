@@ -204,7 +204,26 @@ export async function handleRequest(req: Request): Promise<Response> {
       "./test-chapter-generation.ts"
     );
     response = await handleTestChapterGeneration(req);
-  } else {
+  }
+  // --- NEW ROUTE FOR AUTO REPAIR STARTS HERE ---
+  else if (req.method === "POST" && url.pathname === "/repair-game") {
+    try {
+      const { handleRepairGame } = await import("./repair-game.ts");
+      response = await handleRepairGame(req);
+    } catch (err) {
+      console.error("CRITICAL ERROR LOADING REPAIR MODULE:", err);
+      response = new Response(JSON.stringify({
+        success: false,
+        message: "Server internal error loading repair module",
+        error: String(err)
+      }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+  // --- NEW ROUTE ENDS HERE ---
+  else {
     response = new Response("Not Found", { status: 404 });
   }
 

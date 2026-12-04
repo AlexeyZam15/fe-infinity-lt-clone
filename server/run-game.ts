@@ -54,7 +54,42 @@ export default async function runGame(
 
     if (Deno.build.os === "windows") {
       // Windows - use embedded Python with our wrapper script
-      pythonCommand = "..\\electron\\bin\\python\\python_embed\\python.exe";
+
+      // FIX: Updated path to match actual project structure (removed /bin/)
+      // Old broken path was: ..\electron\bin\python\python_embed\python.exe
+      // Correct path is usually: ..\electron\python_embed\python.exe
+      pythonCommand = "..\\electron\\python_embed\\python.exe";
+
+      // Optional safety check: verify file exists before spawning
+      try {
+        await Deno.stat(pythonCommand);
+      } catch (_statErr) {
+        // Fallback attempt: maybe it IS in bin/python? Check both common variants dynamically
+        const altPaths = [
+          "..\\electron\\bin\\python\\python_embed\\python.exe",
+          "..\\electron\\python_embed\\python.exe"
+        ];
+
+        let foundPath = "";
+        for (const p of altPaths) {
+          try {
+            await Deno.stat(p);
+            foundPath = p;
+            break;
+          } catch (_) {
+            continue;
+          }
+        }
+
+        if (!foundPath) {
+          throw new Error(
+            `Critical Error: Could not find Python executable in expected locations.\nChecked:\n${altPaths.join('\n')}\nPlease ensure electron dependencies are installed correctly.`
+          );
+        }
+
+        pythonCommand = foundPath;
+      }
+
       pythonArgs = ["run_with_embedded_python.py", normalizedProjectPath];
     } else {
       // macOS/Linux - use local Python in dev environments

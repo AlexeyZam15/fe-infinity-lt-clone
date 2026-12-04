@@ -1,0 +1,37 @@
+import { Chapter } from "@/types/chapter.ts";
+import { Character } from "@/types/character/character.ts";
+import { DeadCharacterRecord } from "@/types/dead-character-record.ts";
+import { InitialGameIdea } from "@/ai/types/initial-game-idea.ts";
+import { WorldSummary } from "@/ai/types/world-summary.ts";
+
+// Event type for progress tracking
+export type ChapterGenerationProgressEvent = {
+  step: number;
+  message: string;
+  error?: boolean;
+};
+
+// Progress callback type
+export type ProgressCallback = (progress: ChapterGenerationProgressEvent) => void;
+
+export interface GenChapterParams {
+  worldSummary: WorldSummary;
+  initialGameIdea: InitialGameIdea;
+  tone: string;
+  chapterNumber: number;
+  usedPortraitsSoFar?: string[];
+  existingCharacters?: Character[];
+  existingChapters?: Chapter[];
+  allDeadCharacters?: DeadCharacterRecord[];
+  newlyDeadThisChapter?: DeadCharacterRecord[];
+  choiceQuestion?: string;
+  playerChoice?: string;
+  onProgress?: ProgressCallback;
+  previousChapterMusic?: string[][];
+}
+
+export interface GenChapterResult {
+  chapter: Chapter;
+  usedPortraits: string[];
+  musicToCopy: string[];
+}

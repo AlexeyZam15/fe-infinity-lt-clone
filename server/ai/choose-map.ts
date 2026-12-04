@@ -6,6 +6,7 @@ import { z } from "zod";
 import generateStructuredData from "./lib/generate-structured-data.ts";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
+import { allMapOptions } from "@/map-processing/all-map-options.ts";
 
 interface EphemeralMapOption {
   ephemeralId: "A" | "B" | "C";
@@ -24,6 +25,54 @@ const searchQuerySchema = z.object({
 const decideSchema = z.object({
   chosenId: z.enum(["A", "B", "C"]),
 });
+
+async function getFallbackMap(
+  usedMapNames: string[],
+  forceSmallMap: boolean
+): Promise<string> {
+  const logger = getCurrentLogger();
+  let candidates = allMapOptions.filter(
+    (m) => !usedMapNames.includes(m.originalName)
+  );
+
+  if (candidates.length === 0) {
+    logger.warn("All maps are already used, reusing maps in fallback.");
+    candidates = [...allMapOptions];
+  }
+
+  if (forceSmallMap) {
+    const smallCandidates: MapMetadata[] = [];
+    for (const map of candidates) {
+      const jsonPath = getPathWithinServer(`assets/maps/${map.originalName}.json`);
+      try {
+        const jsonText = await Deno.readTextFile(jsonPath);
+        const mapData = JSON.parse(jsonText) as { size?: unknown };
+        if (
+          Array.isArray(mapData.size) &&
+          typeof mapData.size[0] === "number" &&
+          typeof mapData.size[1] === "number" &&
+          mapData.size[0] <= 17 &&
+          mapData.size[1] <= 17
+        ) {
+          smallCandidates.push(map);
+        }
+      } catch (e) {
+        // Skip if reading fails
+      }
+    }
+    if (smallCandidates.length > 0) {
+      candidates = smallCandidates;
+    } else {
+      logger.warn("No small maps found even in fallback, returning any available map.");
+    }
+  }
+
+  const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+  logger.warn("Using fallback map due to lack of vector DB results or empty search.", {
+    originalName: chosen.originalName,
+  });
+  return chosen.originalName;
+}
 
 export default async function chooseMap(
   { chapterIdea, usedMapNames = [], forceSmallMap = false }: { chapterIdea: ChapterIdea; usedMapNames?: string[]; forceSmallMap?: boolean; }): Promise<string> {
@@ -57,7 +106,7 @@ Given the user's Fire Emblem chapter idea, provide a brief single-line string (n
     vectorType: "maps",
   });
   if (!topResults.length) {
-    throw new Error("No map results found for this query.");
+    return await getFallbackMap(usedMapNames, forceSmallMap);
   }
 
   let filteredResults = topResults.filter((res) => {
@@ -66,7 +115,7 @@ Given the user's Fire Emblem chapter idea, provide a brief single-line string (n
   });
 
   if (!filteredResults.length) {
-    throw new Error("No new map results found (all are used).");
+    return await getFallbackMap(usedMapNames, forceSmallMap);
   }
 
   // 2a) If forcing small map, filter out maps larger than 20x20
@@ -94,7 +143,7 @@ Given the user's Fire Emblem chapter idea, provide a brief single-line string (n
       }
     }
     if (smallResults.length === 0) {
-      throw new Error("No small maps found in top 15 results.");
+      return await getFallbackMap(usedMapNames, forceSmallMap);
     }
     filteredResults = smallResults;
   }
@@ -156,4 +205,3 @@ if (import.meta.main) {
       console.error("Error choosing map:", err);
     });
 }
-
