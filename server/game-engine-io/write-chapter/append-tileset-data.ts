@@ -5,6 +5,7 @@ import { getCurrentLogger } from "@/lib/current-logger.ts";
 
 type TilesetData = {
   nid: string;
+  image: string; // ADDED: Required by engine to load texture
   terrain_grid: Record<string, unknown>;
   autotiles: Record<string, unknown>;
 };
@@ -21,8 +22,13 @@ export default async function appendTilesetData({
     `${projectNameEndingInDotLtProj}/resources/tilesets/tileset.json`
   );
 
+  // Construct the relative path to the tileset image within the project resources
+  // Assuming images are copied to resources/tilesets/<name>.png by copyTilesetsToProject
+  const imagePath = `resources/tilesets/${mapNid}.png`;
+
   const newTileset: TilesetData = {
     nid: mapNid,
+    image: imagePath, // SET IMAGE PATH
     terrain_grid: {},
     autotiles: {},
   };
@@ -44,6 +50,8 @@ export default async function appendTilesetData({
 
   tilesets.push(newTileset);
   await Deno.writeTextFile(filePath, JSON.stringify(tilesets, null, 2));
+
+  logger.debug(`Appended tileset data for ${mapNid} with image path: ${imagePath}`);
 }
 
 if (import.meta.main) {
@@ -53,4 +61,3 @@ if (import.meta.main) {
   });
   console.log("Appended tileset data successfully.");
 }
-

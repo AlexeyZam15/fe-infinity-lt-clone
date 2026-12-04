@@ -310,6 +310,54 @@ export function useGameDetail() {
     setGeneratingChapterModalOpen(false);
   }, []);
 
+  // NEW FUNCTION: Auto Repair
+  const handleAutoRepair = useCallback(async () => {
+    if (!data?.game) return;
+
+    setLoadingAction("repair");
+    try {
+      const result = await apiCall<{
+        success: boolean;
+        message: string;
+        fixedItems?: string[];
+        errors?: string[];
+      }>("repair-game", {
+        method: "POST",
+        body: { projectName: data.game.directory },
+      });
+
+      const fixedItems = result.fixedItems || [];
+      const issues = result.errors || [];
+      const parts: string[] = [
+        result.message || (result.success ? "Repair finished." : "Repair failed."),
+      ];
+
+      if (fixedItems.length > 0) {
+        parts.push("Fixed:\n" + fixedItems.join("\n"));
+      }
+      if (issues.length > 0) {
+        parts.push("Warnings / errors:\n" + issues.join("\n"));
+      }
+
+      alert(parts.join("\n\n"));
+
+      if (result.success) {
+        setFixGameBugsModalOpen(false);
+      }
+    } catch (error) {
+      console.error("Error during auto-repair:", error);
+      const details = error instanceof Error ? error.message : String(error);
+      const isNetworkError = error instanceof TypeError;
+      alert(
+        (isNetworkError
+          ? "Could not reach the server. Make sure it is running on http://localhost:8000."
+          : "Auto-repair request failed.") + "\n\n" + details
+      );
+    } finally {
+      setLoadingAction(null);
+    }
+  }, [data]);
+
   const disabled = loadingAction !== null || deletingFailedGame;
 
   const state: GameDetailState = {
@@ -352,6 +400,7 @@ export function useGameDetail() {
     handleOpenInEditor,
     handleFixGameBugs,
     handleCloseGenerationError,
+    handleAutoRepair, // EXPORTED HERE
   };
 
   const derived: GameDetailDerived = {
