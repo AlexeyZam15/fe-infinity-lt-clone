@@ -66,7 +66,41 @@ export default async function runEditor(
 
         if (Deno.build.os === "windows") {
             // Windows - use embedded Python with our wrapper script
-            pythonCommand = "..\\electron\\bin\\python\\python_embed\\python.exe";
+            // FIX: Updated path to match actual project structure (matches run-game.ts)
+            // Old broken path was: ..\electron\bin\python\python_embed\python.exe
+            // Correct path is: ..\electron\python_embed\python.exe
+            pythonCommand = "..\\electron\\python_embed\\python.exe";
+
+            // Optional safety check: verify file exists before spawning
+            try {
+                await Deno.stat(pythonCommand);
+            } catch (_statErr) {
+                // Fallback attempt: maybe it IS in bin/python? Check both common variants dynamically
+                const altPaths = [
+                    "..\\electron\\python_embed\\python.exe",
+                    "..\\electron\\bin\\python\\python_embed\\python.exe"
+                ];
+
+                let foundPath = "";
+                for (const p of altPaths) {
+                    try {
+                        await Deno.stat(p);
+                        foundPath = p;
+                        break;
+                    } catch (_) {
+                        continue;
+                    }
+                }
+
+                if (!foundPath) {
+                    throw new Error(
+                        `Critical Error: Could not find Python executable in expected locations.\nChecked:\n${altPaths.join('\n')}\nPlease ensure electron dependencies are installed correctly.`
+                    );
+                }
+
+                pythonCommand = foundPath;
+            }
+
             pythonArgs = ["run_editor_with_embedded_python.py", pythonScript];
             if (normalizedProjectPath) {
                 pythonArgs.push(normalizedProjectPath);
@@ -101,4 +135,4 @@ if (import.meta.main) {
     const args = Deno.args;
     const projectName = args[0] || undefined;
     await runEditor(projectName);
-} 
+}
