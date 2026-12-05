@@ -1,34 +1,3 @@
-# FE Infinity LT Clone - Структура Проекта
-
-## Обзор
-
-FE Infinity LT Clone - это система для автоматической генерации тактических RPG игр в стиле Fire Emblem с использованием AI. Проект состоит из трех основных компонентов: frontend (React), backend (Deno) и game engine (Python/Lex Talionis).
-
-## Архитектура
-
-```
-
-┌─────────────────┐
-│ Frontend │ React/TypeScript
-│ Port: 5173 │  http://localhost:5173
-└────────┬────────┘
-│ HTTP API
-│
-┌────────▼────────┐
-│ Backend │ Deno/TypeScript
-│ Port: 8000 │  http://localhost:8000
-└────────┬────────┘
-│ File System
-│
-┌────────▼────────┐
-│ Game Engine │ Python (Lex Talionis)
-│ lt-maker-fork │
-└─────────────────┘
-
-```
-
-## Структура Файлов
-
 ### Frontend (`C:\fe-infinity-lt-clone\fe-infinity-lt\client\`)
 
 ```
@@ -46,14 +15,21 @@ client/
 │ │ └── components/
 │ │ ├── GameDetailActions.tsx # UI кнопок действий
 │ │ ├── GameDetailHeader.tsx # Заголовок страницы
-│ │ └── NewGameModal.tsx # Модалка создания игры
+│ │ ├── NewGameModal.tsx # Модалка создания игры
+│ │ ├── ConfirmDialogs.tsx # Диалоги подтверждения
+│ │ ├── ChapterGenerationModal.tsx # Модалка прогресса генерации
+│ │ └── FixGameBugsDialog.tsx # Диалог автопочинки
 │ ├── components/
-│ │ ├── ui/ # Базовые UI компоненты (Button, Input, etc.)
+│ │ ├── ui/
+│ │ │ ├── games-grid.tsx # Сетка карточек игр
+│ │ │ ├── game-idea-selector.tsx # Выбор идеи игры
+│ │ │ └── ... # Другие UI компоненты
 │ │ ├── magicui/ # Анимации и эффекты
 │ │ └── settings/ # Компоненты настроек
 │ ├── lib/
 │ │ ├── api-call.ts # HTTP клиент для API
 │ │ ├── use-generation-progress.ts # Хук для отслеживания прогресса
+│ │ ├── asset-path.ts # Функции для путей к ассетам
 │ │ └── game-ideas.ts # Пресеты игровых идей
 │ └── types/
 │ └── game.ts # Общие типы
@@ -63,96 +39,68 @@ client/
 ```
 
 **Ключевые файлы:**
-- `src/routes/create-story.tsx` - UI для создания игры с выбором языка перевода
-- `src/routes/game-detail-page/components/GameDetailActions.tsx` - кнопки Play, Generate Next Chapter, Translate
-
-### Backend (`C:\fe-infinity-lt-clone\fe-infinity-lt\server\`)
-
+- `src/routes/home-page.tsx` - главная страница с сеткой игр
+- `src/components/ui/games-grid.tsx` - рендеринг карточек игр (включая incomplete)
+- `src/routes/game-detail-page/useGameDetail.ts` - хук со всей логикой управления игрой
+- `src/routes/game-detail-page/components/GameDetailActions.tsx` - кнопки Play, Generate, Delete и т.д.
 ```
 
-server/
-├── routes/
-│ ├── index.ts # Главный роутер
-│ ├── create-game.ts # POST /create-game
-│ ├── generate-next-chapter.ts # POST /generate-next-chapter
-│ ├── translate-locale.ts # POST /translate-locale
-│ ├── translate-json.ts # POST /translate-json
-│ └── generation-progress.ts # GET /generation-progress
-├── ai/
-│ ├── gen-game-idea.ts # Генерация идеи игры через LLM
-│ ├── gen-world-summary.ts # Генерация описания мира
-│ ├── gen-chapter.ts # Генерация главы
-│ ├── gen-initial-game-idea.ts # Генерация начальной концепции
-│ ├── translate-strings.ts # Пакетный перевод строк
-│ ├── translate-locale.ts # Перевод .pot файлов
-│ ├── choose-top-level-music.ts # Выбор музыки
-│ └── events/
-│ ├── gen-intro-event.ts # Генерация вступительного события
-│ ├── gen-outro-event.ts # Генерация финального события
-│ └── convert-ai-event-to-event.ts # Конвертация AI событий
-├── game-engine-io/
-│ ├── write-chapter/
-│ │ └── write-chapter.ts # Запись главы в проект
-│ └── read-or-create-json.ts # Чтение/создание JSON файлов
-├── types/
-│ ├── events/
-│ │ └── event.ts # Тип Event с _translations
-│ ├── game.ts # Тип Game
-│ └── chapter.ts # Тип Chapter
-├── db/
-│ └── games.ts # База данных игр (SQLite)
-├── create-next-chapter.ts # Основная логика создания главы
-└── main.ts # Точка входа сервера
+### 2. **Полный список API Endpoints**
 
-```
+Добавь недостающие endpoints:
 
-**Ключевые файлы:**
-- `routes/create-game.ts` - создание новой игры с опциональным переводом
-- `create-next-chapter.ts` - генерация следующей главы с переводом
-- `ai/translate-strings.ts` - функция `translateStrings()` для пакетного перевода
-
-### Game Engine (`C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\`)
-
-```
-
-lt-maker-fork/
-├── _orcish-spore-saga.ltproj/ # Пример проекта игры
-│ ├── game_data/
-│ │ ├── events.json # События глав (диалоги, сцены)
-│ │ ├── units.json # Юниты (персонажи, враги)
-│ │ ├── items.json # Предметы (оружие, зелья)
-│ │ ├── skills.json # Навыки
-│ │ ├── classes.json # Классы персонажей
-│ │ ├── weapons.json # Оружие
-│ │ ├── terrain.json # Местность
-│ │ ├── levels.json # Уровни
-│ │ ├── factions.json # Фракции
-│ │ ├── translations.json # Переводы UI
-│ │ └── *.json.bak # Бэкапы оригинальных файлов
-│ └── resources/
-│ ├── fonts/
-│ └── portraits/
-├── locale/
-│ ├── base.pot # Шаблон переводов
-│ └── ru/
-│ └── LC_MESSAGES/
-│ ├── messages.po # Русский перевод
-│ └── messages.mo # Скомпилированный перевод
-└── translate_project.py # Python скрипт перевода
-
-```
-
+```markdown
 ## API Endpoints
 
+### GET /games
+Получение списка всех игр.
+
+**Response:**
+```json
+{
+  "success": true,
+  "games": [
+    {
+      "nid": "abc123",
+      "title": "Orcish Spore Saga",
+      "directory": "_orcish-spore-saga.ltproj",
+      "chapters": [...]
+    }
+  ]
+}
+```
+
+### GET /games/:nid
+
+Получение деталей конкретной игры.
+
+**Response:**
+
+```json
+{
+  "success": true,
+  "game": {
+    "nid": "abc123",
+    "title": "Orcish Spore Saga",
+    "directory": "_orcish-spore-saga.ltproj",
+    "chapters": [...],
+    "createdAt": "2026-12-06T10:00:00Z"
+  }
+}
+```
+
 ### POST /create-game
+
 Создание новой игры.
 
 **Request:**
+
 ```json
 {
-  "gameName": "Orcish Spore Saga",
-  "tags": ["dark fantasy", "epic adventure"],
-  "targetLanguage": "ru"
+  "title": "Orcish Spore Saga",
+  "description": "A dark fantasy adventure",
+  "tone": "epic",
+  "generateCustomImage": true
 }
 ```
 
@@ -174,7 +122,8 @@ lt-maker-fork/
 
 ```json
 {
-  "projectName": "_orcish-spore-saga.ltproj",
+  "directory": "_orcish-spore-saga.ltproj",
+  "gameNid": "abc123",
   "targetLanguage": "ru"
 }
 ```
@@ -185,6 +134,79 @@ lt-maker-fork/
 {
   "success": true,
   "message": "Chapter generation started"
+}
+```
+
+### POST /regenerate-current-chapter
+
+Перегенерация текущей (последней) главы.
+
+**Request:**
+
+```json
+{
+  "directory": "_orcish-spore-saga.ltproj",
+  "gameNid": "abc123"
+}
+```
+
+### POST /run-game
+
+Запуск игры в Lex Talionis.
+
+**Request:**
+
+```json
+{
+  "directory": "_orcish-spore-saga.ltproj"
+}
+```
+
+### POST /run-editor
+
+Открытие игры в LT Maker редакторе.
+
+**Request:**
+
+```json
+{
+  "projectName": "_orcish-spore-saga.ltproj"
+}
+```
+
+### POST /delete-game
+
+Удаление игры.
+
+**Request:**
+
+```json
+{
+  "nid": "abc123",
+  "directory": "_orcish-spore-saga.ltproj"
+}
+```
+
+### POST /repair-game
+
+Автопочинка багов игры через AI.
+
+**Request:**
+
+```json
+{
+  "projectName": "_orcish-spore-saga.ltproj"
+}
+```
+
+**Response:**
+
+```json
+{
+  "success": true,
+  "message": "Repair finished",
+  "fixedItems": ["missing_event.json", "broken_unit.json"],
+  "errors": []
 }
 ```
 
@@ -206,7 +228,9 @@ lt-maker-fork/
 {
   "success": true,
   "translatedCount": 649,
-  "message": "Translation completed"
+  "message": "Translation completed",
+  "poFilePath": "locale/ru/LC_MESSAGES/messages.po",
+  "moFilePath": "locale/ru/LC_MESSAGES/messages.mo"
 }
 ```
 
@@ -230,172 +254,193 @@ GET /generation-progress?gameNid=abc123
 }
 ```
 
-## Схема Данных
+```
 
-### Event (событие главы)
+### 3. **Раздел "Логика работы с Incomplete играми"**
+
+Добавь новый раздел после "Двуязычная Генерация":
+
+```markdown
+## Логика работы с Incomplete играми
+
+Игра считается **incomplete** (незавершенной), если в ней нет глав:
 
 ```typescript
-interface Event {
-  name: string;
-  trigger: "level_start" | "combat_end" | "unit_death";
-  level_nid: string;
-  priority: number;
-  _source: string[];                    // Оригинальные команды (английский)
-  _translations?: {                     // Переводы по языкам
-    [lang: string]: string[];           // Например, "ru": ["speak;Bram;Привет!"]
-  };
-}
+const isIncomplete = !game.chapters || game.chapters.length === 0;
 ```
 
-**Формат команд в `_source`:**
+### Определение в UI
 
-- `speak;Speaker;Text` - диалог персонажа
-- `narrate;Text` - текст рассказчика
-- `message;Text` - системное сообщение
-- `choice;ID;Question;Option1,Option2,Option3` - выбор игрока
-- `add_portrait;Speaker;Position` - показать портрет
-- `remove_portrait;Speaker` - убрать портрет
+**На главной странице (`games-grid.tsx`):**
 
-**Пример:**
+- Incomplete игры отображаются с полупрозрачной картинкой (`opacity-60`)
+- Добавляется желтый текст: "Incomplete — creation was interrupted"
+- Карточка кликабельна и ведет на страницу деталей
 
-```json
-{
-  "name": "intro_scene",
-  "trigger": "level_start",
-  "level_nid": "chapter1",
-  "priority": 1,
-  "_source": [
-    "add_portrait;Bram;Left",
-    "speak;Bram;Hello, adventurer!",
-    "narrate;The orc looks at you with curiosity.",
-    "choice;greet;How do you respond?;Hello!|Ignore|Attack"
-  ],
-  "_translations": {
-    "ru": [
-      "add_portrait;Bram;Left",
-      "speak;Bram;Привет, искатель приключений!",
-      "narrate;Орк с любопытством смотрит на вас.",
-      "choice;greet;Как вы ответите?;Привет!|Игнорировать|Атаковать"
-    ]
-  }
-}
+**На странице деталей (`GameDetailActions.tsx`):**
+
+- Отображается желтый блок-предупреждение с иконкой `AlertCircle`
+- Кнопка **"Resume Creation"** открывает модалку создания (`NewGameModal`)
+- Кнопки **Play** и **Generate Next Chapter** отключены
+- Кнопки **Delete**, **Fix Bugs**, **Open in Editor** остаются доступными
+
+### Flow работы с incomplete игрой
+
+1. Пользователь создает игру → процесс прерывается → игра сохраняется с `chapters: []`
+2. Пользователь видит карточку с пометкой "Incomplete" на главной странице
+3. Кликает на карточку → открывается полная страница деталей
+4. Видит предупреждение и может:
+    - **Resume Creation** → продолжить создание с модалкой
+    - **Delete Game** → удалить недоделанную игру
+    - **Fix Bugs** → попытаться починить проект
+    - **Open in Editor** → открыть в LT Maker
+5. После успешного завершения создания страница перезагружается и показывает полный UI
+
 ```
 
-### Game (игра)
+### 4. **Раздел "Типы и State Management"**
+
+Добавь после "Схема Данных":
+
+```markdown
+## Типы и State Management
+
+### LoadingAction
+Типы действий, которые могут быть в процессе выполнения:
 
 ```typescript
-interface Game {
-  nid: string;                          // Уникальный идентификатор
-  name: string;                         // Название игры
-  directory: string;                    // Путь к проекту (.ltproj)
-  chapters: Chapter[];                  // Список глав
-  createdAt: string;                    // Дата создания
-  updatedAt: string;                    // Дата обновления
-}
+type LoadingAction =
+  | "play"           // Запуск игры
+  | "generate"       // Генерация следующей главы
+  | "regenerate"     // Перегенерация текущей главы
+  | "delete"         // Удаление игры
+  | "editor"         // Открытие в редакторе
+  | "repair"         // Автопочинка
+  | "translate"      // Перевод UI
+  | "test";          // Тестовая генерация
 ```
 
-### Chapter (глава)
+### GameDetailState
+
+Состояние страницы деталей игры:
 
 ```typescript
-interface Chapter {
-  number: number;                       // Номер главы (0 = пролог)
-  title: string;                        // Название главы
-  events: Event[];                      // События главы
-  music: string[];                      // Треки музыки
-  background: string;                   // Фоновое изображение
+interface GameDetailState {
+  data: { success: boolean; game?: Game; error?: string } | null;
+  loading: boolean;
+  creationError: string | null;
+  loadingAction: LoadingAction | null;
+  newGameModalOpen: boolean;
+  dialogOpen: boolean;                    // Подтверждение удаления
+  confirmNextChapterOpen: boolean;        // Подтверждение генерации
+  confirmRegenerateOpen: boolean;         // Подтверждение перегенерации
+  generatingChapterModalOpen: boolean;    // Модалка прогресса
+  generationError: string | null;
+  oldChapterCount: number | null;
+  deletingFailedGame: boolean;
+  fixGameBugsModalOpen: boolean;
+  selectedLanguage: string;
 }
 ```
 
-## Процесс Генерации Главы
+### Хук useGameDetail
 
-1. **Frontend** вызывает `POST /generate-next-chapter` с `targetLanguage`
-2. **Backend** запускает `createNextChapter()` в фоне
-3. **AI генерация:**
-    - `genChapter()` создает структуру главы через LLM
-    - `genIntroEvent()` генерирует вступительный диалог
-    - `genOutroEvent()` генерирует финальный диалог
-4. **Перевод:**
-    - Извлекаются все текстовые строки из событий
-    - `translateStrings()` отправляет их в LLM для перевода
-    - Переводы сохраняются в `_translations[lang]`
-5. **Запись:**
-    - `writeChapter()` записывает события в `events.json`
-    - Обновляются `units.json`, `items.json` и другие файлы
-6. **Frontend** опрашивает `/generation-progress` для отображения прогресса
+Основной хук для управления состоянием страницы деталей игры:
 
-## Двуязычная Генерация
+**Возвращает:**
 
-Когда `targetLanguage` указан:
+- `state` - текущее состояние
+- `actions` - функции для изменения состояния
+- `derived` - вычисляемые значения (`disabled`, `isNew`)
+- `nid` - ID игры из URL
 
-1. LLM генерирует оригинальные команды на английском в `_source`
-2. Python скрипт `translate_project.py` переводит диалоги
-3. Переводы сохраняются в `_translations[lang]` рядом с оригиналом
-4. Движок Lex Talionis использует `_source` для отображения текста
-5. Frontend может отображать оба варианта для сравнения
+**Ключевые функции:**
 
-**Пример:**
+- `handlePlay()` - запуск игры
+- `handleGenerateNextChapter()` - открытие модалки подтверждения генерации
+- `handleConfirmNextChapter()` - запуск генерации после подтверждения
+- `handleConfirmDelete()` - удаление игры
+- `handleAutoRepair()` - автопочинка через AI
+- `handleTranslateLocale()` - перевод UI строк
 
-```json
-{
-  "_source": ["speak;Bram;My head feels like it's full of compost."],
-  "_translations": {
-    "ru": ["speak;Bram;Угх... голова словно набита компостом."]
-  }
-}
+**Polling логика:**
+
+- При открытии модалки создания → polling каждые 3 сек для проверки завершения
+- При запуске генерации → polling каждые 3 сек для проверки новых глав
+
 ```
 
-## Разработка
+### 5. **Обновить раздел "Backend структура"**
 
-### Запуск Frontend
+Добавь недостающие роуты:
 
-```bash
-cd C:\fe-infinity-lt-clone\fe-infinity-lt\client
-npm run dev
+```markdown
+### Backend (`C:\fe-infinity-lt-clone\fe-infinity-lt\server\`)
+
 ```
 
-Открыть: http://localhost:5173
+server/
+├── routes/
+│ ├── index.ts # Главный роутер
+│ ├── create-game.ts # POST /create-game
+│ ├── generate-next-chapter.ts # POST /generate-next-chapter
+│ ├── regenerate-current-chapter.ts # POST /regenerate-current-chapter
+│ ├── run-game.ts # POST /run-game
+│ ├── run-editor.ts # POST /run-editor
+│ ├── delete-game.ts # POST /delete-game
+│ ├── repair-game.ts # POST /repair-game
+│ ├── translate-locale.ts # POST /translate-locale
+│ ├── translate-json.ts # POST /translate-json
+│ └── generation-progress.ts # GET /generation-progress
+├── ai/
+│ ├── gen-game-idea.ts # Генерация идеи игры через LLM
+│ ├── gen-world-summary.ts # Генерация описания мира
+│ ├── gen-chapter.ts # Генерация главы
+│ ├── gen-initial-game-idea.ts # Генерация начальной концепции
+│ ├── translate-strings.ts # Пакетный перевод строк
+│ ├── translate-locale.ts # Перевод .pot файлов
+│ ├── choose-top-level-music.ts # Выбор музыки
+│ ├── repair-game.ts # AI анализ и починка багов
+│ └── events/
+│ ├── gen-intro-event.ts # Генерация вступительного события
+│ ├── gen-outro-event.ts # Генерация финального события
+│ └── convert-ai-event-to-event.ts
+├── game-engine-io/
+│ ├── write-chapter/
+│ │ └── write-chapter.ts # Запись главы в проект
+│ └── read-or-create-json.ts # Чтение/создание JSON файлов
+├── types/
+│ ├── events/
+│ │ └── event.ts # Тип Event с _translations
+│ ├── game.ts # Тип Game
+│ └── chapter.ts # Тип Chapter
+├── db/
+│ └── games.ts # База данных игр (SQLite)
+├── create-next-chapter.ts # Основная логика создания главы
+└── main.ts # Точка входа сервера
 
-### Запуск Backend
-
-```bash
-cd C:\fe-infinity-lt-clone\fe-infinity-lt\server
-deno run --allow-all main.ts
 ```
 
-API доступен на: http://localhost:8000
-
-### Проверка Данных
-
-```powershell
-# Просмотр событий главы
-Get-Content "C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_orcish-spore-saga.ltproj\game_data\events.json" | ConvertFrom-Json
-
-# Поиск переведенных строк
-Select-String -Path "*.json" -Pattern "_translations" -Recurse
+**Ключевые файлы:**
+- `routes/create-game.ts` - создание новой игры с опциональным переводом
+- `create-next-chapter.ts` - генерация следующей главы с переводом
+- `ai/translate-strings.ts` - функция `translateStrings()` для пакетного перевода
+- `ai/repair-game.ts` - AI анализ и починка багов проекта
 ```
 
-## Известные Проблемы и Решения
+### 6. **Обновить дату и версию**
 
-1. **Прерывание перевода**: LLM иногда обрезает длинные тексты
-    - Решение: разбивать на батчи по 20 строк
-
-2. **Кривая грамматика**: перевод теряет контекст
-    - Решение: передавать больше контекста в промпт
-
-3. **Разрывы строк**: `|` для переносов ставится в случайных местах
-    - Решение: постобработка с учетом длины строк
-
-## Дальнейшие Улучшения
-
-- [ ] UI переключатель для отображения оригинала и перевода рядом
-- [ ] Кэширование переводов для ускорения генерации
-- [ ] Редактор переводов в UI
-- [ ] Экспорт/импорт переводов в CSV
-- [ ] Поддержка множественных языков одновременно
-- [ ] Автоматическое определение качества перевода
-
+```markdown
 ---
 
-**Версия:** 1.0  
-**Дата:** 2026-12-05  
+**Версия:** 1.1  
+**Дата:** 2026-12-06  
 **Автор:** AI Assistant
+
+**Изменения в версии 1.1:**
+- Добавлена полная структура frontend компонентов
+- Добавлены все API endpoints
+- Добавлена документация по incomplete играм
+- Добавлено описание типов и state management
+- Обновлена структура backend
+```
