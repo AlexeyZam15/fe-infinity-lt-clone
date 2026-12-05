@@ -28,3 +28,4 @@
 
 **/*.meta
 **/package-lock.json
+/lt-maker-fork/default.ltproj/

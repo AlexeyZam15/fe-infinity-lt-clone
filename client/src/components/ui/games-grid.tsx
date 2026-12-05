@@ -9,9 +9,9 @@ import { Button } from "@/components/ui/button";
 import apiCall from "@/lib/api-call";
 import { getTitleImagePath } from "@/lib/asset-path";
 import { Game } from "@/types/game";
-import { Plus, Play, Loader2 } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useEffect, useState, useRef } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { BlurFade } from "@/components/magicui/blur-fade";
 import { BLUR_FADE_DELAY } from "./constants";
 
@@ -20,9 +20,7 @@ export default function GamesGrid() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryCount, setRetryCount] = useState(0);
-  const [resumingNid, setResumingNid] = useState<string | null>(null);
   const imageRefs = useRef<Record<string, HTMLImageElement>>({});
-  const navigate = useNavigate();
 
   const fetchGames = async () => {
     try {
@@ -90,31 +88,6 @@ export default function GamesGrid() {
     };
   }, []);
 
-  const handleResumeGame = async (gameNid: string) => {
-    setResumingNid(gameNid);
-    try {
-      const res = await apiCall<{ success: boolean; gameNid?: string; error?: string }>(
-        "resume-game",
-        {
-          method: "POST",
-          body: { gameNid },
-        }
-      );
-
-      if (res.success && res.gameNid) {
-        navigate(`/games/${res.gameNid}?new=true`);
-      } else if (res.error) {
-        console.error("Resume failed:", res.error);
-        setResumingNid(null);
-      }
-    } catch (err) {
-      console.error("Error resuming game:", err);
-      setResumingNid(null);
-    }
-  };
-
-  // ИСПРАВЛЕНО: Игра считается незавершенной, если в ней нет глав.
-  // Наличие worldSummary больше не является обязательным условием.
   const isGameIncomplete = (game: Game): boolean => {
     return !game.chapters || game.chapters.length === 0;
   };
@@ -158,89 +131,42 @@ export default function GamesGrid() {
     <div className="grid w-full max-w-[600px] grid-cols-1 gap-4 sm:grid-cols-2">
       {games.map((game, index) => {
         const incomplete = isGameIncomplete(game);
-        const isResuming = resumingNid === game.nid;
 
         return (
           <BlurFade key={game.nid} delay={BLUR_FADE_DELAY * (index + 4)}>
-            {incomplete ? (
-              <div className="relative block">
-                <GlowCard className="hover:bg-accent/50 transition-colors duration-200 overflow-hidden">
-                  <div className="w-full aspect-[3/2] overflow-hidden bg-black/10 rounded-t-md">
-                    <img
-                      ref={el => {
-                        if (el) imageRefs.current[game.directory] = el;
-                      }}
-                      src={getTitleImagePath(game.directory)}
-                      alt={game.title}
-                      className="w-full h-full object-cover opacity-60"
-                      onError={(e) => {
-                        console.error(`[Games Grid Image Error] Failed to load image for game: ${game.title}`, {
-                          src: e.currentTarget.src,
-                          gameDirectory: game.directory,
-                          error: e
-                        });
-                        e.currentTarget.style.display = 'none';
-                      }}
-                    />
-                  </div>
-                  <CardHeader className="py-3">
-                    <CardTitle className="text-center">{game.title}</CardTitle>
+            <Link
+              to={`/games/${game.nid}`}
+              className="relative block"
+            >
+              <GlowCard className="hover:bg-accent/50 transition-colors duration-200 overflow-hidden">
+                <div className="w-full aspect-[3/2] overflow-hidden bg-black/10 rounded-t-md">
+                  <img
+                    ref={el => {
+                      if (el) imageRefs.current[game.directory] = el;
+                    }}
+                    src={getTitleImagePath(game.directory)}
+                    alt={game.title}
+                    className={`w-full h-full object-cover ${incomplete ? 'opacity-60' : ''}`}
+                    onError={(e) => {
+                      console.error(`[Games Grid Image Error] Failed to load image for game: ${game.title}`, {
+                        src: e.currentTarget.src,
+                        gameDirectory: game.directory,
+                        error: e
+                      });
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                </div>
+                <CardHeader className="py-3">
+                  <CardTitle className="text-center">{game.title}</CardTitle>
+                  {incomplete && (
                     <CardDescription className="text-center text-xs text-amber-500">
                       Incomplete — creation was interrupted
                     </CardDescription>
-                  </CardHeader>
-                  <div className="px-4 pb-4">
-                    <Button
-                      onClick={() => handleResumeGame(game.nid)}
-                      disabled={isResuming}
-                      className="w-full"
-                      variant="default"
-                    >
-                      {isResuming ? (
-                        <>
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          Resuming...
-                        </>
-                      ) : (
-                        <>
-                          <Play className="mr-2 h-4 w-4" />
-                          Continue Creation
-                        </>
-                      )}
-                    </Button>
-                  </div>
-                </GlowCard>
-              </div>
-            ) : (
-              <Link
-                to={`/games/${game.nid}`}
-                className="relative block"
-              >
-                <GlowCard className="hover:bg-accent/50 transition-colors duration-200 overflow-hidden">
-                  <div className="w-full aspect-[3/2] overflow-hidden bg-black/10 rounded-t-md">
-                    <img
-                      ref={el => {
-                        if (el) imageRefs.current[game.directory] = el;
-                      }}
-                      src={getTitleImagePath(game.directory)}
-                      alt={game.title}
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        console.error(`[Games Grid Image Error] Failed to load image for game: ${game.title}`, {
-                          src: e.currentTarget.src,
-                          gameDirectory: game.directory,
-                          error: e
-                        });
-                        e.currentTarget.style.display = 'none';
-                      }}
-                    />
-                  </div>
-                  <CardHeader className="py-3">
-                    <CardTitle className="text-center">{game.title}</CardTitle>
-                  </CardHeader>
-                </GlowCard>
-              </Link>
-            )}
+                  )}
+                </CardHeader>
+              </GlowCard>
+            </Link>
           </BlurFade>
         );
       })}

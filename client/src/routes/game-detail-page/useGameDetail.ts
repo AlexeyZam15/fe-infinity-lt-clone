@@ -30,6 +30,7 @@ export function useGameDetail() {
   const [oldChapterCount, setOldChapterCount] = useState<number | null>(null);
   const [deletingFailedGame, setDeletingFailedGame] = useState(false);
   const [fixGameBugsModalOpen, setFixGameBugsModalOpen] = useState(false);
+  const [selectedLanguage, setSelectedLanguage] = useState("ru");
 
   // Initial game fetch
   useEffect(() => {
@@ -46,6 +47,10 @@ export function useGameDetail() {
         if (!canceled) {
           setData(res);
           setLoading(false);
+
+          // УБРАЛИ: Автоматическое открытие модалки для incomplete игр
+          // Теперь пользователь видит полную страницу с кнопками
+          // и может нажать "Resume Creation" вручную
         }
       } catch (error) {
         if (!canceled) {
@@ -59,7 +64,7 @@ export function useGameDetail() {
     };
   }, [nid]);
 
-  // Poll for newly created game if "new" query param is present
+  // Poll for newly created game if "new" query param is present OR if modal is open
   useEffect(() => {
     if (!loading && newGameModalOpen && nid) {
       let pollAttempts = 0;
@@ -91,7 +96,9 @@ export function useGameDetail() {
             setCreationError(res.error);
             clearInterval(intervalId);
           } else if (pollAttempts >= maxPollAttempts) {
-            setCreationError("Game creation timed out. Please try again later.");
+            setCreationError(
+              "Game creation timed out. Please try again later."
+            );
             clearInterval(intervalId);
           } else {
             setData(res);
@@ -179,7 +186,12 @@ export function useGameDetail() {
         message?: string;
       }>("generate-next-chapter", {
         method: "POST",
-        body: { directory: data.game.directory, gameNid: data.game.nid },
+        body: {
+          directory: data.game.directory,
+          gameNid: data.game.nid,
+          targetLanguage:
+            selectedLanguage !== "en" ? selectedLanguage : undefined,
+        },
       });
 
       if (!response.success) {
@@ -191,7 +203,7 @@ export function useGameDetail() {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid]);
+  }, [data, nid, selectedLanguage]);
 
   const handleConfirmRegenerate = useCallback(async () => {
     setConfirmRegenerateOpen(false);
@@ -268,8 +280,6 @@ export function useGameDetail() {
     if (!nid) return;
     setDeletingFailedGame(true);
 
-    // Не удаляем игру из БД — она остаётся как Incomplete
-    // и может быть продолжена через "Continue Creation" на главной.
     try {
       // intentional: no delete call
     } catch (error) {
@@ -310,7 +320,6 @@ export function useGameDetail() {
     setGeneratingChapterModalOpen(false);
   }, []);
 
-  // NEW FUNCTION: Auto Repair
   const handleAutoRepair = useCallback(async () => {
     if (!data?.game) return;
 
@@ -351,12 +360,49 @@ export function useGameDetail() {
       alert(
         (isNetworkError
           ? "Could not reach the server. Make sure it is running on http://localhost:8000."
-          : "Auto-repair request failed.") + "\n\n" + details
+          : "Auto-repair request failed.") +
+          "\n\n" +
+          details
       );
     } finally {
       setLoadingAction(null);
     }
   }, [data]);
+
+  const handleTranslateLocale = useCallback(
+    async (targetLocale: string) => {
+      if (!data?.game) return;
+
+      setLoadingAction("translate");
+      try {
+        const result = await apiCall<{
+          success: boolean;
+          message: string;
+          translatedCount: number;
+          poFilePath: string | null;
+          moFilePath: string | null;
+        }>("translate-locale", {
+          method: "POST",
+          body: { targetLocale },
+        });
+
+        if (result.success) {
+          alert(
+            `Translation completed successfully!\n\n${result.message}\n\nTranslated: ${result.translatedCount} strings\n\nRestart the game to see changes.`
+          );
+        } else {
+          alert(`Translation failed:\n\n${result.message}`);
+        }
+      } catch (error) {
+        console.error("Error during translation:", error);
+        const details = error instanceof Error ? error.message : String(error);
+        alert(`Translation request failed:\n\n${details}`);
+      } finally {
+        setLoadingAction(null);
+      }
+    },
+    [data]
+  );
 
   const disabled = loadingAction !== null || deletingFailedGame;
 
@@ -374,6 +420,7 @@ export function useGameDetail() {
     oldChapterCount,
     deletingFailedGame,
     fixGameBugsModalOpen,
+    selectedLanguage,
   };
 
   const actions: GameDetailActions = {
@@ -390,6 +437,7 @@ export function useGameDetail() {
     setOldChapterCount,
     setDeletingFailedGame,
     setFixGameBugsModalOpen,
+    setSelectedLanguage,
     handlePlay,
     handleConfirmNextChapter,
     handleConfirmRegenerate,
@@ -400,7 +448,8 @@ export function useGameDetail() {
     handleOpenInEditor,
     handleFixGameBugs,
     handleCloseGenerationError,
-    handleAutoRepair, // EXPORTED HERE
+    handleAutoRepair,
+    handleTranslateLocale,
   };
 
   const derived: GameDetailDerived = {

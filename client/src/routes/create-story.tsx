@@ -5,7 +5,7 @@ import apiCall from "@/lib/api-call";
 import { GAME_IDEAS, GameIdea } from "@/lib/game-ideas";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Loader2, ChevronLeft, RefreshCw, Wand2 } from "lucide-react";
+import { Loader2, ChevronLeft, RefreshCw, Wand2, Languages } from "lucide-react";
 import {
   Carousel,
   CarouselContent,
@@ -52,6 +52,17 @@ const tagCategories = {
   ]
 };
 
+const AVAILABLE_LOCALES = [
+  { code: "none", name: "No translation (English only)" },
+  { code: "ru", name: "Русский" },
+  { code: "de", name: "Deutsch" },
+  { code: "fr", name: "Français" },
+  { code: "es", name: "Español" },
+  { code: "ja", name: "日本語" },
+  { code: "zh_CN", name: "中文" },
+  { code: "pt_BR", name: "Português (BR)" },
+];
+
 export default function CreateStoryPage() {
   const navigate = useNavigate();
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
@@ -64,12 +75,17 @@ export default function CreateStoryPage() {
   const [error, setError] = useState<string | null>(null);
   const [showTweakOptions, setShowTweakOptions] = useState(false);
   const [isUserGenerated, setIsUserGenerated] = useState(false);
+  const [selectedLocale, setSelectedLocale] = useState<string>("ru");
 
   // Determine if user has made any choices
   const hasUserMadeChoices = selectedPreset !== null ||
     selectedTags.length > 0 ||
     blurb !== "" ||
     generated !== null;
+
+  // Resolved target language (undefined if translation disabled)
+  const targetLanguage =
+    selectedLocale && selectedLocale !== "none" ? selectedLocale : undefined;
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -91,31 +107,32 @@ export default function CreateStoryPage() {
     setError(null);
     setIsTweakLoading(true);
     try {
-      const res = await apiCall<{ success: boolean; title?: string; description?: string; tone?: string; error?: string }>(
-        "generate-story",
-        {
-          method: "POST",
-          body: { tags: selectedTags, blurb },
-        }
-      );
+      const res = await apiCall<{
+        success: boolean;
+        title?: string;
+        description?: string;
+        tone?: string;
+        error?: string;
+      }>("generate-story", {
+        method: "POST",
+        body: {
+          tags: selectedTags,
+          blurb,
+          targetLanguage,
+        },
+      });
       if (res.success && res.title && res.description && res.tone) {
         setGenerated({ title: res.title, description: res.description, tone: res.tone });
         setIsUserGenerated(true);
       } else {
         const errorMessage = res.error || "Failed to generate story";
         setError(errorMessage);
-
-        toast.error("Failed to generate story", {
-          description: errorMessage
-        });
+        toast.error("Failed to generate story", { description: errorMessage });
       }
     } catch (e) {
       const errorMessage = e instanceof Error ? e.message : "Unknown error";
       setError(errorMessage);
-
-      toast.error("Error generating story", {
-        description: errorMessage
-      });
+      toast.error("Error generating story", { description: errorMessage });
     } finally {
       setIsTweakLoading(false);
     }
@@ -125,38 +142,35 @@ export default function CreateStoryPage() {
     if (!generated) return;
     setError(null);
     setIsTweakLoading(true);
-    console.log('calling tweak with', { selectedTags, blurb, feedback, generated });
     try {
-      const res = await apiCall<{ success: boolean; title?: string; description?: string; tone?: string; error?: string }>(
-        "generate-story",
-        {
-          method: "POST",
-          body: {
-            tags: selectedTags,
-            blurb,
-            feedback,
-            previousIdea: generated
-          },
-        }
-      );
+      const res = await apiCall<{
+        success: boolean;
+        title?: string;
+        description?: string;
+        tone?: string;
+        error?: string;
+      }>("generate-story", {
+        method: "POST",
+        body: {
+          tags: selectedTags,
+          blurb,
+          feedback,
+          previousIdea: generated,
+          targetLanguage,
+        },
+      });
       if (res.success && res.title && res.description && res.tone) {
         setGenerated({ title: res.title, description: res.description, tone: res.tone });
         setFeedback("");
       } else {
         const errorMessage = res.error || "Failed to tweak story";
         setError(errorMessage);
-
-        toast.error("Failed to tweak story", {
-          description: errorMessage
-        });
+        toast.error("Failed to tweak story", { description: errorMessage });
       }
     } catch (e) {
       const errorMessage = e instanceof Error ? e.message : "Unknown error";
       setError(errorMessage);
-
-      toast.error("Error tweaking story", {
-        description: errorMessage
-      });
+      toast.error("Error tweaking story", { description: errorMessage });
     } finally {
       setIsTweakLoading(false);
     }
@@ -167,43 +181,86 @@ export default function CreateStoryPage() {
     setError(null);
     setIsCreateLoading(true);
     try {
-      // Get image generation preference from localStorage
       const generateCustomImage = localStorage.getItem("generateCustomImages") !== "false";
 
-      const res = await apiCall<{ success: boolean; gameId?: string; gameNid?: string; error?: string; message?: string }>(
-        "create-game",
-        {
-          method: "POST",
-          body: {
-            title: generated.title,
-            description: generated.description,
-            tone: generated.tone,
-            generateCustomImage
-          },
-        }
-      );
+      const res = await apiCall<{
+        success: boolean;
+        gameId?: string;
+        gameNid?: string;
+        error?: string;
+        message?: string;
+      }>("create-game", {
+        method: "POST",
+        body: {
+          title: generated.title,
+          description: generated.description,
+          tone: generated.tone,
+          generateCustomImage,
+          targetLanguage,
+        },
+      });
 
       if (res.success && (res.gameId || res.gameNid)) {
         const gameIdentifier = res.gameId || res.gameNid;
         navigate(`/games/${gameIdentifier}?new=true`);
+        const langLabel = targetLanguage
+          ? ` Translating to: ${AVAILABLE_LOCALES.find((l) => l.code === targetLanguage)?.name || targetLanguage}.`
+          : "";
         toast.success(res.message || "Game creation started", {
-          description: "Your game is being generated and will be ready shortly."
+          description: `Your game is being generated and will be ready shortly.${langLabel}`
         });
       } else {
         const errorMessage = res.error || "Failed to create game";
         setError(errorMessage);
         setIsCreateLoading(false);
-        toast.error("Failed to start game creation", {
-          description: errorMessage
-        });
+        toast.error("Failed to start game creation", { description: errorMessage });
       }
     } catch (e) {
       const errorMessage = e instanceof Error ? e.message : "Unknown error";
       setError(errorMessage);
       setIsCreateLoading(false);
-      toast.error("Error creating game", {
-        description: errorMessage
+      toast.error("Error creating game", { description: errorMessage });
+    }
+  };
+
+  // Handler when user clicks a preset card.
+  // The preset text is in English. If a non-English language is selected,
+  // translate title/description/tone on the client by calling the backend once.
+  const handleSelectPreset = async (preset: GameIdea) => {
+    setSelectedPreset(preset.title);
+    setIsUserGenerated(false);
+
+    if (!targetLanguage) {
+      setGenerated(preset);
+      return;
+    }
+
+    // Translate preset on the fly using generate-story endpoint in "translate-only" mode
+    setIsTweakLoading(true);
+    try {
+      const res = await apiCall<{
+        success: boolean;
+        title?: string;
+        description?: string;
+        tone?: string;
+        error?: string;
+      }>("generate-story", {
+        method: "POST",
+        body: {
+          previousIdea: preset,
+          targetLanguage,
+        },
       });
+      if (res.success && res.title && res.description && res.tone) {
+        setGenerated({ title: res.title, description: res.description, tone: res.tone });
+      } else {
+        // Fallback to English if translation fails
+        setGenerated(preset);
+      }
+    } catch {
+      setGenerated(preset);
+    } finally {
+      setIsTweakLoading(false);
     }
   };
 
@@ -246,8 +303,28 @@ export default function CreateStoryPage() {
           )}
         </div>
 
-        <header className="mb-6">
+        <header className="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <h1 className="text-2xl font-bold">Create New Story</h1>
+
+          {/* Global language selector */}
+          <div className="flex items-center gap-2">
+            <Languages className="h-4 w-4 text-muted-foreground flex-shrink-0" />
+            <label className="text-sm font-medium text-muted-foreground flex-shrink-0">
+              Language:
+            </label>
+            <select
+              value={selectedLocale}
+              onChange={(e) => setSelectedLocale(e.target.value)}
+              className="px-3 py-1.5 border rounded-md text-sm bg-background"
+              disabled={isCreateLoading || isTweakLoading}
+            >
+              {AVAILABLE_LOCALES.map((locale) => (
+                <option key={locale.code} value={locale.code}>
+                  {locale.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </header>
       </BlurFade>
 
@@ -257,9 +334,7 @@ export default function CreateStoryPage() {
             <h2 className="text-lg font-semibold mb-4">Presets</h2>
             <div className="relative px-12">
               <Carousel
-                opts={{
-                  align: "start",
-                }}
+                opts={{ align: "start" }}
                 className="w-full"
               >
                 <CarouselContent className="-ml-4">
@@ -267,11 +342,7 @@ export default function CreateStoryPage() {
                     <CarouselItem key={p.title} className="pl-4 md:basis-1/2 lg:basis-1/3">
                       <div
                         className="cursor-pointer h-full p-1"
-                        onClick={() => {
-                          setSelectedPreset(p.title);
-                          setGenerated(p);
-                          setIsUserGenerated(false);
-                        }}
+                        onClick={() => handleSelectPreset(p)}
                       >
                         <GlowCard className={selectedPreset === p.title ? "bg-muted" : ""}>
                           <h3 className="font-bold">{p.title}</h3>
@@ -298,6 +369,12 @@ export default function CreateStoryPage() {
               <h3 className="font-bold text-xl">{generated.title}</h3>
               <p className="mt-2">{generated.description}</p>
               <p className="mt-1 italic">Tone: {generated.tone}</p>
+
+              {targetLanguage && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Displaying in: {AVAILABLE_LOCALES.find((l) => l.code === targetLanguage)?.name}
+                </p>
+              )}
 
               <div className="mt-6 flex gap-4">
                 <Button
@@ -351,7 +428,6 @@ export default function CreateStoryPage() {
               </p>
 
               <div className="space-y-6">
-                {/* Genre Tags */}
                 <div>
                   <h3 className="text-sm font-medium mb-2">Genre</h3>
                   <div className="flex flex-wrap gap-2 mb-4">
@@ -368,7 +444,6 @@ export default function CreateStoryPage() {
                   </div>
                 </div>
 
-                {/* Tone Tags */}
                 <div>
                   <h3 className="text-sm font-medium mb-2">Tone</h3>
                   <div className="flex flex-wrap gap-2 mb-4">
@@ -385,7 +460,6 @@ export default function CreateStoryPage() {
                   </div>
                 </div>
 
-                {/* Setting Tags */}
                 <div>
                   <h3 className="text-sm font-medium mb-2">Setting</h3>
                   <div className="flex flex-wrap gap-2 mb-4">
@@ -401,19 +475,24 @@ export default function CreateStoryPage() {
                     ))}
                   </div>
                 </div>
-              </div>
 
-              <div className="mt-6">
-                <h3 className="text-sm font-medium mb-2">Concept (Optional)</h3>
-                <Textarea
-                  placeholder="Describe your story concept in a few words..."
-                  value={blurb}
-                  onChange={(e) => setBlurb(e.target.value)}
-                  className="mb-4 w-1/2"
-                />
-                <Button onClick={handleGenerate} disabled={isTweakLoading}>
-                  {isTweakLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Generate Story
-                </Button>
+                <div>
+                  <h3 className="text-sm font-medium mb-2">Concept (Optional)</h3>
+                  <Textarea
+                    placeholder="Describe your story concept in a few words..."
+                    value={blurb}
+                    onChange={(e) => setBlurb(e.target.value)}
+                    className="mb-4 w-full md:w-1/2"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <Button onClick={handleGenerate} disabled={isTweakLoading}>
+                    {isTweakLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                    Generate Story{targetLanguage ? ` (in ${AVAILABLE_LOCALES.find((l) => l.code === targetLanguage)?.name})` : ""}
+                  </Button>
+                </div>
+
                 {error && <p className="text-red-500 mt-2">{error}</p>}
               </div>
             </section>

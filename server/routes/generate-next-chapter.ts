@@ -1,106 +1,55 @@
-import createNextChapter, { getChapterGenerationProgress as _getChapterGenerationProgress, chapterGenerationProgress } from "@/create-next-chapter.ts";
-import { getCurrentLogger } from "@/lib/current-logger.ts";
-import runGame from "@/run-game.ts";
-import { toFriendlyError } from "@/lib/friendly-error.ts";
-import { getGameByNid } from "../db/games.ts";
+import { createNextChapter, getChapterGenerationProgress } from "../create-next-chapter.ts";
 
-export async function handleGenerateNextChapter(
-  req: Request
-): Promise<Response> {
+export async function handleGenerateNextChapter(req: Request): Promise<Response> {
   try {
-    const { directory, gameNid } = await req.json();
-    if (!directory || !gameNid) {
+    const { projectName, targetLanguage } = await req.json();
+
+    if (!projectName) {
       return new Response(
-        JSON.stringify({
-          success: false,
-          error: "Missing directory or gameNid",
-        }),
-        {
-          status: 400,
-          headers: { "Content-Type": "application/json" },
-        }
+        JSON.stringify({ error: "projectName is required" }),
+        { status: 400, headers: { "Content-Type": "application/json" } }
       );
     }
 
-    const existingGame = getGameByNid(gameNid);
-    if (!existingGame) {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          error: "No game found for that nid",
-        }),
-        {
-          status: 404,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    }
+    // Start generation in background
+    createNextChapter(projectName, targetLanguage).catch((error) => {
+      console.error("Error in createNextChapter:", error);
+    });
 
-    const quickResponse = new Response(
-      JSON.stringify({
-        success: true,
-        gameNid,
-        message:
-          "Your next chapter is being created. Please wait a few minutes—the game will update automatically when it's ready.",
-      }),
-      {
-        headers: { "Content-Type": "application/json" },
-      }
+    return new Response(
+      JSON.stringify({ success: true, message: "Chapter generation started" }),
+      { headers: { "Content-Type": "application/json" } }
     );
-
-    (async () => {
-      const startTime = Date.now();
-      try {
-        await createNextChapter({
-          projectNameEndingInDotLtProj: directory,
-          gameNid,
-        });
-
-        // Database update now handled within createNextChapter
-
-        const logger = getCurrentLogger();
-        const duration = Date.now() - startTime;
-        logger.info("Next chapter generation completed", {
-          directory,
-          gameNid,
-          duration,
-        });
-        runGame(directory)
-      } catch (err) {
-        console.error("Error in background next chapter creation:", err);
-        const friendly = toFriendlyError(err);
-        // Update the progress state with error information so the client can detect it
-        chapterGenerationProgress.set(gameNid, {
-          step: -1,
-          message: friendly ? `${friendly.title}: ${friendly.description}` : `Error: ${err instanceof Error ? err.message : "Failed to generate next chapter"}`,
-          error: true
-        });
-      }
-    })();
-
-    return quickResponse;
-  } catch (error: unknown) {
-    const logger = getCurrentLogger();
-    if (error instanceof Error) {
-      logger.error("Error in handleGenerateNextChapter", {
-        error: error.message,
-      });
-      return new Response(
-        JSON.stringify({ success: false, error: error.message }),
-        {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    } else {
-      logger.error("Error in handleGenerateNextChapter", { error });
-      return new Response(
-        JSON.stringify({ success: false, error: "Unknown error" }),
-        {
-          status: 500,
-          headers: { "Content-Type": "application/json" },
-        }
-      );
-    }
+  } catch (error) {
+    return new Response(
+      JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+      { status: 500, headers: { "Content-Type": "application/json" } }
+    );
   }
+}
+
+export async function handleGetGenerationProgress(req: Request): Promise<Response> {
+  const url = new URL(req.url);
+  const gameNid = url.searchParams.get('gameNid');
+
+  if (!gameNid) {
+    return new Response(
+      JSON.stringify({ error: "gameNid query parameter is required" }),
+      { status: 400, headers: { "Content-Type": "application/json" } }
+    );
+  }
+
+  const progress = getChapterGenerationProgress().get(gameNid);
+
+  if (!progress) {
+    return new Response(
+      JSON.stringify({ step: -1, message: "No generation in progress" }),
+      { headers: { "Content-Type": "application/json" } }
+    );
+  }
+
+  return new Response(
+    JSON.stringify(progress),
+    { headers: { "Content-Type": "application/json" } }
+  );
 }

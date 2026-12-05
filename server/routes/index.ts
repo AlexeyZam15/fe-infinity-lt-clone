@@ -8,6 +8,8 @@ import {
   handleGetTerrainGrid,
   handleUnitPlacement,
 } from "@/routes/test-unit-placement.ts";
+import { handleTranslateLocale } from "@/routes/translate-locale.ts";
+import { handleTranslateJson } from "@/routes/translate-json.ts";
 
 // Process API keys from the request
 async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
@@ -204,9 +206,11 @@ export async function handleRequest(req: Request): Promise<Response> {
       "./test-chapter-generation.ts"
     );
     response = await handleTestChapterGeneration(req);
-  }
-  // --- NEW ROUTE FOR AUTO REPAIR STARTS HERE ---
-  else if (req.method === "POST" && url.pathname === "/repair-game") {
+  } else if (req.method === "POST" && url.pathname === "/translate-locale") {
+    response = await handleTranslateLocale(req);
+  } else if (req.method === "POST" && url.pathname === "/translate-json") {
+    response = await handleTranslateJson(req);
+  } else if (req.method === "POST" && url.pathname === "/repair-game") {
     try {
       const { handleRepairGame } = await import("./repair-game.ts");
       response = await handleRepairGame(req);
@@ -221,9 +225,7 @@ export async function handleRequest(req: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
       });
     }
-  }
-  // --- NEW ROUTE ENDS HERE ---
-  else {
+  } else {
     response = new Response("Not Found", { status: 404 });
   }
 

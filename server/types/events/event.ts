@@ -9,5 +9,5 @@ export interface Event {
   only_once: boolean;
   priority: number;
   _source: string[];
+  _translations?: Record<string, string[]>;
 }
-

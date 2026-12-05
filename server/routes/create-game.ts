@@ -58,6 +58,7 @@ async function _runGameCreationPipeline(
   description: string,
   tone: string,
   generateCustomImage: boolean,
+  targetLanguage: string | undefined,
   resumeData: ResumeData
 ): Promise<void> {
   const startTime = Date.now();
@@ -77,6 +78,7 @@ async function _runGameCreationPipeline(
         gameName: projectName,
         gameDescription: description,
         tone,
+        targetLanguage,
       });
 
       // Save checkpoint: worldSummary
@@ -261,6 +263,7 @@ export async function handleCreateGame(req: Request): Promise<Response> {
       description?: string;
       tone?: string;
       generateCustomImage?: boolean;
+      targetLanguage?: string;
     };
     body.generateCustomImage = false;
     if (!body.title || !body.description || !body.tone) {
@@ -280,6 +283,9 @@ export async function handleCreateGame(req: Request): Promise<Response> {
     const description = body.description;
     const tone = body.tone;
     const generateCustomImage = body.generateCustomImage !== false;
+    const targetLanguage = typeof body.targetLanguage === "string"
+      ? body.targetLanguage.trim()
+      : undefined;
 
     await removeExistingGame(projectName);
     const { projectNameEndingInDotLtProj, gameNid } = await initializeProject(
@@ -331,6 +337,7 @@ export async function handleCreateGame(req: Request): Promise<Response> {
         description,
         tone,
         generateCustomImage,
+        targetLanguage,
         {} // no resume data
       );
     })();
@@ -401,7 +408,18 @@ export async function handleResumeGame(req: Request): Promise<Response> {
       initialGameIdea: existingGame.initialGameIdea,
     };
 
-    // Run pipeline in background with resume data
+    const quickResponse = new Response(
+      JSON.stringify({
+        success: true,
+        gameNid,
+        message:
+          "Resuming game creation. Please wait—the game will launch automatically when ready.",
+      }),
+      {
+        headers: { "Content-Type": "application/json" },
+      }
+    );
+
     (async () => {
       await _runGameCreationPipeline(
         gameNid,
@@ -410,18 +428,12 @@ export async function handleResumeGame(req: Request): Promise<Response> {
         existingGame.description,
         existingGame.tone,
         generateCustomImage,
+        undefined, // no translation on resume by default
         resumeData
       );
     })();
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        gameNid,
-        message: "Resuming game creation from last checkpoint.",
-      }),
-      { headers: { "Content-Type": "application/json" } }
-    );
+    return quickResponse;
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
     return new Response(JSON.stringify({ success: false, error: msg }), {

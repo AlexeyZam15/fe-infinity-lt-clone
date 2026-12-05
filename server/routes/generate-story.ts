@@ -1,25 +1,83 @@
 import genGameIdea from "@/ai/gen-game-idea.ts";
+import { getCurrentLogger } from "@/lib/current-logger.ts";
 
 /**
  * Handle POST /generate-story
  * Returns a generated game idea with title, description, and tone.
+ * If targetLanguage is provided, the LLM generates both English and translated versions in one request.
  */
 export async function handleGenerateStory(req: Request): Promise<Response> {
+  const logger = getCurrentLogger();
+
   try {
     // parse optional inputs for generation/tweaking
     const body = (await req.json()) as {
       tags?: string[];
       blurb?: string;
       feedback?: string;
+      previousIdea?: {
+        title: string;
+        description: string;
+        tone: string;
+        title_translated?: string;
+        description_translated?: string;
+        tone_translated?: string;
+      };
+      targetLanguage?: string;
     };
-    const { tags, blurb, feedback } = body;
-    const idea = await genGameIdea({ tags, blurb, feedback });
+    const { tags, blurb, feedback, previousIdea, targetLanguage } = body;
+
+    logger.info("generate-story: calling genGameIdea", {
+      hasTags: !!tags,
+      hasBlurb: !!blurb,
+      hasFeedback: !!feedback,
+      hasPreviousIdea: !!previousIdea,
+      targetLanguage: targetLanguage || "none"
+    });
+
+    const idea = await genGameIdea({
+      tags,
+      blurb,
+      feedback,
+      previousIdea,
+      targetLanguage
+    });
+
+    // Determine which language to use for the response
+    const shouldTranslate = targetLanguage &&
+                            typeof targetLanguage === "string" &&
+                            targetLanguage.trim() !== "" &&
+                            targetLanguage !== "none" &&
+                            targetLanguage !== "en";
+
+    let title = idea.title;
+    let description = idea.description;
+    let tone = idea.tone;
+
+    if (shouldTranslate) {
+      // Use translated versions if available, fallback to English
+      title = idea.title_translated || idea.title;
+      description = idea.description_translated || idea.description;
+      tone = idea.tone_translated || idea.tone;
+
+      logger.info("generate-story: using translated versions", {
+        targetLanguage,
+        hasTranslatedTitle: !!idea.title_translated,
+        hasTranslatedDescription: !!idea.description_translated,
+        hasTranslatedTone: !!idea.tone_translated,
+      });
+    }
+
     return new Response(
       JSON.stringify({
         success: true,
-        title: idea.title,
-        description: idea.description,
-        tone: idea.tone,
+        title,
+        description,
+        tone,
+        originalTitle: idea.title,
+        originalDescription: idea.description,
+        originalTone: idea.tone,
+        language: shouldTranslate ? targetLanguage : "en",
       }),
       {
         headers: { "Content-Type": "application/json" },
@@ -27,6 +85,7 @@ export async function handleGenerateStory(req: Request): Promise<Response> {
     );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
+    logger.error("generate-story: error", { error: message });
     return new Response(
       JSON.stringify({ success: false, error: message }),
       {
