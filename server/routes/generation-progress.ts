@@ -1,5 +1,5 @@
 import { getChapterGenerationProgress } from "@/create-next-chapter.ts";
-import { getGameCreationProgress } from "@/routes/create-game.ts";
+import { getGameCreationProgress, getGameCreationError } from "@/routes/create-game.ts";
 import { getTestGenerationProgress } from "@/routes/test-chapter-generation.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 
@@ -43,10 +43,11 @@ export async function handleGetChapterGenerationProgress(
         // If no test progress, check for real progress
         const progress = getChapterGenerationProgress(gameNid);
 
+        // 🚨 FIX: Return null (not fake object) when no progress exists
         return new Response(
             JSON.stringify({
                 success: true,
-                progress: progress || { step: 0, message: "Not started" },
+                progress: progress || null,
             }),
             {
                 headers: { "Content-Type": "application/json" },
@@ -101,12 +102,32 @@ export async function handleGetGameCreationProgress(
             );
         }
 
+        // 🚨 FIX: Check for errors FIRST (so client sees the error instead of stale progress)
+        const creationError = getGameCreationError(gameNid);
+        if (creationError) {
+            return new Response(
+                JSON.stringify({
+                    success: true,
+                    progress: {
+                        step: 0,
+                        message: creationError,
+                        error: true,
+                    },
+                }),
+                {
+                    headers: { "Content-Type": "application/json" },
+                }
+            );
+        }
+
         const progress = getGameCreationProgress(gameNid);
 
+        // 🚨 FIX: Return null (not fake object) when no progress exists
+        // Client interprets null as "generation complete or not started"
         return new Response(
             JSON.stringify({
                 success: true,
-                progress: progress || { step: 0, message: "Not started" },
+                progress: progress || null,
             }),
             {
                 headers: { "Content-Type": "application/json" },
@@ -136,4 +157,4 @@ export async function handleGetGameCreationProgress(
             );
         }
     }
-} 
+}

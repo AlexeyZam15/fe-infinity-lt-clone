@@ -47,7 +47,7 @@ export default function GameDetailActions({
     handleTranslateLocale,
     setConfirmRegenerateOpen,
     setDialogOpen,
-    setNewGameModalOpen,
+    handleResumeCreation, // 🚨 NEW - using new handler instead of setNewGameModalOpen
   } = actions;
 
   const game = data?.game;
@@ -82,7 +82,7 @@ export default function GameDetailActions({
                 Creation was interrupted. You can resume it or delete the game.
               </p>
               <Button
-                onClick={() => setNewGameModalOpen(true)}
+                onClick={handleResumeCreation}
                 variant="outline"
                 size="sm"
                 className="mt-3 w-full"
@@ -111,7 +111,7 @@ export default function GameDetailActions({
             {isPlaying ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (
-              <Play className="mr-2 h-4 w-4" />
+              <Play className="mr-2 h-4 h-4" />
             )}
             Play Game
           </Button>

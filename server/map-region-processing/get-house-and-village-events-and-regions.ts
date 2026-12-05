@@ -1,5 +1,5 @@
 import getLoot from "../item-options/get-loot.ts";
-import genVillagerDialogue from "@/ai/gen-villager-dialogue.ts";
+import genVillagerDialoguesBatch from "@/ai/gen-villager-dialogues-batch.ts";
 import { testPrologueChapter } from "@/ai/test-data/prologueTestData.ts";
 import { ChapterIdea } from "@/ai/types/chapter-idea.ts";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
@@ -36,27 +36,63 @@ export default async function getHouseAndVillageEventsAndRegions({
     "OldMan1",
   ];
 
-  // Process each house/village in parallel
+  // 🚀 BATCH: Собираем все items для одного запроса
+  const items: string[] = [];
+  const houseData: Array<{
+    house: any;
+    i: number;
+    visitRegionNid: string;
+    destroyRegionNid: string;
+    destroyedVarName: string;
+    visitedVarName: string;
+    randomPortrait: string;
+    item: string;
+  }> = [];
+
+  for (let i = 0; i < housesAndVillages.length; i++) {
+    const house = housesAndVillages[i];
+    const visitRegionNid = `House${i + 1}`;
+    const destroyRegionNid = `DestroyHouse${i + 1}`;
+    const destroyedVarName = `${visitRegionNid}_destroyed`;
+    const visitedVarName = `${visitRegionNid}_visited`;
+    const randomPortrait =
+      portraitOptions[Math.floor(Math.random() * portraitOptions.length)];
+    const item = getLoot(chapterNumber);
+
+    items.push(item);
+    houseData.push({
+      house,
+      i,
+      visitRegionNid,
+      destroyRegionNid,
+      destroyedVarName,
+      visitedVarName,
+      randomPortrait,
+      item,
+    });
+  }
+
+  // 🚀 BATCH: Генерируем ВСЕ диалоги одним запросом (экономия ~75% токенов!)
+  const villagerDialogues = await genVillagerDialoguesBatch({
+    chapterIdea,
+    items,
+  });
+
+  // Обрабатываем все houses/villages параллельно
   const allResults = await Promise.all(
-    housesAndVillages.map(async (house, i) => {
-      const visitRegionNid = `House${i + 1}`;
-      const destroyRegionNid = `DestroyHouse${i + 1}`;
-
-      // Create unique variable name for tracking this village's destruction/visited state
-      const destroyedVarName = `${visitRegionNid}_destroyed`;
-      const visitedVarName = `${visitRegionNid}_visited`;
-
-      // Randomly select a portrait
-      const randomPortrait =
-        portraitOptions[Math.floor(Math.random() * portraitOptions.length)];
-
-      const item = getLoot(chapterNumber);
-
-      // Generate contextual dialogue for this villager
-      const villagerDialogue = await genVillagerDialogue({
-        chapterIdea,
+    houseData.map(async (data, idx) => {
+      const {
+        house,
+        i,
+        visitRegionNid,
+        destroyRegionNid,
+        destroyedVarName,
+        visitedVarName,
+        randomPortrait,
         item,
-      });
+      } = data;
+
+      const villagerDialogue = villagerDialogues[idx];
 
       // Prepare source commands for visit event
       const visitSourceCommands = [
@@ -115,7 +151,6 @@ export default async function getHouseAndVillageEventsAndRegions({
 
       // If we have a ruins layer, add a destruction event and region
       if (house.ruinsLayerNid) {
-        // Create destroy event with level variable setting
         const destroyEvent: Event = {
           name: destroyRegionNid,
           trigger: "Destructible",
@@ -132,7 +167,6 @@ export default async function getHouseAndVillageEventsAndRegions({
           ],
         };
 
-        // Create destroy region
         const destroyRegion: LevelRegion = {
           nid: destroyRegionNid,
           region_type: "event",
@@ -155,7 +189,6 @@ export default async function getHouseAndVillageEventsAndRegions({
     })
   );
 
-  // Flatten the results array
   return allResults.flat();
 }
 
@@ -170,4 +203,3 @@ if (import.meta.main) {
     console.log("Total events:", results.length);
   });
 }
-

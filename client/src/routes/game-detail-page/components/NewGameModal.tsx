@@ -2,9 +2,7 @@ import { AlertCircle, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { ChapterGeneratorLoader } from "@/components/ui/chapter-generator-loader";
-import useGenerationProgress, {
-  useGameCreationProgress,
-} from "@/lib/use-generation-progress";
+import { useGameCreationProgress } from "@/lib/use-generation-progress";
 import { GameDetailActions, GameDetailState } from "../types";
 
 interface NewGameModalProps {
@@ -12,6 +10,7 @@ interface NewGameModalProps {
   state: GameDetailState;
   actions: GameDetailActions;
   isNew: boolean;
+  isIncomplete: boolean;
 }
 
 export default function NewGameModal({
@@ -19,13 +18,15 @@ export default function NewGameModal({
   state,
   actions,
   isNew,
+  isIncomplete,
 }: NewGameModalProps) {
   const { creationError, newGameModalOpen, deletingFailedGame } = state;
   const { setNewGameModalOpen, handleReturnHome } = actions;
 
+  // 🚨 FIX: Polling starts for BOTH new games AND incomplete games
   const gameCreationProgress = useGameCreationProgress(
     nid,
-    isNew && newGameModalOpen
+    (isNew || isIncomplete) && newGameModalOpen
   );
 
   return (

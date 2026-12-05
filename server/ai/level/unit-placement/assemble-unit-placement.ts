@@ -26,12 +26,21 @@ export default async function assembleUnitPlacement({
   });
 
   // Get player unit positions first
+  const playerRegionName = nonGenericUnitPlacementResult.playerUnits.regions[0];
   const playerRegion = mapMetadata.distinctRegions.find(
-    (region) =>
-      region.name === nonGenericUnitPlacementResult.playerUnits.regions[0]
+    (region) => region.name === playerRegionName
   );
+
   if (!playerRegion) {
-    throw new Error("Player region not found in map metadata");
+    // 🚨 FIX: Better error message with available regions
+    const availableRegionNames = mapMetadata.distinctRegions.map(r => r.name).join(", ");
+    const errorMsg = `Player region "${playerRegionName}" not found in map metadata. Available regions: ${availableRegionNames}`;
+    logger.error(errorMsg, {
+      searchedRegion: playerRegionName,
+      availableRegions: availableRegionNames,
+      playerRegions: nonGenericUnitPlacementResult.playerUnits.regions
+    });
+    throw new Error(errorMsg);
   }
 
   const playerUnitCoords = getPlayerUnitPlacement({
@@ -81,4 +90,3 @@ export default async function assembleUnitPlacement({
     recruitableUnits: nonGenericUnitPlacementResult.recruitableUnits,
   };
 }
-

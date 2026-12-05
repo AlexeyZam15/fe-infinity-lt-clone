@@ -404,6 +404,37 @@ export function useGameDetail() {
     [data]
   );
 
+  // 🚨 NEW: Resume creation for incomplete games
+  const handleResumeCreation = useCallback(async () => {
+    if (!data?.game || !nid) return;
+
+    // Clear previous errors
+    setCreationError(null);
+
+    try {
+      const response = await apiCall<{
+        success: boolean;
+        gameNid?: string;
+        error?: string;
+        message?: string;
+      }>("resume-game", {
+        method: "POST",
+        body: { gameNid: nid },
+      });
+
+      if (!response.success) {
+        setCreationError(response.error || "Failed to resume game creation");
+        return;
+      }
+
+      // Open modal AFTER successful server-side start
+      // Polling in useEffect and useGameCreationProgress will start automatically
+      setNewGameModalOpen(true);
+    } catch (err) {
+      setCreationError(err instanceof Error ? err.message : String(err));
+    }
+  }, [data, nid]);
+
   const disabled = loadingAction !== null || deletingFailedGame;
 
   const state: GameDetailState = {
@@ -450,6 +481,7 @@ export function useGameDetail() {
     handleCloseGenerationError,
     handleAutoRepair,
     handleTranslateLocale,
+    handleResumeCreation, // 🚨 NEW
   };
 
   const derived: GameDetailDerived = {

@@ -49,6 +49,8 @@ export function getGameCreationProgress(gameNid: string): ChapterGenerationProgr
 interface ResumeData {
   worldSummary?: WorldSummary;
   initialGameIdea?: InitialGameIdea;
+  topLevelMusics?: string[];
+  chapterResult?: any;
 }
 
 async function _runGameCreationPipeline(
@@ -106,12 +108,25 @@ async function _runGameCreationPipeline(
     });
     logger.info(`Game creation progress: Designing world map (step ${GAME_CREATION_STEPS.DESIGN_WORLD_MAP})`);
 
-    const topLevelMusics = await chooseTopLevelMusic({
-      projectNameEndingInDotLtProj,
-      gameTitle: projectName,
-      gameDescription: description,
-      tone,
-    });
+    let topLevelMusics = resumeData.topLevelMusics;
+    if (!topLevelMusics) {
+      topLevelMusics = await chooseTopLevelMusic({
+        projectNameEndingInDotLtProj,
+        gameTitle: projectName,
+        gameDescription: description,
+        tone,
+      });
+
+      // Save checkpoint: topLevelMusics
+      const partialGame = getGameByNid(gameNid);
+      if (partialGame) {
+        partialGame.previousChapterMusic = topLevelMusics;
+        insertGame(partialGame);
+        logger.info("Checkpoint saved: topLevelMusics");
+      }
+    } else {
+      logger.info("Resuming: skipping music selection (topLevelMusics already exists)");
+    }
 
     // === STEP: GENERATE STORYLINE ===
     let initialGameIdea = resumeData.initialGameIdea;
@@ -167,23 +182,33 @@ async function _runGameCreationPipeline(
           projectNameEndingInDotLtProj
         });
 
-    const [_, chapterResult] = await Promise.all([
-      imagePromise,
-      genChapter({
-        worldSummary,
-        initialGameIdea,
-        tone,
-        chapterNumber: 0,
-        onProgress: (progress) => {
-          const step = progress.step + GAME_CREATION_STEPS.CREATE_FIRST_CHAPTER;
-          gameCreationProgress.set(gameNid, {
-            step: step,
-            message: progress.message || "Creating first chapter"
-          });
-          logger.info(`Game creation progress: ${progress.message} (step ${step})`);
-        },
-      })
-    ]);
+    let chapterResult = resumeData.chapterResult;
+    if (!chapterResult) {
+      const [_, result] = await Promise.all([
+        imagePromise,
+        genChapter({
+          worldSummary,
+          initialGameIdea,
+          tone,
+          chapterNumber: 0,
+          onProgress: (progress) => {
+            const step = progress.step + GAME_CREATION_STEPS.CREATE_FIRST_CHAPTER;
+            gameCreationProgress.set(gameNid, {
+              step: step,
+              message: progress.message || "Creating first chapter"
+            });
+            logger.info(`Game creation progress: ${progress.message} (step ${step})`);
+          },
+        })
+      ]);
+      chapterResult = result;
+
+      // Save checkpoint: chapterResult (in temporary field, will be written to disk next)
+      logger.info("Checkpoint: chapter generation complete, proceeding to write chapter");
+    } else {
+      await imagePromise; // Still wait for image if resuming
+      logger.info("Resuming: skipping chapter generation (chapterResult already exists)");
+    }
 
     const { chapter, usedPortraits, musicToCopy } = chapterResult;
 
@@ -392,6 +417,7 @@ export async function handleResumeGame(req: Request): Promise<Response> {
     logger.info(`Resuming game creation for ${gameNid}`, {
       hasWorldSummary: !!existingGame.worldSummary,
       hasInitialGameIdea: !!existingGame.initialGameIdea,
+      hasPreviousChapterMusic: !!existingGame.previousChapterMusic,
     });
 
     // Set initial progress
@@ -406,6 +432,7 @@ export async function handleResumeGame(req: Request): Promise<Response> {
     const resumeData: ResumeData = {
       worldSummary: existingGame.worldSummary,
       initialGameIdea: existingGame.initialGameIdea,
+      topLevelMusics: existingGame.previousChapterMusic?.length > 0 ? existingGame.previousChapterMusic : undefined,
     };
 
     const quickResponse = new Response(

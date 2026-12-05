@@ -11,7 +11,7 @@ export type LoadingAction =
   | "test";
 
 export interface GameDetailState {
-  data: { success: boolean; game?: Game; error?: string; creationError?: string } | null;
+  data: { success: boolean; game?: Game; error?: string } | null;
   loading: boolean;
   creationError: string | null;
   loadingAction: LoadingAction | null;
@@ -42,6 +42,7 @@ export interface GameDetailActions {
   setDeletingFailedGame: React.Dispatch<React.SetStateAction<boolean>>;
   setFixGameBugsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedLanguage: React.Dispatch<React.SetStateAction<string>>;
+
   handlePlay: () => Promise<void>;
   handleConfirmNextChapter: () => Promise<void>;
   handleConfirmRegenerate: () => Promise<void>;
@@ -54,6 +55,7 @@ export interface GameDetailActions {
   handleCloseGenerationError: () => void;
   handleAutoRepair: () => Promise<void>;
   handleTranslateLocale: (targetLocale: string) => Promise<void>;
+  handleResumeCreation: () => Promise<void>; // 🚨 NEW
 }
 
 export interface GameDetailDerived {

@@ -16,6 +16,9 @@ export default function GameDetailPage() {
   const { loading, data } = state;
   const { disabled, isNew } = derived;
 
+  // 🚨 FIX: Determine if game is incomplete
+  const isIncomplete = !data?.game?.chapters || data.game.chapters.length === 0;
+
   return (
     <>
       <NewGameModal
@@ -23,6 +26,7 @@ export default function GameDetailPage() {
         state={state}
         actions={actions}
         isNew={isNew}
+        isIncomplete={isIncomplete}
       />
       <ConfirmDialogs state={state} actions={actions} />
       <ChapterGenerationModal nid={nid} state={state} actions={actions} />

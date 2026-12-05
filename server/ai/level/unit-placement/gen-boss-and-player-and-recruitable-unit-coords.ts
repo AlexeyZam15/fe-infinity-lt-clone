@@ -12,6 +12,8 @@ import { MapMetadata } from "@/types/maps/map-metadata.ts";
 import { TerrainGrid } from "@/types/maps/terrain-grid.ts";
 import { z } from "zod";
 import generateStructuredData from "../../lib/generate-structured-data.ts";
+import { getTerrainGridSize } from "./get-terrain-grid-size.ts";
+import { getCurrentLogger } from "@/lib/current-logger.ts";
 
 export type NonGenericUnitPlacementResult = {
   boss: {
@@ -38,6 +40,9 @@ export default async function genBossAndPlayerAndRecruitableUnitCoords({
   chapterIdea: ChapterIdea;
   mapMetadata: MapMetadata;
 }): Promise<NonGenericUnitPlacementResult> {
+  const logger = getCurrentLogger();
+  const { width, height } = getTerrainGridSize(terrainGrid);
+
   const systemMessage = `
 You are a Fire Emblem Tactician. Choose exactly one region from mapMetadata.distinctRegions for the boss, and one or more regions for the player units to start. Base your choice on the sceneOverview:
 
@@ -106,6 +111,9 @@ Now, given the chosen boss region, player regions, and possibly recruitable unit
 
 IMPORTANT: Ensure the boss and player units are as far away from each other as possible. They should be on opposite sides of the map.
 
+MAP DIMENSIONS: The map is ${width} tiles wide (x: 0-${width-1}) and ${height} tiles tall (y: 0-${height-1}).
+ALL coordinates MUST be within these bounds: x from 0 to ${width-1}, y from 0 to ${height-1}.
+
 Only include recruitableUnits if chapterIdea.newPlayableUnits is provided.
 Coordinates must lie within their chosen region(s). The sceneOverview might indicate splitting players or green units among multiple spots. Distribute them as appropriate. If you place the boss on a tile that is typically used for a throne, fort, or gate, keep that in mind if relevant.
 DO NOT generate coordinates for characters with firstSeenAs="ally" as they will be placed with player units.
@@ -142,15 +150,32 @@ DO NOT generate coordinates for characters with firstSeenAs="ally" as they will 
     model: "strong"
   });
 
+  // 🚨 FIX: Validate and clamp coordinates to map boundaries
+  const clampCoord = (x: number, y: number): { x: number; y: number } => {
+    const clampedX = Math.max(0, Math.min(x, width - 1));
+    const clampedY = Math.max(0, Math.min(y, height - 1));
+    if (clampedX !== x || clampedY !== y) {
+      logger.warn(`Coordinate out of bounds: (${x},${y}) clamped to (${clampedX},${clampedY})`);
+    }
+    return { x: clampedX, y: clampedY };
+  };
+
+  const clampedBoss = clampCoord(boss.x, boss.y);
+  const clampedPlayerUnits = playerUnits.map(p => clampCoord(p.x, p.y));
+  const clampedRecruitableUnits = recruitableUnits.map(ru => ({
+    ...ru,
+    coords: clampCoord(ru.coords.x, ru.coords.y)
+  }));
+
   const correctedBoss = correctUnitPlacement({
     terrainGrid,
     // Mark boss unit to enforce special placement rules
-    units: [{ x: boss.x, y: boss.y, isBoss: true }],
+    units: [{ x: clampedBoss.x, y: clampedBoss.y, isBoss: true }],
   })[0];
 
   const correctedPlayers = correctUnitPlacement({
     terrainGrid,
-    units: playerUnits,
+    units: clampedPlayerUnits,
     existingPositions: [correctedBoss],
   });
 
@@ -162,8 +187,8 @@ DO NOT generate coordinates for characters with firstSeenAs="ally" as they will 
   }> = [];
 
   // Process non-ally recruitable units
-  if (recruitableUnits.length > 0) {
-    recruitableUnits.forEach((ru, index) => {
+  if (clampedRecruitableUnits.length > 0) {
+    clampedRecruitableUnits.forEach((ru, index) => {
       const matchingUnit = nonAllyRecruitableUnits.find(unit => unit.firstName === ru.nid);
       if (!matchingUnit) {
         throw new Error(
@@ -197,7 +222,11 @@ DO NOT generate coordinates for characters with firstSeenAs="ally" as they will 
     );
 
     if (!playerRegion) {
-      throw new Error("Player region not found for ally unit placement");
+      // 🚨 FIX: Better error message with available regions
+      const availableRegionNames = mapMetadata.distinctRegions.map(r => r.name).join(", ");
+      const errorMsg = `Player region not found for ally unit placement. Searched for "${playerRegions[0]}" but available regions are: ${availableRegionNames}`;
+      logger.error(errorMsg, { playerRegions, availableRegions: availableRegionNames });
+      throw new Error(errorMsg);
     }
 
     // Add ally units starting at the player region
@@ -259,4 +288,3 @@ if (import.meta.main) {
     console.log("Boss and Player coords:", result);
   })();
 }
-

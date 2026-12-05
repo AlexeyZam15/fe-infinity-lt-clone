@@ -1,15 +1,17 @@
 import { ChapterGenerationProgressEvent } from "@/ai/gen-chapter.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
-import { chapterGenerationProgress } from "@/create-next-chapter.ts";
+import { getChapterGenerationProgress } from "@/create-next-chapter.ts";
 
 // Expose method to get test progress for other endpoints
 export function getTestGenerationProgress(gameNid: string): ChapterGenerationProgressEvent | undefined {
     // Use the shared progress map from create-next-chapter.ts
+    const chapterGenerationProgress = getChapterGenerationProgress();
     return chapterGenerationProgress.get(gameNid);
 }
 
 // Clear progress when done or on error
 export function clearTestGenerationProgress(gameNid: string): void {
+    const chapterGenerationProgress = getChapterGenerationProgress();
     chapterGenerationProgress.delete(gameNid);
 }
 
@@ -33,6 +35,9 @@ export async function handleTestChapterGeneration(
 
         const logger = getCurrentLogger();
         logger.info(`Starting test chapter generation simulation for ${gameNid}`);
+
+        // Get the shared progress map
+        const chapterGenerationProgress = getChapterGenerationProgress();
 
         // Start the test generation process in the background
         chapterGenerationProgress.set(gameNid, {
@@ -81,6 +86,7 @@ export async function handleTestChapterGeneration(
 // Simulate progress with timeouts
 async function simulateProgress(gameNid: string) {
     const logger = getCurrentLogger();
+    const chapterGenerationProgress = getChapterGenerationProgress();
     const totalSteps = 17; // Total number of steps including initialization
 
     const steps = [
@@ -135,4 +141,4 @@ async function simulateProgress(gameNid: string) {
             clearTestGenerationProgress(gameNid);
         }, 5000);
     }
-} 
+}

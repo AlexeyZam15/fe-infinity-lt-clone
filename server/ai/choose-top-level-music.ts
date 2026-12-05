@@ -1,4 +1,4 @@
-import chooseMusic from "@/ai/choose-music.ts";
+import { chooseMultipleMusic } from "@/ai/choose-music.ts";
 import modifyConstant from "@/game-engine-io/modify-constant.ts";
 
 export default async function chooseTopLevelMusic({
@@ -13,10 +13,24 @@ export default async function chooseTopLevelMusic({
   tone: string;
 }): Promise<string[]> {
   const promotionMusic = 'fdlan-winds';
-  const [mainTheme, gameOverMusic] = await Promise.all([
-    chooseMusic({ scenario: `Title main theme for game. Title: ${gameTitle}. Description: ${gameDescription}. Tone: ${tone}` }),
-    chooseMusic({ scenario: `Game Over music for game. Title: ${gameTitle}. Description: ${gameDescription}. Tone: ${tone}` }),
-  ]);
+
+  // ✅ BATCH: один запрос вместо двух
+  const choices = await chooseMultipleMusic({
+    scenarios: [
+      {
+        key: "mainTheme",
+        description: `Title main theme for game. Title: ${gameTitle}. Description: ${gameDescription}. Tone: ${tone}`
+      },
+      {
+        key: "gameOver",
+        description: `Game Over music for game. Title: ${gameTitle}. Description: ${gameDescription}. Tone: ${tone}`
+      }
+    ]
+  });
+
+  const mainTheme = choices.mainTheme;
+  const gameOverMusic = choices.gameOver;
+
   await modifyConstant({
     projectNameEndingInDotLtProj,
     key: "music_main",
@@ -35,4 +49,3 @@ export default async function chooseTopLevelMusic({
 
   return [mainTheme, promotionMusic, gameOverMusic];
 }
-
