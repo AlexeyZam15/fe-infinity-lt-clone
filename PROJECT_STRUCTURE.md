@@ -81,6 +81,7 @@ server/
 ├── main.ts # Точка входа, старт HTTP-сервера
 ├── server.ts # Hono/Oak роутер
 ├── deno.json # Tasks: server, test
+├── create-next-chapter.ts # Генерация следующей главы с переводом
 ├── _logs/ltproj/0.log # Структурированные логи (JSON)
 │
 ├── routes/ # HTTP endpoints
@@ -130,27 +131,64 @@ server/
 │ └── convert-ai-event-to-event.ts
 │
 ├── portrait-processing/ # Обработка портретов
-│ ├── all-portrait-options.ts # Массив PortraitMetadata[] (источник правды)
+│ ├── all-portrait-options.ts # 🔑 TypeScript массив PortraitMetadata[] (ИСТОЧНИК ПРАВДЫ)
 │ ├── process-all-portraits.ts # Обработка всех PNG
-│ ├── gen-portrait-metadata.ts # AI-извлечение метаданных
+│ ├── gen-portrait-metadata.ts # AI-извлечение метаданных из изображений
 │ ├── replace-background-color-in-portraits.ts
-│ ├── save-vectors-for-all-portraits.ts # Сохранение векторов в БД
-│ └── portrait-metadata-checkpoint.ts # Кэш метаданных
+│ ├── save-vectors-for-all-portraits.ts # Векторизация для similarity search
+│ ├── auto-frame-portrait.ts # Авто-кадрирование
+│ ├── extract-creators.ts # Извлечение авторов портретов
+│ ├── manage-portrait-checkpoints.ts # Управление чекпоинтами
+│ ├── portrait-metadata-checkpoint.ts # Кэширование метаданных
+│ ├── get-all-portrait-paths.ts # Сканирование путей
+│ ├── write-all-portrait-options.ts # Запись массива опций
+│ ├── test-portrait-checkpoint.ts # Тесты чекпоинтов
+│ └── test-write-all-portraits-to-test-game.ts
 │
-├── map-region-processing/ # Карты и регионы
+├── map-processing/ # Обработка карт
+│ └── lib/
+│ └── save-vectors-for-all-maps.ts # Векторизация карт
+│
+├── music-processing/ # Обработка музыки
+│ └── save-vectors-for-songs.ts # Векторизация музыкальных треков
+│
+├── scene-background-processing/ # Обработка фонов сцен
+│ └── save-vectors-for-all-scene-backgrounds.ts # Векторизация фонов
+│
+├── map-region-processing/ # Регионы карт (события деревень)
 │ ├── get-houses-and-villages-for-map.ts
 │ └── get-house-and-village-events-and-regions.ts
 │
 ├── vector-db/ # Векторная БД для similarity search
 │ ├── similarity-search.ts # API поиск (OpenAI embeddings)
-│ ├── create-embedding.ts # Ходит на http://127.0.0.1:5000/v1/embeddings
+│ ├── create-embedding.ts # HTTP → http://127.0.0.1:5000/v1/embeddings
 │ ├── generate-and-store-vector.ts # Запись вектора в БД
 │ ├── vector-store.ts # In-memory storage
-│ ├── init.ts # Инициализация хранилища
-│ ├── types/vector-type.ts
-│ └── seed-data/
-│ ├── portraits-male.json
-│ └── portraits-female.json
+│ ├── init.ts # Инициализация хранилища при старте
+│ ├── init-electron.ts # Инициализация для Electron
+│ ├── seed-vectors.ts # Seed-скрипт
+│ ├── save-vectors-for-portraits.ts # Векторизация портретов
+│ ├── save-vectors-for-items.ts # Векторизация предметов
+│ ├── save-vectors-for-maps.ts # Векторизация карт
+│ ├── save-vectors-for-music.ts # Векторизация музыки
+│ ├── types/
+│ │ └── vector-type.ts # Типы векторов
+│ │
+│ ├── data/ # 🔧 Runtime data (рабочие копии)
+│ │ ├── portraits-male.json    (11.7 MB)
+│ │ └── portraits-female.json  (7.6 MB)
+│ │
+│ └── seed-data/ # 📦 Seed data (исходники для git)
+│ ├── items.json              (36 KB)    # Предметы инвентаря
+│ ├── maps.json               (4.8 MB)   # Карты мира
+│ ├── music.json              (6.2 MB)   # Музыкальные треки
+│ ├── portraits-female.json   (7.6 MB)   # Женские портреты + векторы
+│ ├── portraits-male.json     (11.7 MB)  # Мужские портреты + векторы
+│ └── scene-backgrounds.json  (18.6 MB)  # Фоны сцен
+│
+├── data/ # 💾 Runtime данные и checkpoint'ы
+│ └── portrait-checkpoints/
+│ └── portrait-metadata.json (125 KB)    # Кэшированные метаданные всех портретов
 │
 ├── game-engine-io/ # I/O для Lex Talionis
 │ ├── write-chapter/write-chapter.ts
@@ -170,13 +208,13 @@ server/
 │ ├── short-uuid.ts
 │ └── current-logger.ts # Logger-контекст
 │
-├── assets/ # Все игровые ассеты
-│ ├── portraits/ # ~200+ пользовательских PNG-портретов (источник правды)
+├── assets/ # Все игровые ассеты (source of truth)
+│ ├── portraits/ # ~200+ пользовательских PNG-портретов
 │ ├── generic-portraits/ # Стандартные fallback (Man1, Woman1, OldMan1...)
 │ ├── default-title-background/ # Фоновые изображения для заставок
 │ ├── items/ # Иконки предметов (инвентарь, лут)
 │ ├── maps/ # Карты игрового мира и сцен
-│ ├── music/ # Музыкальные треки (OST, амбиент, боевая музыка)
+│ ├── music/ # Музыкальные треки (OST, амбиент, боевая)
 │ ├── scene-backgrounds/ # Фоны для диалоговых сцен и катсцен
 │ ├── test/ # Тестовые ассеты для разработки
 │ ├── tiled-tilesets/ # Тайлсеты в формате Tiled Map Editor (.tsx)
@@ -188,15 +226,84 @@ server/
 
 ---
 
-## 3. **Electron (`electron/`)** — Desktop-обёртка
+## 🎨 Портреты: 4-уровневая цепочка хранения описаний
+
+### Pipeline работы с описаниями портретов:
 
 ```
 
-electron/
-├── main.js # Electron main process
-├── preload.js
-└── api-key-manager.js # Менеджер API-ключей (localStorage)
+1️⃣ ИСТОЧНИК ПРАВДЫ (TypeScript, человекочитаемый)
+📄 server/portrait-processing/all-portrait-options.ts (114 KB)
+└─ Массив PortraitMetadata[] с полями:
+originalName, gender, age, hairColor, eyeColor, vibe,
+clothing, headgear, accessories, blinkingOffset, smilingOffset
+└─ Сюда добавляются новые портреты при разработке
+└─ Используется для кодогенерации JSON файлов
 
+           │
+           ▼ OpenAI Embeddings API
+
+2️⃣ CHECKPOINT (кэшированные AI-метаданные)
+📄 server/data/portrait-checkpoints/portrait-metadata.json (125 KB)
+└─ Результат AI-анализа всех PNG через gen-portrait-metadata.ts
+└─ Управляется через portrait-metadata-checkpoint.ts
+└─ Ускоряет повторные запуски (не нужно пересчитывать метаданные)
+
+           │
+           ▼ Векторизация через create-embedding.ts
+
+3️⃣ SEED DATA (исходные векторы в git)
+📁 server/vector-db/seed-data/
+├─ portraits-male.json    (11.7 MB, ~100 портретов)
+└─ portraits-female.json  (7.6 MB, ~100 портретов)
+└─ Формат: [{ name, metadata, vector: [0.12, -0.34, ...] }]
+
+           │
+           ▼ Копируются в data/ при старте
+
+4️⃣ RUNTIME DATA (рабочие копии для similarity search)
+📁 server/vector-db/data/
+├─ portraits-male.json    (11.7 MB)
+└─ portraits-female.json  (7.6 MB)
+└─ Загружаются в in-memory storage через vector-store.ts
+└─ Используются для поиска в реальном времени
+
+```
+
+### Как работает выбор портрета при генерации главы:
+
+```typescript
+// 1. AI генерирует CharacterIdea
+const character = {
+  firstName: "Aldric",
+  physicalDescription: "старый мудрый маг в синей мантии с серебряной бородой"
+};
+
+// 2. choose-portrait.ts конвертирует описание в embedding-вектор
+POST http://127.0.0.1:5000/v1/embeddings
+{ input: character.physicalDescription }
+
+// 3. similarity-search.ts ищет ближайший вектор среди ~200 портретов
+const similar = await similaritySearch(embedding, "portraits-male");
+
+// 4. Возвращается PortraitMetadata с наивысшим cosine similarity score
+// → chosenPortraitName = "Raymond OC 2"
+```
+
+### Fallback-логика (если все top-5 портреты заняты):
+
+1. Увеличить `limit` до 10, 20, 40, 50
+2. Если `limit > 50` → взять случайный из `assets/generic-portraits/`
+
+---
+
+## 3. **Electron (`electron/`)** — Desktop-обёртка
+
+```
+electron/
+├── main.js                                    # Electron main process
+├── preload.js
+└── api-key-manager.js                         # Менеджер API-ключей (localStorage)
 ```
 
 ---
@@ -204,13 +311,11 @@ electron/
 ## 4. **Landing (`landing/`)** — Next.js маркетинговая страница
 
 ```
-
 landing/
 ├── app/
-│ ├── page.tsx # Главная landing page
-│ └── layout.tsx
+│   ├── page.tsx                               # Главная landing page
+│   └── layout.tsx
 └── package.json
-
 ```
 
 ---
@@ -218,18 +323,17 @@ landing/
 ## 5. **LT Maker Fork (`lt-maker-fork/`)** — Редактор Lex Talionis
 
 Форк LT Maker (редактор для движка Lex Talionis), используемый для:
+
 - Открытия проектов через `POST /run-editor`
 - Тестирования сгенерированных глав
 - Редактирования карт, юнитов и событий
 
 ```
-
 lt-maker-fork/
-├── default.ltproj/ # Шаблон проекта по умолчанию
-├── testing_proj.ltproj/ # Тестовый проект
-├── *.ltproj/ # Сгенерированные игровые проекты
-└── resources/portraits/ # Копии портретов для редактора
-
+├── default.ltproj/                            # Шаблон проекта по умолчанию
+├── testing_proj.ltproj/                       # Тестовый проект
+├── *.ltproj/                                  # Сгенерированные игровые проекты
+└── resources/portraits/                       # Копии портретов для редактора
 ```
 
 ---
@@ -270,57 +374,27 @@ lt-maker-fork/
 ## 🧠 AI Pipeline: генерация игры
 
 ```
-
-1. CREATE_WORLD → gen-world-summary.ts
+1. CREATE_WORLD           → gen-world-summary.ts
    └─ checkpoint: game.worldSummary
 
-2. DESIGN_WORLD_MAP → choose-top-level-music.ts
+2. DESIGN_WORLD_MAP       → choose-top-level-music.ts
    └─ checkpoint: game.previousChapterMusic
 
-3. GENERATE_STORYLINE → gen-initial-game-idea.ts
+3. GENERATE_STORYLINE     → gen-initial-game-idea.ts
    └─ checkpoint: game.initialGameIdea
    └─ includes: characterIdeas[]
 
-4. BATCH_CHARACTERS → choose-portraits.ts + build-new-characters.ts
+4. BATCH_CHARACTERS       → choose-portraits.ts + build-new-characters.ts
    └─ выбирает портреты через similarity search
    └─ определяет firstSeenAs (ally/boss/NPC)
 
-5. GENERATE_PROLOGUE → gen-chapter.ts (chapter 0)
+5. GENERATE_PROLOGUE      → gen-chapter.ts (chapter 0)
    └─ build-level.ts определяет protagonistNid
    └─ assemble-level.ts → level.party, level.roam_unit
 
-6. NARRATIVE_EVENTS → batchGenerateNarrativeEvents
+6. NARRATIVE_EVENTS       → batchGenerateNarrativeEvents
    └─ intro/outro/recruitment/bossFight conversations
-
 ```
-
----
-
-## 🎨 Portrait Selection Flow
-
-```
-
-CharacterIdea (physicalDescription: "старый мудрый маг в синей мантии")
-↓
-choose-portrait.ts
-↓
-similaritySearch (через create-embedding.ts)
-↓ HTTP POST http://127.0.0.1:5000/v1/embeddings
-↓ (локальный Mantella Proxy → детерминированный SHA-256 вектор)
-↓
-vector-db/similarity-search.ts
-↓ cosine similarity по 200+ портретам
-↓
-PortraitMetadata с наивысшим score
-↓
-chosenPortraitName = "Raymond OC 2" (пример)
-
-```
-
-**Fallback-логика** (если все top-5 портреты заняты):
-
-1. Увеличить `limit` до 10, 20, 40, 50
-2. Если limit > 50 → взять случайный из `generic-portraits/`
 
 ---
 
@@ -484,3 +558,18 @@ const localClient = new OpenAI({
   apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 });
 ```
+
+---
+
+## 📦 Размеры seed-data файлов (для справки)
+
+| Файл | Размер | Описание |
+|------|--------|----------|
+| `items.json` | 36 KB | Предметы инвентаря + векторы |
+| `maps.json` | 4.8 MB | Карты мира + векторы |
+| `music.json` | 6.2 MB | Музыкальные треки + векторы |
+| `portraits-female.json` | 7.6 MB | ~100 женских портретов + векторы |
+| `portraits-male.json` | 11.7 MB | ~100 мужских портретов + векторы |
+| `scene-backgrounds.json` | 18.6 MB | Фоны сцен + векторы |
+
+**Общий размер seed-data:** ~49 MB
