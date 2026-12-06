@@ -1,4 +1,4 @@
-import { ChevronLeft, Loader2 } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { BlurFade } from "@/components/magicui/blur-fade";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import ChapterGenerationModal from "./components/ChapterGenerationModal";
 import FixGameBugsDialog from "./components/FixGameBugsDialog";
 import GameDetailHeader from "./components/GameDetailHeader";
 import GameDetailActions from "./components/GameDetailActions";
+import CharactersPanel from "./components/CharactersPanel";
 
 export default function GameDetailPage() {
   const navigate = useNavigate();
@@ -16,8 +17,12 @@ export default function GameDetailPage() {
   const { loading, data } = state;
   const { disabled, isNew } = derived;
 
-  // 🚨 FIX: Determine if game is incomplete
   const isIncomplete = !data?.game?.chapters || data.game.chapters.length === 0;
+
+  const characters = data?.game?.characters ?? [];
+  const deadCharacters = data?.game?.deadCharacters ?? [];
+  const chapters = data?.game?.chapters ?? [];
+  const game = data?.game;
 
   return (
     <>
@@ -32,7 +37,7 @@ export default function GameDetailPage() {
       <ChapterGenerationModal nid={nid} state={state} actions={actions} />
       <FixGameBugsDialog state={state} actions={actions} />
 
-      <div className="p-6 space-y-4 max-w-4xl mx-auto">
+      <div className="p-6 space-y-4 max-w-5xl mx-auto">
         <BlurFade>
           <Button
             variant="ghost"
@@ -59,6 +64,16 @@ export default function GameDetailPage() {
               actions={actions}
               disabled={disabled}
             />
+            {!isIncomplete && game && (
+              <BlurFade delay={0.2}>
+                <CharactersPanel
+                  characters={characters}
+                  deadCharacters={deadCharacters}
+                  chapters={chapters}
+                  game={game}
+                />
+              </BlurFade>
+            )}
           </>
         )}
       </div>

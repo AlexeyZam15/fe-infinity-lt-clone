@@ -9,6 +9,7 @@ export default function assembleLevel({
   playerPhaseMusic,
   enemyPhaseMusic,
   regions,
+  protagonistNid,
 }: {
   chapterIdea: ChapterIdea;
   chapterNumber: number;
@@ -17,6 +18,7 @@ export default function assembleLevel({
   playerPhaseMusic: string;
   enemyPhaseMusic: string;
   regions: LevelRegion[];
+  protagonistNid: string;
 }): Level {
   return {
     nid: chapterNumber.toString(),
@@ -26,7 +28,7 @@ export default function assembleLevel({
         : `Ch. ${chapterNumber}: ${chapterIdea.title}`,
     tilemap: chosenMapName,
     bg_tilemap: null,
-    party: "Eirika",
+    party: protagonistNid,
     music: {
       player_phase: playerPhaseMusic,
       enemy_phase: enemyPhaseMusic,
@@ -43,7 +45,7 @@ export default function assembleLevel({
       loss: "Party dies",
     },
     roam: false,
-    roam_unit: "Eirika",
+    roam_unit: protagonistNid,
     go_to_overworld: false,
     should_record: true,
     units,
@@ -52,4 +54,3 @@ export default function assembleLevel({
     ai_groups: [],
   };
 }
-

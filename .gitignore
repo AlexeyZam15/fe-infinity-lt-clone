@@ -29,3 +29,4 @@
 **/*.meta
 **/package-lock.json
 /lt-maker-fork/default.ltproj/
+/server/db/sqlite.db.backup_20261206_151302

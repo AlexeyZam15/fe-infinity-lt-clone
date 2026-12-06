@@ -1,0 +1,362 @@
+import {
+  X,
+  User,
+  Palette,
+  Sparkles,
+  Sword,
+  Shield,
+  Heart,
+  Skull,
+  Target,
+  Crown,
+  Users,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import type { Character, DeadCharacterRecord } from "@/types/game";
+
+interface CharacterDetailModalProps {
+  character: Character;
+  deadRecord?: DeadCharacterRecord;
+  isProtagonist?: boolean;
+  onClose: () => void;
+  getPortraitUrl: (name: string) => string;
+}
+
+export default function CharacterDetailModal({
+  character,
+  deadRecord,
+  isProtagonist,
+  onClose,
+  getPortraitUrl,
+}: CharacterDetailModalProps) {
+  const { characterIdea, unitData, portraitMetadata } = character;
+  const name = characterIdea?.firstName || unitData?.nid || "Unknown";
+  const isDead = !!deadRecord;
+  const portraitName = portraitMetadata?.originalName;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150"
+      onClick={onClose}
+    >
+      <div
+        className="relative bg-card rounded-xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto border animate-in zoom-in-95 duration-150"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute top-3 right-3 h-8 w-8 z-10 bg-background/80 hover:bg-background"
+          onClick={onClose}
+        >
+          <X className="h-4 w-4" />
+        </Button>
+
+        <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-6 p-6">
+          {/* === Левая колонка: портрет === */}
+          <div className="flex flex-col items-center">
+            <div
+              className={`relative w-full max-w-[280px] aspect-square rounded-lg overflow-hidden border-2 shadow-lg bg-muted ${
+                isDead ? "grayscale" : ""
+              } ${
+                isProtagonist
+                  ? "border-yellow-500 ring-4 ring-yellow-500/30"
+                  : ""
+              }`}
+            >
+              {portraitName ? (
+                <img
+                  src={getPortraitUrl(portraitName)}
+                  alt={name}
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).style.display =
+                      "none";
+                  }}
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-muted-foreground">
+                  <User className="h-20 w-20" />
+                </div>
+              )}
+
+              {isProtagonist && !isDead && (
+                <div className="absolute top-2 left-2 bg-yellow-500 text-white rounded-full p-1.5 shadow-lg">
+                  <Crown className="h-5 w-5" />
+                </div>
+              )}
+
+              {isDead && (
+                <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                  <div className="flex flex-col items-center">
+                    <Skull className="h-12 w-12 text-red-400 mb-2" />
+                    <span className="text-sm font-bold text-white bg-red-600 px-3 py-1 rounded uppercase tracking-wider">
+                      Fallen
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-4 text-center w-full">
+              {isProtagonist && (
+                <div className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-500/15 text-yellow-600 dark:text-yellow-400 rounded text-xs font-semibold mb-2">
+                  <Crown className="h-3 w-3" />
+                  PROTAGONIST / LORD
+                </div>
+              )}
+              <h2 className="text-2xl font-bold">{name}</h2>
+              {characterIdea?.fullName &&
+                characterIdea.fullName !== name && (
+                  <p className="text-xs text-muted-foreground italic mt-0.5">
+                    {characterIdea.fullName}
+                  </p>
+                )}
+              {unitData?.klass && (
+                <p className="text-sm text-muted-foreground flex items-center justify-center gap-1 mt-1">
+                  <Sword className="h-3 w-3" />
+                  {unitData.klass}
+                  {unitData.level !== undefined &&
+                    unitData.level !== null && (
+                      <span className="text-xs">(Lv. {unitData.level})</span>
+                    )}
+                </p>
+              )}
+              {unitData?.faction && (
+                <p className="text-xs text-muted-foreground flex items-center justify-center gap-1 mt-1">
+                  <Shield className="h-3 w-3" />
+                  {unitData.faction}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* === Правая колонка: детали === */}
+          <div className="space-y-4 min-w-0">
+            {isDead && (
+              <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-md">
+                <div className="flex items-start gap-2">
+                  <Skull className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-sm font-semibold text-red-500">
+                      Fallen in Chapter {deadRecord?.chapter}
+                    </p>
+                    {deadRecord?.cause && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {deadRecord.cause}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {characterIdea?.firstSeenAs && (
+              <Section title="Role" icon={<Users className="h-4 w-4" />}>
+                <div className="flex flex-wrap gap-2">
+                  <span
+                    className={`inline-block px-2.5 py-1 text-xs font-medium rounded-full ${
+                      characterIdea.firstSeenAs === "ally"
+                        ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30"
+                        : characterIdea.firstSeenAs === "boss"
+                        ? "bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30"
+                        : characterIdea.firstSeenAs === "enemy non-boss"
+                        ? "bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30"
+                        : "bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/30"
+                    }`}
+                  >
+                    {characterIdea.firstSeenAs.toUpperCase()}
+                  </span>
+                  {characterIdea?.role && (
+                    <span className="inline-block px-2.5 py-1 text-xs font-medium rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
+                      {characterIdea.role}
+                    </span>
+                  )}
+                </div>
+              </Section>
+            )}
+
+            <Section title="Character" icon={<User className="h-4 w-4" />}>
+              <InfoGrid>
+                <InfoItem
+                  label="Gender"
+                  value={portraitMetadata?.gender || characterIdea?.gender}
+                />
+                <InfoItem
+                  label="Age"
+                  value={portraitMetadata?.age || characterIdea?.age}
+                />
+                {characterIdea?.personality && (
+                  <InfoItem
+                    label="Personality"
+                    value={characterIdea.personality}
+                    highlight
+                  />
+                )}
+              </InfoGrid>
+            </Section>
+
+            {portraitMetadata && (
+              <Section title="Appearance" icon={<Palette className="h-4 w-4" />}>
+                <InfoGrid>
+                  {portraitMetadata.vibe && (
+                    <InfoItem label="Vibe" value={portraitMetadata.vibe} highlight />
+                  )}
+                  {portraitMetadata.hairColor && (
+                    <InfoItem label="Hair" value={portraitMetadata.hairColor} />
+                  )}
+                  {portraitMetadata.eyeColor && (
+                    <InfoItem label="Eyes" value={portraitMetadata.eyeColor} />
+                  )}
+                  {portraitMetadata.clothing && (
+                    <InfoItem label="Clothing" value={portraitMetadata.clothing} highlight />
+                  )}
+                  {portraitMetadata.headgear && (
+                    <InfoItem label="Headgear" value={portraitMetadata.headgear} />
+                  )}
+                  {portraitMetadata.facialHair && (
+                    <InfoItem label="Facial hair" value={portraitMetadata.facialHair} />
+                  )}
+                  {portraitMetadata.accessories && (
+                    <InfoItem label="Accessories" value={portraitMetadata.accessories} />
+                  )}
+                </InfoGrid>
+              </Section>
+            )}
+
+            {characterIdea?.description && (
+              <Section title="Description" icon={<Sparkles className="h-4 w-4" />}>
+                <p className="text-sm text-foreground/90 leading-relaxed">
+                  {characterIdea.description}
+                </p>
+              </Section>
+            )}
+
+            {characterIdea?.backstory && (
+              <Section title="Backstory" icon={<Heart className="h-4 w-4" />}>
+                <p className="text-sm text-foreground/90 leading-relaxed italic">
+                  {characterIdea.backstory}
+                </p>
+              </Section>
+            )}
+
+            {characterIdea?.motivation && (
+              <Section title="Motivation" icon={<Target className="h-4 w-4" />}>
+                <p className="text-sm text-foreground/90 leading-relaxed">
+                  {characterIdea.motivation}
+                </p>
+              </Section>
+            )}
+
+            {(unitData?.starting_skills?.length ||
+              unitData?.starting_items?.length) && (
+              <Section title="Combat" icon={<Sword className="h-4 w-4" />}>
+                {unitData?.starting_skills &&
+                  unitData.starting_skills.length > 0 && (
+                    <div className="mb-3">
+                      <p className="text-xs font-medium text-muted-foreground mb-1.5">
+                        Skills
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {unitData.starting_skills.map((skill, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-0.5 text-xs bg-purple-500/10 text-purple-700 dark:text-purple-300 rounded border border-purple-500/20"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                {unitData?.starting_items &&
+                  unitData.starting_items.length > 0 && (
+                    <div>
+                      <p className="text-xs font-medium text-muted-foreground mb-1.5">
+                        Starting Items
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {unitData.starting_items.map(
+                          ([itemName, equipped], i) => (
+                            <span
+                              key={i}
+                              className={`px-2 py-0.5 text-xs rounded border ${
+                                equipped
+                                  ? "bg-green-500/10 text-green-700 dark:text-green-300 border-green-500/20"
+                                  : "bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20"
+                              }`}
+                            >
+                              {itemName} {equipped && "✓"}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  )}
+              </Section>
+            )}
+
+            {portraitMetadata?.originalName && (
+              <div className="pt-3 border-t text-xs text-muted-foreground">
+                Portrait file:{" "}
+                <code className="text-[10px] bg-muted px-1.5 py-0.5 rounded">
+                  {portraitMetadata.originalName}.png
+                </code>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Section({
+  title,
+  icon,
+  children,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="space-y-2">
+      <h3 className="text-sm font-semibold flex items-center gap-1.5 text-foreground/90 border-b pb-1">
+        {icon}
+        {title}
+      </h3>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+function InfoGrid({ children }: { children: React.ReactNode }) {
+  return <div className="grid grid-cols-2 gap-x-3 gap-y-2">{children}</div>;
+}
+
+function InfoItem({
+  label,
+  value,
+  highlight,
+}: {
+  label: string;
+  value?: string;
+  highlight?: boolean;
+}) {
+  if (!value) return null;
+  return (
+    <div className={highlight ? "col-span-2" : ""}>
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+        {label}
+      </div>
+      <div
+        className={`text-sm ${
+          highlight ? "italic text-foreground/90" : "text-foreground/90"
+        }`}
+      >
+        {value}
+      </div>
+    </div>
+  );
+}

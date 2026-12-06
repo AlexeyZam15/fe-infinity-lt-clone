@@ -1,3 +1,83 @@
+// ============================================================================
+// Portrait & Character types (aligned with server/types)
+// ============================================================================
+
+export type FirstSeenAs =
+  | "ally"
+  | "allied NPC"
+  | "enemy non-boss"
+  | "boss"
+  | "non-playable character";
+
+export interface PortraitMetadata {
+  gender: string;
+  age: string;
+  hairColor: string;
+  eyeColor: string;
+  vibe: string;
+  clothing: string;
+  originalName: string;
+  headgear?: string;
+  facialHair?: string;
+  accessories?: string;
+  blinkingOffset: [number, number];
+  smilingOffset: [number, number];
+}
+
+export interface CharacterIdea {
+  firstName: string;
+  fullName?: string;
+  gender: "male" | "female";
+  age?: string;
+  personality?: string;
+  role?: string;
+  description?: string;
+  backstory?: string;
+  motivation?: string;
+  firstSeenAs?: FirstSeenAs;
+  affinity?: string;
+  classDirection?: string;
+  physicalDescription?: string;
+  inGameDescription?: string;
+  deathQuote?: string;
+  [key: string]: any;
+}
+
+export interface UnitData {
+  nid: string;
+  name?: string;
+  desc?: string;
+  klass?: string;
+  faction?: string;
+  level?: number;
+  portrait_nid?: string;
+  variant?: string | null;
+  starting_items?: [string, boolean][];
+  starting_skills?: string[];
+  tags?: string[];
+  bases?: any;
+  growths?: any;
+  [key: string]: any;
+}
+
+export interface Character {
+  characterIdea: CharacterIdea;
+  unitData: UnitData;
+  portraitMetadata: PortraitMetadata;
+  introducedInChapter?: number;
+}
+
+export interface DeadCharacterRecord {
+  characterNid: string;
+  firstName: string;
+  chapter: number;
+  cause?: string;
+}
+
+// ============================================================================
+// Game
+// ============================================================================
+
 export interface Game {
   nid: string;
   title: string;
@@ -5,19 +85,29 @@ export interface Game {
   description: string;
   tone: string;
   chapters: Chapter[];
-  characters?: any[];
-  usedPortraits?: any[];
+  characters: Character[];
+  usedPortraits: string[];
   worldSummary?: any;
-  initialGameIdea?: any;
-  deadCharacters?: any[];
+  initialGameIdea?: {
+    backstory?: string;
+    characterIdeas?: CharacterIdea[];
+    plotDirections?: string[];
+    additionalNotes?: string;
+  };
+  deadCharacters?: DeadCharacterRecord[];
+  previousChapterMusic?: string[][];
 }
+
+// ============================================================================
+// Chapter & Level
+// ============================================================================
 
 export interface Chapter {
   number: number;
   title: string;
   level: Level;
   events: Event[];
-  newCharacters?: any[];
+  newCharacters?: Character[];
   idea?: any;
   tilemap?: any;
 }

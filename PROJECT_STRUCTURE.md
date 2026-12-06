@@ -1,60 +1,61 @@
-### Frontend (`C:\fe-infinity-lt-clone\fe-infinity-lt\client\`)
-
-```
-
 client/
 ├── src/
-│ ├── routes/
-│ │ ├── create-story.tsx # Страница создания новой игры
-│ │ ├── home-page.tsx # Главная страница
-│ │ ├── settings-page.tsx # Настройки
-│ │ └── game-detail-page/
-│ │ ├── GameDetailPage.tsx # Страница деталей игры
-│ │ ├── useGameDetail.ts # Хук для управления состоянием
-│ │ ├── types.ts # TypeScript типы
-│ │ └── components/
-│ │ ├── GameDetailActions.tsx # UI кнопок действий
-│ │ ├── GameDetailHeader.tsx # Заголовок страницы
-│ │ ├── NewGameModal.tsx # Модалка создания игры
-│ │ ├── ConfirmDialogs.tsx # Диалоги подтверждения
-│ │ ├── ChapterGenerationModal.tsx # Модалка прогресса генерации
-│ │ └── FixGameBugsDialog.tsx # Диалог автопочинки
-│ ├── components/
-│ │ ├── ui/
-│ │ │ ├── games-grid.tsx # Сетка карточек игр
-│ │ │ ├── game-idea-selector.tsx # Выбор идеи игры
-│ │ │ └── ... # Другие UI компоненты
-│ │ ├── magicui/ # Анимации и эффекты
-│ │ └── settings/ # Компоненты настроек
-│ ├── lib/
-│ │ ├── api-call.ts # HTTP клиент для API
-│ │ ├── use-generation-progress.ts # Хук для отслеживания прогресса
-│ │ ├── asset-path.ts # Функции для путей к ассетам
-│ │ └── game-ideas.ts # Пресеты игровых идей
-│ └── types/
-│ └── game.ts # Общие типы
+│   ├── routes/
+│   │   ├── create-story.tsx                  # Страница создания новой игры
+│   │   ├── home-page.tsx                     # Главная страница
+│   │   ├── settings-page.tsx                 # Настройки
+│   │   └── game-detail-page/
+│   │       ├── GameDetailPage.tsx            # Страница деталей игры
+│   │       ├── useGameDetail.ts              # Хук для управления состоянием
+│   │       ├── types.ts                      # TypeScript типы
+│   │       └── components/
+│   │           ├── GameDetailActions.tsx     # UI кнопок действий
+│   │           ├── GameDetailHeader.tsx      # Заголовок страницы
+│   │           ├── NewGameModal.tsx          # Модалка создания игры
+│   │           ├── ConfirmDialogs.tsx        # Диалоги подтверждения
+│   │           ├── ChapterGenerationModal.tsx # Модалка прогресса генерации
+│   │           ├── FixGameBugsDialog.tsx     # Диалог автопочинки
+│   │           ├── CharactersPanel.tsx       # 🆕 Галерея персонажей с группировкой
+│   │           └── CharacterDetailModal.tsx  # 🆕 Модалка детального просмотра персонажа
+│   ├── components/
+│   │   ├── ui/
+│   │   │   ├── games-grid.tsx                # Сетка карточек игр
+│   │   │   ├── game-idea-selector.tsx        # Выбор идеи игры
+│   │   │   └── ...                           # Другие UI компоненты
+│   │   ├── magicui/                          # Анимации и эффекты
+│   │   └── settings/                         # Компоненты настроек
+│   ├── lib/
+│   │   ├── api-call.ts                       # HTTP клиент для API
+│   │   ├── use-generation-progress.ts        # Хук для отслеживания прогресса
+│   │   ├── asset-path.ts                     # Функции для путей к ассетам
+│   │   └── game-ideas.ts                     # Пресеты игровых идей
+│   └── types/
+│       └── game.ts                           # Общие типы (🆕 Character, PortraitMetadata)
 ├── package.json
 └── vite.config.ts
-
 ```
 
 **Ключевые файлы:**
-- `src/routes/home-page.tsx` - главная страница с сеткой игр
-- `src/components/ui/games-grid.tsx` - рендеринг карточек игр (включая incomplete)
-- `src/routes/game-detail-page/useGameDetail.ts` - хук со всей логикой управления игрой
-- `src/routes/game-detail-page/components/GameDetailActions.tsx` - кнопки Play, Generate, Delete и т.д.
-- `src/lib/use-generation-progress.ts` - хуки `useGenerationProgress` и `useGameCreationProgress` для polling прогресса
+
+- `src/routes/home-page.tsx` — главная страница с сеткой игр
+- `src/components/ui/games-grid.tsx` — рендеринг карточек игр (включая incomplete)
+- `src/routes/game-detail-page/useGameDetail.ts` — хук со всей логикой управления игрой
+- `src/routes/game-detail-page/components/GameDetailActions.tsx` — кнопки Play, Generate, Delete и т.д.
+- `src/routes/game-detail-page/components/CharactersPanel.tsx` — 🆕 галерея персонажей с умной группировкой и
+  дедупликацией
+- `src/routes/game-detail-page/components/CharacterDetailModal.tsx` — 🆕 детальная модалка персонажа
+- `src/lib/use-generation-progress.ts` — хуки `useGenerationProgress` и `useGameCreationProgress` для polling прогресса
 
 ---
 
-### 2. **Полный список API Endpoints**
-
-## API Endpoints
+## 2. **Полный список API Endpoints**
 
 ### GET /games
+
 Получение списка всех игр.
 
 **Response:**
+
 ```json
 {
   "success": true,
@@ -83,10 +84,31 @@ client/
     "title": "Orcish Spore Saga",
     "directory": "_orcish-spore-saga.ltproj",
     "chapters": [...],
+    "characters": [...],
+    "usedPortraits": [...],
+    "deadCharacters": [...],
     "createdAt": "2026-12-06T10:00:00Z"
   }
 }
 ```
+
+### 🆕 GET /portraits/:name
+
+Отдача PNG-файла портрета персонажа. Используется UI для отображения портретов в галерее и модалке.
+
+**Параметры:**
+
+- `:name` — имя портрета (без расширения, URL-encoded)
+
+**Response:**
+
+- `200 OK` — `image/png` файл с `Cache-Control: public, max-age=31536000, immutable`
+- `404` — прозрачный 1×1 PNG как fallback
+
+**Безопасность:**
+
+- Защита от directory traversal (`..`, `/`, `\`)
+- Принудительное расширение `.png`
 
 ### POST /create-game
 
@@ -322,9 +344,7 @@ GET /game-creation-progress?gameNid=abc123
 
 ---
 
-### 3. **Раздел "Логика работы с Incomplete играми"**
-
-## Логика работы с Incomplete играми
+## 3. **Раздел "Логика работы с Incomplete играми"**
 
 Игра считается **incomplete** (незавершенной), если в ней нет глав:
 
@@ -378,9 +398,142 @@ const isIncomplete = !game.chapters || game.chapters.length === 0;
 
 ---
 
-### 4. **Раздел "Типы и State Management"**
+## 4. **🆕 Раздел "Панель персонажей (Characters Panel)"**
 
-## Типы и State Management
+Панель `CharactersPanel` отображается на странице деталей игры **только для завершённых игр** (не incomplete).
+Показывает всех персонажей игры с группировкой по ролям, портретами и детальным просмотром.
+
+### Группировка персонажей
+
+Персонажи разделяются на 5 цветных секций:
+
+| Секция | Цвет | Критерий |
+|--------|------|----------|
+| ⭐ **Protagonist** | Жёлтый | `unitData.nid === level.party` последней главы |
+| 🟦 **Main Party** | Синий | `characterIdea.firstSeenAs === "ally"` |
+| 🟩 **Allies & NPCs** | Зелёный | `firstSeenAs === "allied NPC"` или `"non-playable character"` |
+| 🟥 **Enemies & Bosses** | Красный | `firstSeenAs === "boss"` или `"enemy non-boss"` |
+| 💀 **Fallen** | Серый | Есть в массиве `game.deadCharacters` |
+
+### Умное определение протагониста (5 уровней fallback)
+
+Фронтенд использует каскад эвристик для определения главного героя:
+
+```typescript
+function detectProtagonistNid(characters, chapters, game) {
+  // 1. level.party из последней главы (если реально есть в characters)
+  if (characterNids.has(lastChapter.level.party)) return lastChapter.level.party;
+  
+  // 2. Первый "ally" из chapters[0].newCharacters (пролог)
+  const firstAlly = chapters[0]?.newCharacters?.find(c => c.firstSeenAs === "ally");
+  if (firstAlly) return firstAlly.nid;
+  
+  // 3. Первый "ally" среди всех персонажей
+  const anyAlly = characters.find(c => c.firstSeenAs === "ally");
+  if (anyAlly) return anyAlly.nid;
+  
+  // 4. Первый персонаж из initialGameIdea.characterIdeas
+  if (game.initialGameIdea?.characterIdeas?.[0]) {
+    return game.initialGameIdea.characterIdeas[0].firstName;
+  }
+  
+  // 5. Крайний fallback — первый персонаж в списке
+  return characters[0].nid;
+}
+```
+
+### Дедупликация персонажей
+
+На бэкенде возможен баг, когда один и тот же персонаж попадает в `game.characters` несколько раз (дубликаты между
+главами). Фронтенд автоматически дедуплицирует:
+
+```typescript
+function deduplicateCharacters(characters) {
+  const seen = new Set();
+  return characters.filter((c) => {
+    const nid = getUnitNid(c);
+    if (!nid || seen.has(nid)) return false;
+    seen.add(nid);
+    return true;
+  });
+}
+```
+
+### Визуальные маркеры
+
+- 👑 **Корона** на карточке и в модалке протагониста
+- 🎨 **Цветная рамка** вокруг карточки в зависимости от роли
+- 🏷️ **Бейдж "BOSS"** на вражеских боссах
+- 💀 **Grayscale + плашка "Fallen"** на погибших персонажах
+- 📜 **Полное имя** (`fullName`) под коротким именем в модалке (если отличается)
+
+### Фильтры
+
+- 🔍 **Поиск** по имени, классу, vibe, clothing, firstSeenAs
+- ♂️♀️ **Фильтр по полу** (All / Male / Female)
+
+---
+
+## 5. **🆕 Раздел "Определение протагониста на бэкенде"**
+
+При генерации каждой главы сервер определяет главного героя и записывает его nid в `level.party` и `level.roam_unit`.
+
+### Файлы
+
+| Файл | Назначение |
+|------|-----------|
+| `server/ai/gen-chapter/build-level.ts` | Определяет `protagonistNid` из живых персонажей |
+| `server/ai/level/assemble-level.ts` | Принимает `protagonistNid` и записывает в `level.party` |
+
+### Логика определения (в `build-level.ts`)
+
+```typescript
+const protagonistIdea =
+  // 1. Первый "ally" среди всех живых player-персонажей
+  allLivingPlayerCharacterIdeas.find(c => c.firstSeenAs === "ally") ??
+  // 2. Первый "ally" среди новых персонажей
+  newCharacterIdeas.find(c => c.firstSeenAs === "ally") ??
+  // 3. Любой живой персонаж
+  allLivingPlayerCharacterIdeas[0] ??
+  // 4. Любой новый персонаж
+  newCharacterIdeas[0];
+
+const protagonistNid = protagonistIdea?.firstName ?? "Eirika";
+```
+
+### Передача в `assembleLevel`
+
+```typescript
+const level = assembleLevel({
+  chapterIdea,
+  chapterNumber,
+  chosenMapName,
+  units,
+  playerPhaseMusic,
+  enemyPhaseMusic,
+  regions,
+  protagonistNid,  // 🆕
+});
+```
+
+### Результат в БД
+
+У каждой сгенерированной главы теперь есть корректное поле:
+
+```json
+{
+  "level": {
+    "party": "Rook",        // nid протагониста (а не хардкод "Eirika")
+    "roam_unit": "Rook",    // тот же nid для карты мира
+    "roam": true,
+    ...
+  }
+}
+```
+
+---
+
+## 6. **Раздел "Типы и State Management"**
 
 ### LoadingAction
 
@@ -409,15 +562,74 @@ interface GameDetailState {
   creationError: string | null;
   loadingAction: LoadingAction | null;
   newGameModalOpen: boolean;
-  dialogOpen: boolean;                    // Подтверждение удаления
-  confirmNextChapterOpen: boolean;        // Подтверждение генерации
-  confirmRegenerateOpen: boolean;         // Подтверждение перегенерации
-  generatingChapterModalOpen: boolean;    // Модалка прогресса
+  dialogOpen: boolean;
+  confirmNextChapterOpen: boolean;
+  confirmRegenerateOpen: boolean;
+  generatingChapterModalOpen: boolean;
   generationError: string | null;
   oldChapterCount: number | null;
   deletingFailedGame: boolean;
   fixGameBugsModalOpen: boolean;
   selectedLanguage: string;
+}
+```
+
+### 🆕 Типы Character и PortraitMetadata (фронтенд)
+
+```typescript
+export type FirstSeenAs =
+  | "ally"
+  | "allied NPC"
+  | "enemy non-boss"
+  | "boss"
+  | "non-playable character";
+
+export interface PortraitMetadata {
+  gender: string;
+  age: string;
+  hairColor: string;
+  eyeColor: string;
+  vibe: string;
+  clothing: string;
+  originalName: string;
+  headgear?: string;
+  facialHair?: string;
+  accessories?: string;
+  blinkingOffset: [number, number];
+  smilingOffset: [number, number];
+}
+
+export interface CharacterIdea {
+  firstName: string;
+  fullName?: string;
+  gender: "male" | "female";
+  age?: string;
+  personality?: string;
+  role?: string;
+  description?: string;
+  backstory?: string;
+  motivation?: string;
+  firstSeenAs?: FirstSeenAs;
+  affinity?: string;
+  classDirection?: string;
+  physicalDescription?: string;
+  inGameDescription?: string;
+  deathQuote?: string;
+  [key: string]: any;
+}
+
+export interface Character {
+  characterIdea: CharacterIdea;
+  unitData: UnitData;
+  portraitMetadata: PortraitMetadata;
+  introducedInChapter?: number;
+}
+
+export interface DeadCharacterRecord {
+  characterNid: string;
+  firstName: string;
+  chapter: number;
+  cause?: string;
 }
 ```
 
@@ -434,13 +646,13 @@ interface GameDetailState {
 
 **Ключевые функции:**
 
-- `handlePlay()` - запуск игры
-- `handleGenerateNextChapter()` - открытие модалки подтверждения генерации
-- `handleConfirmNextChapter()` - запуск генерации после подтверждения
-- `handleConfirmDelete()` - удаление игры
-- `handleAutoRepair()` - автопочинка через AI
-- `handleTranslateLocale()` - перевод UI строк
-- `handleResumeCreation()` - возобновление создания incomplete игры (POST `/resume-game`)
+- `handlePlay()` — запуск игры
+- `handleGenerateNextChapter()` — открытие модалки подтверждения генерации
+- `handleConfirmNextChapter()` — запуск генерации после подтверждения
+- `handleConfirmDelete()` — удаление игры
+- `handleAutoRepair()` — автопочинка через AI
+- `handleTranslateLocale()` — перевод UI строк
+- `handleResumeCreation()` — возобновление создания incomplete игры (POST `/resume-game`)
 
 **Polling логика:**
 
@@ -450,7 +662,7 @@ interface GameDetailState {
 
 ---
 
-### 5. **Обновить раздел "Backend структура"**
+## 7. **Backend структура**
 
 ### Backend (`C:\fe-infinity-lt-clone\fe-infinity-lt\server\`)
 
@@ -459,6 +671,7 @@ server/
 ├── routes/
 │   ├── index.ts                          # Главный роутер
 │   ├── create-game.ts                    # POST /create-game и /resume-game
+│   ├── get-portrait.ts                   # 🆕 GET /portraits/:name
 │   ├── generate-next-chapter.ts          # POST /generate-next-chapter
 │   ├── regenerate-current-chapter.ts     # POST /regenerate-current-chapter
 │   ├── run-game.ts                       # POST /run-game
@@ -478,75 +691,67 @@ server/
 │   ├── translate-strings.ts              # Пакетный перевод строк
 │   ├── translate-locale.ts               # Перевод .pot файлов
 │   ├── choose-top-level-music.ts         # Выбор музыки
+│   ├── choose-portrait.ts               # Семантический подбор портрета (similarity search)
+│   ├── choose-portraits.ts              # Batch подбор портретов для всей главы
 │   ├── repair-game.ts                    # AI анализ и починка багов
+│   ├── gen-chapter/
+│   │   ├── build-level.ts               # 🆕 Определение protagonistNid при сборке уровня
+│   │   └── build-new-characters.ts      # Сборка Character[] с portraitMetadata
 │   ├── level/
+│   │   ├── assemble-level.ts            # 🆕 Принимает protagonistNid (было party: "Eirika")
 │   │   └── unit-placement/
-│   │       ├── gen-boss-and-player-and-recruitable-unit-coords.ts  # Генерация координат с валидацией границ карты
-│   │       ├── assemble-unit-placement.ts                          # Сборка финального размещения юнитов
-│   │       ├── correct-unit-placement.ts                           # Коррекция невалидных позиций
-│   │       ├── get-player-unit-placement.ts                        # Размещение игрока в регионе
-│   │       └── get-terrain-grid-size.ts                            # Получение размеров карты
+│   │       ├── gen-boss-and-player-and-recruitable-unit-coords.ts
+│   │       ├── assemble-unit-placement.ts
+│   │       ├── correct-unit-placement.ts
+│   │       ├── get-player-unit-placement.ts
+│   │       └── get-terrain-grid-size.ts
 │   └── events/
-│       ├── gen-intro-event.ts            # Генерация вступительного события
-│       ├── gen-outro-event.ts            # Генерация финального события
+│       ├── gen-intro-event.ts
+│       ├── gen-outro-event.ts
 │       └── convert-ai-event-to-event.ts
+├── portrait-processing/
+│   ├── all-portrait-options.ts          # Сгенерированный массив PortraitMetadata[]
+│   ├── process-all-portraits.ts         # Обработка всех PNG из assets/portraits/
+│   ├── gen-portrait-metadata.ts         # AI-извлечение метаданных
+│   ├── replace-background-color-in-portraits.ts
+│   ├── save-vectors-for-all-portraits.ts # Сохранение векторов в БД
+│   └── portrait-metadata-checkpoint.ts  # Кэш метаданных
 ├── map-region-processing/
 │   ├── get-houses-and-villages-for-map.ts
-│   └── get-house-and-village-events-and-regions.ts  # Использует batch генерацию диалогов
+│   └── get-house-and-village-events-and-regions.ts
 ├── game-engine-io/
 │   ├── write-chapter/
-│   │   └── write-chapter.ts              # Запись главы в проект
-│   └── read-or-create-json.ts            # Чтение/создание JSON файлов
+│   │   └── write-chapter.ts
+│   └── read-or-create-json.ts
 ├── types/
-│   ├── events/
-│   │   └── event.ts                      # Тип Event с _translations
-│   ├── game.ts                           # Тип Game
-│   └── chapter.ts                        # Тип Chapter
+│   ├── events/event.ts
+│   ├── game.ts
+│   ├── chapter.ts
+│   ├── character/character.ts
+│   └── portraits/portrait-metadata.ts
+├── vector-db/
+│   ├── similarity-search.ts              # Семантический поиск по векторам
+│   ├── seed-data/portraits-male.json
+│   └── seed-data/portraits-female.json
 ├── db/
 │   └── games.ts                          # База данных игр (SQLite)
-├── create-next-chapter.ts                # Основная логика создания главы
-└── main.ts                               # Точка входа сервера
+├── assets/
+│   ├── portraits/                        # Все PNG портреты (источник правды)
+│   └── generic-portraits/                # Стандартные Man1, Woman1, OldMan1...
+├── create-next-chapter.ts
+└── main.ts
 ```
 
 **Ключевые файлы:**
 
-- `routes/create-game.ts` - создание новой игры с checkpoint'ами и resume логикой
-- `routes/generation-progress.ts` - endpoints прогресса (возвращает `null` вместо фейковых объектов)
-- `create-next-chapter.ts` - генерация следующей главы с переводом
-- `ai/gen-villager-dialogues-batch.ts` - batch генерация диалогов villagers (экономия ~75% токенов)
-- `ai/translate-strings.ts` - функция `translateStrings()` для пакетного перевода
-- `ai/repair-game.ts` - AI анализ и починка багов проекта
-- `ai/level/unit-placement/gen-boss-and-player-and-recruitable-unit-coords.ts` - генерация координат с валидацией и
-  clamping
-
----
-
-### 6. **Обновить дату и версию**
-
----
-
-**Версия:** 1.2  
-**Дата:** 2026-12-06  
-**Автор:** AI Assistant
-
-**Изменения в версии 1.2:**
-
-- ✨ Добавлен `POST /resume-game` endpoint для возобновления incomplete игр
-- ✨ Добавлен `GET /game-creation-progress` endpoint (отдельный от `/generation-progress`)
-- 🚀 Добавлен `gen-villager-dialogues-batch.ts` для batch генерации диалогов villagers (~75% экономия токенов)
-- 🔧 Исправлен путь к Python в `run-editor.ts` (удалён неверный `/bin/`)
-- 🔧 Добавлена валидация координат AI в `gen-boss-and-player-and-recruitable-unit-coords.ts` (clamp к границам карты)
-- 🔧 `generation-progress.ts` теперь возвращает `null` вместо фейкового объекта при отсутствии прогресса
-- 🔧 `generation-progress.ts` теперь возвращает ошибки создания через `getGameCreationError()`
-- 🔧 Добавлена функция `handleResumeCreation` в `useGameDetail.ts`
-- 🔧 Polling прогресса в `NewGameModal.tsx` теперь работает для `(isNew || isIncomplete)`
-- 📝 Обновлена структура backend: добавлены `ai/level/unit-placement/` и `map-region-processing/`
-- 📝 Добавлена документация по checkpoint системе для resume
-
-**Изменения в версии 1.1:**
-
-- Добавлена полная структура frontend компонентов
-- Добавлены все API endpoints
-- Добавлена документация по incomplete играм
-- Добавлено описание типов и state management
-- Обновлена структура backend
+- `routes/create-game.ts` — создание новой игры с checkpoint'ами и resume логикой
+- `routes/get-portrait.ts` — 🆕 отдача PNG портретов по `GET /portraits/:name`
+- `routes/generation-progress.ts` — endpoints прогресса (возвращает `null` вместо фейковых объектов)
+- `create-next-chapter.ts` — генерация следующей главы с переводом
+- `ai/gen-villager-dialogues-batch.ts` — batch генерация диалогов villagers (экономия ~75% токенов)
+- `ai/choose-portrait.ts` — семантический подбор портрета через vector similarity search
+- `ai/gen-chapter/build-level.ts` — 🆕 определение `protagonistNid` из живых player-персонажей
+- `ai/level/assemble-level.ts` — 🆕 динамическая установка `party` и `roam_unit`
+- `ai/translate-strings.ts` — функция `translateStrings()` для пакетного перевода
+- `ai/repair-game.ts` — AI анализ и починка багов проекта
+- `portrait-processing/all-portrait-options.ts` — полный пул портретов с AI-метаданными

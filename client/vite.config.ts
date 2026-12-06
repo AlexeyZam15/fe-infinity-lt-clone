@@ -12,6 +12,23 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
+  // 🆕 NEW: Proxy /portraits requests to the backend server in dev mode
+  server: {
+    proxy: {
+      "/portraits": {
+        target: "http://localhost:8000",
+        changeOrigin: true,
+      },
+      "/games": {
+        target: "http://localhost:8000",
+        changeOrigin: true,
+      },
+      "/health": {
+        target: "http://localhost:8000",
+        changeOrigin: true,
+      },
+    },
+  },
   // Ensure public directory is properly copied to the output
   publicDir: path.resolve(__dirname, "public"),
   build: {

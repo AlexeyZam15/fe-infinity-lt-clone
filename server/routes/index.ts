@@ -17,7 +17,6 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
     // Only process POST/PUT requests that might contain API key data
     if (ctx.request.method === "POST" || ctx.request.method === "PUT") {
       const body = await ctx.request.body().value;
-
       // Check if the request includes API keys
       if (body && typeof body === "object") {
         // Handle OpenAI API key
@@ -25,9 +24,10 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
           setApiKey(body.openaiApiKey);
           delete body.openaiApiKey;
         }
-
         // Handle Anthropic API key
-        if (body.anthropicApiKey && typeof body.anthropicApiKey === "string") {
+        if (
+          body.anthropicApiKey && typeof body.anthropicApiKey === "string"
+        ) {
           setApiKey(body.anthropicApiKey);
           delete body.anthropicApiKey;
         }
@@ -36,7 +36,6 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
   } catch (error) {
     console.error("Error processing API keys:", error);
   }
-
   await next();
 }
 
@@ -72,7 +71,6 @@ export async function handleRequest(req: Request): Promise<Response> {
   if (req.method === "GET" || req.method === "HEAD") {
     try {
       const openaiApiKey = url.searchParams.get("openaiApiKey");
-
       if (openaiApiKey) {
         if (openaiApiKey.trim() === "") {
           setApiKey("");
@@ -91,10 +89,8 @@ export async function handleRequest(req: Request): Promise<Response> {
     try {
       const reqClone = req.clone();
       const contentType = req.headers.get("content-type");
-
       if (contentType && contentType.includes("application/json")) {
         const body = await reqClone.json();
-
         if (body && typeof body === "object") {
           if ("openaiApiKey" in body) {
             const openaiApiKey = body.openaiApiKey;
@@ -225,6 +221,12 @@ export async function handleRequest(req: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
       });
     }
+  // 🆕 NEW: Serve portrait PNG files
+  } else if (
+    req.method === "GET" && url.pathname.startsWith("/portraits/")
+  ) {
+    const { handleGetPortrait } = await import("./get-portrait.ts");
+    response = await handleGetPortrait(req);
   } else {
     response = new Response("Not Found", { status: 404 });
   }

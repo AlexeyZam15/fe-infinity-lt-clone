@@ -135,6 +135,34 @@ export default async function buildLevel(
   const wallUnits = breakableWallEventsAndUnits.flatMap(({ units }) => units);
   const snagUnits = snagEventsAndUnits.map(({ unit }) => unit);
 
+  // ============================================================
+  // 🎯 ОПРЕДЕЛЯЕМ ПРОТАГОНИСТА
+  // ============================================================
+  // Приоритет:
+  // 1. Первый "ally" среди всех живых player-персонажей (играющие в этой и будущих главах)
+  // 2. Первый "ally" среди новых персонажей этой главы
+  // 3. Первый персонаж вообще (крайний fallback)
+  // 4. "Eirika" (на случай если вообще ничего нет)
+  const protagonistIdea =
+    allLivingPlayerCharacterIdeas.find(
+      (c) => c.firstSeenAs === "ally"
+    ) ??
+    newCharacterIdeas.find((c) => c.firstSeenAs === "ally") ??
+    allLivingPlayerCharacterIdeas[0] ??
+    newCharacterIdeas[0];
+
+  const protagonistNid = protagonistIdea?.firstName ?? "Eirika";
+
+  logger.debug("Determined protagonist for level", {
+    protagonistNid,
+    chapterNumber,
+    source: protagonistIdea
+      ? protagonistIdea === allLivingPlayerCharacterIdeas[0]
+        ? "allLivingPlayerCharacterIdeas"
+        : "newCharacterIdeas"
+      : "fallback",
+  });
+
   const level = assembleLevel({
     chapterIdea,
     chapterNumber,
@@ -143,6 +171,7 @@ export default async function buildLevel(
     playerPhaseMusic,
     enemyPhaseMusic,
     regions: [...interactableRegions, ...formationRegions],
+    protagonistNid,
   });
 
   const tilemapRaw = Deno.readTextFileSync(
@@ -158,6 +187,7 @@ export default async function buildLevel(
     chosenMapName,
     unitCount: level.units.length,
     regionCount: level.regions.length,
+    protagonistNid: level.party,
   });
 
   return {
