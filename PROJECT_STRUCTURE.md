@@ -2,8 +2,7 @@
 
 ## Root Directory Overview
 
-```
-
+```text
 C:\fe-infinity-lt-clone\fe-infinity-lt\
 ├── client/ # Frontend: React + Vite + TypeScript
 ├── server/ # Backend: Deno + TypeScript
@@ -11,15 +10,13 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 ├── landing/ # Landing page (Next.js)
 ├── lt-maker-fork/ # Fork of LT Maker editor (Lex Talionis)
 └── README.md
-
 ```
 
 ---
 
 ## 1. **Frontend (`client/`)** — React + Vite + TypeScript
 
-```
-
+```text
 client/
 ├── src/
 │ ├── routes/
@@ -61,7 +58,6 @@ client/
 ├── package.json
 ├── vite.config.ts
 └── tsconfig.json
-
 ```
 
 ### Ключевые фичи UI:
@@ -78,8 +74,7 @@ client/
 
 ## 2. **Backend (`server/`)** — Deno + TypeScript
 
-```
-
+```text
 server/
 ├── main.ts # Точка входа, старт HTTP-сервера
 ├── server.ts # Hono/Oak роутер
@@ -101,7 +96,7 @@ server/
 │ ├── translate-json.ts # POST /translate-json
 │ └── generation-progress.ts # GET /generation-progress, /game-creation-progress
 │
-├── ai/ # AI-логика (все LLM-запросы)
+├── ai/ # AI-логика (все LLM-запросы и эвристики)
 │ ├── gen-game-idea.ts # Генерация идеи игры
 │ ├── gen-world-summary.ts # Генерация описания мира
 │ ├── gen-chapter.ts # Генерация главы (оркестратор)
@@ -111,9 +106,11 @@ server/
 │ ├── translate-strings.ts # Пакетный перевод строк
 │ ├── translate-locale.ts # Перевод .pot файлов
 │ ├── choose-top-level-music.ts # Выбор музыки топ-уровня
-│ ├── choose-portrait.ts # Семантический подбор портрета (similarity)
+│ ├── choose-portrait.ts # Семантический подбор портрета (LLM)
+│ ├── score-portrait-match.ts # 🆕 Детерминированный эвристический скоринг портретов (species, age, colors, vibe, features)
 │ ├── choose-portraits.ts # Batch подбор портретов для главы
 │ ├── repair-game.ts # AI-анализ и починка багов
+│ ├── test-monster-portraits.ts # 🆕 Тесты подбора портретов для монстров (orc, goblin)
 │ │
 │ ├── gen-chapter/
 │ │ ├── build-level.ts # Определение protagonistNid
@@ -212,7 +209,7 @@ server/
 │ └── current-logger.ts # Logger-контекст
 │
 ├── assets/ # Все игровые ассеты (source of truth)
-│ ├── portraits/ # ~200+ пользовательских PNG-портретов
+│ ├── portraits/ # ~200+ пользовательских PNG-портретов (включая 🆕 orc_portrait_gba.png, goblin_portrait_gba.png)
 │ ├── generic-portraits/ # Стандартные fallback (Man1, Woman1, OldMan1...)
 │ ├── default-title-background/ # Фоновые изображения для заставок
 │ ├── items/ # Иконки предметов (инвентарь, лут)
@@ -224,7 +221,6 @@ server/
 │ └── tilesets/ # Тайлсеты для уровней и карт (PNG)
 │
 └── create-next-chapter.ts # Генерация следующей главы с переводом
-
 ```
 
 ---
@@ -233,13 +229,12 @@ server/
 
 ### Конвейер 1: Генерация портретов (build-time)
 
-```
-
+```text
 1️⃣ ИСТОЧНИК ПРАВДЫ (TypeScript, человекочитаемый)
 📄 server/portrait-processing/all-portrait-options.ts (114 KB)
 └─ Массив PortraitMetadata[] с полями:
-originalName, gender, age, hairColor, eyeColor, vibe,
-clothing, headgear, accessories, blinkingOffset, smilingOffset
+originalName, gender, age, species, skinColor, hairColor, eyeColor, vibe,
+clothing, headgear, accessories, distinctiveFeatures, blinkingOffset, smilingOffset
 └─ Сюда добавляются новые портреты при разработке
 └─ Используется для кодогенерации JSON файлов
 
@@ -270,13 +265,11 @@ clothing, headgear, accessories, blinkingOffset, smilingOffset
 └─ portraits-female.json  (7.6 MB)
 └─ Загружаются в in-memory storage через vector-store.ts
 └─ Используются для поиска в реальном времени
-
 ```
 
 ### Конвейер 2: Runtime resolution (при запросе портрета)
 
-```
-
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │ Браузер │
 │ GET /portraits/Snirk.png?unitNid=Snirk&v=1733525443210 │
@@ -301,10 +294,11 @@ clothing, headgear, accessories, blinkingOffset, smilingOffset
 │ │
 │ 5. Возврат single-frame PNG с ETag + Last-Modified │
 └─────────────────────────────────────────────────────────────────┘
-
 ```
 
-**Почему так:** Lex Talionis использует атласы 128×112 с несколькими выражениями лица (main, blink, talk, smile), но на экране показывает только область 96×80 из левого верхнего угла. Сервер делает то же самое кропом, чтобы сайт показывал ровно то же, что и игра.
+**Почему так:** Lex Talionis использует атласы 128×112 с несколькими выражениями лица (main, blink, talk, smile), но на
+экране показывает только область 96×80 из левого верхнего угла. Сервер делает то же самое кропом, чтобы сайт показывал
+ровно то же, что и игра.
 
 ### Приоритет имён портретов на клиенте (CharactersPanel.tsx)
 
@@ -332,7 +326,7 @@ function getPortraitUrl(character: Character): string {
 
 ## 3. **Electron (`electron/`)** — Desktop-обёртка
 
-```
+```text
 electron/
 ├── main.js                                    # Electron main process
 ├── preload.js
@@ -343,7 +337,7 @@ electron/
 
 ## 4. **Landing (`landing/`)** — Next.js маркетинговая страница
 
-```
+```text
 landing/
 ├── app/
 │   ├── page.tsx                               # Главная landing page
@@ -361,7 +355,7 @@ landing/
 - Тестирования сгенерированных глав
 - Редактирования карт, юнитов и событий
 
-```
+```text
 lt-maker-fork/
 ├── default.ltproj/                            # Шаблон проекта по умолчанию
 ├── testing_proj.ltproj/                       # Тестовый проект
@@ -443,7 +437,7 @@ lt-maker-fork/
 
 **Пример лога:**
 
-```
+```text
 [get-portrait] 🎯 Snirk → orc_portrait_gba (from _-.ltproj)
 [get-portrait] ✂️  Cropped 128x112 → 96x80 (from 0,0)
 [get-portrait] ✓ Serving: orc_portrait_gba.png (3421 bytes)
@@ -453,7 +447,7 @@ lt-maker-fork/
 
 ## 🧠 AI Pipeline: генерация игры
 
-```
+```text
 1. CREATE_WORLD           → gen-world-summary.ts
    └─ checkpoint: game.worldSummary
 
@@ -464,8 +458,8 @@ lt-maker-fork/
    └─ checkpoint: game.initialGameIdea
    └─ includes: characterIdeas[]
 
-4. BATCH_CHARACTERS       → choose-portraits.ts + build-new-characters.ts
-   └─ выбирает портреты через similarity search
+4. BATCH_CHARACTERS       → score-portrait-match.ts (prefilter) + choose-portraits.ts (LLM)
+   └─ выбирает портреты через эвристический скоринг + similarity search
    └─ определяет firstSeenAs (ally/boss/NPC)
 
 5. GENERATE_PROLOGUE      → gen-chapter.ts (chapter 0)
@@ -491,7 +485,7 @@ lt-maker-fork/
   "directory": "_orcish-spore-saga.ltproj",
   "chapters": [Chapter, Chapter, ...],
   "characters": [Character, ...],
-  "usedPortraits": ["Ephraim", "Franz", ...],
+  "usedPortraits": ["Ephraim", "Franz", "orc_portrait_gba", ...],
   "deadCharacters": [{characterNid, firstName, chapter, cause}],
   "worldSummary": "...",
   "initialGameIdea": {...},
@@ -510,13 +504,16 @@ interface PortraitMetadata {
   originalName: string;
   gender: "male" | "female";
   age: "child" | "young adult" | "mature adult" | "elderly";
+  species?: string;              // 🆕 Вид существа (например, "orc", "goblin", "human")
+  skinColor?: string;            // 🆕 Цвет кожи (например, "green")
   hairColor: string;
   eyeColor: string;
-  vibe: string;              // "mysterious, regal, enigmatic"
+  vibe: string;                  // "mysterious, regal, enigmatic"
   clothing: string;
   headgear?: string;
   facialHair?: string;
   accessories?: string;
+  distinctiveFeatures?: string;  // 🆕 Отличительные черты (например, "tusks, pointed ears")
   blinkingOffset: [number, number];
   smilingOffset: [number, number];
 }
@@ -680,3 +677,6 @@ const localClient = new OpenAI({
 | **PortraitImage component** | `client/src/components/ui/portrait-image.tsx` | Единая обёртка с fallback-иконкой при отсутствии URL |
 | **Cache-busting `?v=timestamp`** | `CharactersPanel.tsx` | Гарантирует свежий запрос после hard-refresh |
 | **UnitData.portrait_nid** | `client/src/types/game.ts` | Добавлено поле — источник правды для имени файла портрета |
+| **Deterministic portrait scoring** | `server/ai/score-portrait-match.ts` | 🆕 Эвристический скоринг по виду, возрасту, цветам, вайбу и чертам перед LLM-выбором |
+| **Monster portrait metadata** | `portrait-metadata.json` | 🆕 Добавлены поля `species`, `skinColor`, `distinctiveFeatures` для orc/goblin портретов |
+| **Monster portrait tests** | `server/ai/test-monster-portraits.ts` | 🆕 Скрипт для валидации корректного подбора портретов монстров |
