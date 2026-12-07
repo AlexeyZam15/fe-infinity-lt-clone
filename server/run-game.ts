@@ -108,7 +108,28 @@ export default async function runGame(
       stdout: "inherit",
       stderr: "inherit",
     });
-    await runCommand.output();
+
+    // 🔧 FIX: Fire-and-forget pattern
+    // Spawn the process without waiting for it to complete.
+    // The game runs in a separate window, so we return immediately to the client.
+    // Previously: `await runCommand.output();` would block until the game was closed,
+    // causing the UI to show "Loading..." indefinitely.
+    const child = runCommand.spawn();
+
+    // Optional: log process exit asynchronously (doesn't block)
+    child.status.then((status) => {
+      if (!status.success) {
+        console.warn(
+          `[run-game] Process exited with code ${status.code} (signal: ${status.signal})`
+        );
+      } else {
+        console.log(`[run-game] Process exited successfully`);
+      }
+    }).catch((err) => {
+      console.error(`[run-game] Process error:`, err);
+    });
+
+    // Return immediately - game is now running in its own window
   } finally {
     Deno.chdir(originalDir);
   }

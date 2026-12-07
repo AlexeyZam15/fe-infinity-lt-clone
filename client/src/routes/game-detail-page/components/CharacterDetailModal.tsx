@@ -13,13 +13,14 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Character, DeadCharacterRecord } from "@/types/game";
+import PortraitImage from "@/components/ui/portrait-image";
 
 interface CharacterDetailModalProps {
   character: Character;
   deadRecord?: DeadCharacterRecord;
   isProtagonist?: boolean;
   onClose: () => void;
-  getPortraitUrl: (name: string) => string;
+  getPortraitUrl: (character: Character) => string;
 }
 
 export default function CharacterDetailModal({
@@ -32,7 +33,8 @@ export default function CharacterDetailModal({
   const { characterIdea, unitData, portraitMetadata } = character;
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
-  const portraitName = portraitMetadata?.originalName;
+
+  const portraitUrl = getPortraitUrl(character);
 
   return (
     <div
@@ -53,10 +55,10 @@ export default function CharacterDetailModal({
         </Button>
 
         <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-6 p-6">
-          {/* === Левая колонка: портрет === */}
+          {/* Левая колонка: портрет */}
           <div className="flex flex-col items-center">
             <div
-              className={`relative w-full max-w-[280px] aspect-square rounded-lg overflow-hidden border-2 shadow-lg bg-muted ${
+              className={`relative w-full max-w-[280px] rounded-lg overflow-hidden border-2 shadow-lg bg-muted ${
                 isDead ? "grayscale" : ""
               } ${
                 isProtagonist
@@ -64,21 +66,12 @@ export default function CharacterDetailModal({
                   : ""
               }`}
             >
-              {portraitName ? (
-                <img
-                  src={getPortraitUrl(portraitName)}
-                  alt={name}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).style.display =
-                      "none";
-                  }}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                  <User className="h-20 w-20" />
-                </div>
-              )}
+              <PortraitImage
+                url={portraitUrl}
+                alt={name}
+                containerClassName="w-full"
+                className="w-full"
+              />
 
               {isProtagonist && !isDead && (
                 <div className="absolute top-2 left-2 bg-yellow-500 text-white rounded-full p-1.5 shadow-lg">
@@ -131,7 +124,7 @@ export default function CharacterDetailModal({
             </div>
           </div>
 
-          {/* === Правая колонка: детали === */}
+          {/* Правая колонка: детали */}
           <div className="space-y-4 min-w-0">
             {isDead && (
               <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-md">
@@ -302,6 +295,9 @@ export default function CharacterDetailModal({
                 <code className="text-[10px] bg-muted px-1.5 py-0.5 rounded">
                   {portraitMetadata.originalName}.png
                 </code>
+                <div className="mt-1 text-[10px] italic opacity-70">
+                  (Using unit name: {characterIdea?.firstName || unitData?.nid})
+                </div>
               </div>
             )}
           </div>

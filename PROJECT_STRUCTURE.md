@@ -37,12 +37,13 @@ client/
 │ │ ├── ChapterGenerationModal.tsx # Модалка прогресса генерации главы
 │ │ ├── ConfirmDialogs.tsx # Диалоги подтверждения (delete, regenerate)
 │ │ ├── FixGameBugsDialog.tsx # Диалог автопочинки через AI
-│ │ ├── CharactersPanel.tsx # Галерея персонажей с группировкой
-│ │ └── CharacterDetailModal.tsx # Детальный просмотр персонажа
+│ │ ├── CharactersPanel.tsx # 🆕 Галерея персонажей с группировкой и резолвом портретов
+│ │ └── CharacterDetailModal.tsx # 🆕 Детальный просмотр персонажа
 │ ├── components/
 │ │ ├── ui/
 │ │ │ ├── games-grid.tsx # Сетка карточек игр (+ incomplete)
 │ │ │ ├── game-idea-selector.tsx # Выбор идеи игры
+│ │ │ ├── portrait-image.tsx # 🆕 Обёртка для портретов (fallback + единый API)
 │ │ │ └── ...
 │ │ ├── magicui/ # Анимации и эффекты
 │ │ └── settings/
@@ -50,10 +51,11 @@ client/
 │ ├── lib/
 │ │ ├── api-call.ts # HTTP-клиент с авторизацией
 │ │ ├── use-generation-progress.ts # Хуки polling прогресса
+│ │ ├── use-portrait-frame.ts # 🆕 Хук для получения размеров фрейма портрета (HEAD)
 │ │ ├── asset-path.ts # Функции путей к ассетам
 │ │ └── game-ideas.ts # Пресеты игровых идей
 │ ├── types/
-│ │ └── game.ts # Общие типы (Character, PortraitMetadata, ...)
+│ │ └── game.ts # Общие типы (Character, PortraitMetadata, UnitData.portrait_nid)
 │ ├── App.tsx
 │ └── main.tsx
 ├── package.json
@@ -68,8 +70,9 @@ client/
 |-----------|-----------------|
 | `games-grid.tsx` | Отображает incomplete-игры с `opacity-60` и желтым предупреждением |
 | `GameDetailActions.tsx` | Кнопки Play / Generate / Delete / Fix Bugs / Open in Editor / Translate |
-| `CharactersPanel.tsx` | 5 цветных секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 |
-| `CharacterDetailModal.tsx` | Полный просмотр: портрет, статистика, firstSeenAs, death quote |
+| `CharactersPanel.tsx` | 🆕 5 цветных секций (Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀), резолв портретов через `unitData.portrait_nid` → `characterIdea.firstName` → `portraitMetadata.originalName`, запрос `/portraits/<name>.png?unitNid=X&v=timestamp` |
+| `CharacterDetailModal.tsx` | 🆕 Полный просмотр: портрет, статистика, firstSeenAs, death quote |
+| `portrait-image.tsx` | 🆕 Обёртка `<img>` с fallback на `<User />` иконку при отсутствии URL |
 
 ---
 
@@ -87,11 +90,11 @@ server/
 ├── routes/ # HTTP endpoints
 │ ├── index.ts # Главный роутер
 │ ├── create-game.ts # POST /create-game, POST /resume-game
-│ ├── get-portrait.ts # GET /portraits/:name (PNG + 404 fallback)
+│ ├── get-portrait.ts # 🆕 GET /portraits/:name?unitNid=X (серверный кроп 96×80)
 │ ├── generate-next-chapter.ts # POST /generate-next-chapter
 │ ├── regenerate-current-chapter.ts # POST /regenerate-current-chapter
-│ ├── run-game.ts # POST /run-game (запуск Lex Talionis)
-│ ├── run-editor.ts # POST /run-editor (LT Maker)
+│ ├── run-game.ts # POST /run-game (запуск Lex Talionis, fire-and-forget)
+│ ├── run-editor.ts # POST /run-editor (LT Maker, fire-and-forget)
 │ ├── delete-game.ts # POST /delete-game
 │ ├── repair-game.ts # POST /repair-game (AI-автопочинка)
 │ ├── translate-locale.ts # POST /translate-locale
@@ -226,9 +229,9 @@ server/
 
 ---
 
-## 🎨 Портреты: 4-уровневая цепочка хранения описаний
+## 🎨 Портреты: два конвейера
 
-### Pipeline работы с описаниями портретов:
+### Конвейер 1: Генерация портретов (build-time)
 
 ```
 
@@ -270,30 +273,60 @@ clothing, headgear, accessories, blinkingOffset, smilingOffset
 
 ```
 
-### Как работает выбор портрета при генерации главы:
+### Конвейер 2: Runtime resolution (при запросе портрета)
 
-```typescript
-// 1. AI генерирует CharacterIdea
-const character = {
-  firstName: "Aldric",
-  physicalDescription: "старый мудрый маг в синей мантии с серебряной бородой"
-};
-
-// 2. choose-portrait.ts конвертирует описание в embedding-вектор
-POST http://127.0.0.1:5000/v1/embeddings
-{ input: character.physicalDescription }
-
-// 3. similarity-search.ts ищет ближайший вектор среди ~200 портретов
-const similar = await similaritySearch(embedding, "portraits-male");
-
-// 4. Возвращается PortraitMetadata с наивысшим cosine similarity score
-// → chosenPortraitName = "Raymond OC 2"
 ```
 
-### Fallback-логика (если все top-5 портреты заняты):
+┌─────────────────────────────────────────────────────────────────┐
+│ Браузер │
+│ GET /portraits/Snirk.png?unitNid=Snirk&v=1733525443210 │
+└──────────────────────┬──────────────────────────────────────────┘
+▼
+┌─────────────────────────────────────────────────────────────────┐
+│ server/routes/get-portrait.ts │
+│ │
+│ 1. Резолв через units.json:                                    │
+│ 📄 lt-maker-fork/_-.ltproj/game_data/units.json │
+│ Находит: { nid: "Snirk", portrait_nid: "orc_portrait_gba" } │
+│ │
+│ 2. Поиск PNG в проектах LT Maker:                              │
+│ 📁 lt-maker-fork/*/resources/portraits/orc_portrait_gba.png │
+│ Fallback: server/assets/portraits/ │
+│ │
+│ 3. Чтение PNG header → детект атласа (width/height > 1.3)      │
+│ │
+│ 4. 🆕 Серверный кроп через imagescript:                        │
+│ Исходный атлас: 128×112 (несколько фреймов)                 │
+│ Видимая область: 96×80 (левый верхний угол, как в игре)     │
+│ │
+│ 5. Возврат single-frame PNG с ETag + Last-Modified │
+└─────────────────────────────────────────────────────────────────┘
 
-1. Увеличить `limit` до 10, 20, 40, 50
-2. Если `limit > 50` → взять случайный из `assets/generic-portraits/`
+```
+
+**Почему так:** Lex Talionis использует атласы 128×112 с несколькими выражениями лица (main, blink, talk, smile), но на экране показывает только область 96×80 из левого верхнего угла. Сервер делает то же самое кропом, чтобы сайт показывал ровно то же, что и игра.
+
+### Приоритет имён портретов на клиенте (CharactersPanel.tsx)
+
+```typescript
+function getPortraitUrl(character: Character): string {
+  const unitNid = character.unitData?.nid || character.characterIdea?.firstName;
+  const portraitName =
+    character.unitData?.portrait_nid ||           // 1. Источник правды (из units.json)
+    character.characterIdea?.firstName ||          // 2. Fallback по имени персонажа
+    character.portraitMetadata?.originalName ||    // 3. Fallback из AI БД
+    character.unitData?.nid ||                     // 4. Последний fallback
+    "Unknown";
+  
+  return `/portraits/${encodeURIComponent(portraitName)}.png?unitNid=${encodeURIComponent(unitNid)}&v=${sessionVersion}`;
+}
+```
+
+**Зачем `?unitNid=`:** Позволяет серверу прочитать `units.json` и найти реальное имя файла, если клиентская БД
+устарела (например, пользователь переназначил портрет в LT Maker).
+
+**Зачем `?v=timestamp`:** Cache-busting — `sessionVersion = Date.now()` генерируется при монтировании компонента,
+обеспечивает свежий запрос после hard-refresh.
 
 ---
 
@@ -332,9 +365,19 @@ landing/
 lt-maker-fork/
 ├── default.ltproj/                            # Шаблон проекта по умолчанию
 ├── testing_proj.ltproj/                       # Тестовый проект
+├── autosave_-.ltproj/                         # Автосохранения
+├── _-.ltproj/                                 # 🆕 Активный проект (основной источник портретов)
 ├── *.ltproj/                                  # Сгенерированные игровые проекты
-└── resources/portraits/                       # Копии портретов для редактора
+│   ├── game_data/
+│   │   ├── units.json                         # 🔑 Юниты с portrait_nid (источник правды для резолва)
+│   │   ├── levels.json
+│   │   └── events.json
+│   └── resources/portraits/                   # 🆕 PNG-файлы портретов (актуальные версии)
+└── ...
 ```
+
+**Важно:** Когда пользователь в LT Maker переназначает портрет юниту, меняется поле `portrait_nid` в `units.json`. Игра
+и сайт после этого используют новое имя файла.
 
 ---
 
@@ -356,11 +399,11 @@ lt-maker-fork/
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/run-game` | Запуск в Lex Talionis |
-| `POST` | `/run-editor` | Открытие в LT Maker |
+| `POST` | `/run-game` | 🆕 Запуск Lex Talionis (fire-and-forget, не блокирует UI) |
+| `POST` | `/run-editor` | 🆕 Открытие LT Maker (fire-and-forget) |
 | `POST` | `/repair-game` | AI-автопочинка багов |
 | `POST` | `/translate-locale` | Перевод всех строк |
-| `GET` | `/portraits/:name` | Отдача PNG портрета |
+| `GET` | `/portraits/:name?unitNid=X&v=T` | 🆕 Серверный кроп PNG-атласа 128×112 → 96×80 с резолвом через units.json |
 
 ### Progress
 
@@ -368,6 +411,43 @@ lt-maker-fork/
 |--------|------|-------------|
 | `GET` | `/generation-progress?gameNid=X` | Прогресс генерации главы |
 | `GET` | `/game-creation-progress?gameNid=X` | Прогресс создания игры |
+
+---
+
+## 🎯 GET /portraits/:name — детальная логика
+
+**Endpoint:** `GET /portraits/:name?unitNid=X&v=timestamp`
+
+**Pipeline:**
+
+1. **Резолв имени файла:**
+    - Если передан `unitNid`, читает `lt-maker-fork/*/game_data/units.json`
+    - Находит юнита по `nid` → берёт `portrait_nid` (источник правды для игры)
+    - Иначе использует имя из URL
+
+2. **Поиск PNG (приоритет):**
+    - 🥇 `lt-maker-fork/<project>.ltproj/resources/portraits/<name>.png` (актуальные версии из редактора)
+    - 🥈 `server/assets/portraits/<name>.png` (общий пул от AI)
+    - 🥉 Прозрачный 1×1 PNG как 404 fallback
+
+3. **Серверный кроп:**
+    - Чтение PNG header → размеры (без декодирования всего файла)
+    - Если `width / height > 1.3` → это атлас с несколькими фреймами
+    - Через `imagescript` вырезает область **96×80** из левого верхнего угла (0,0)
+    - Возвращает single-frame PNG
+
+4. **Кэширование:**
+    - `ETag` на основе `mtime + размер`
+    - `Cache-Control: no-cache, must-revalidate, max-age=0`
+    - 304 Not Modified при совпадении `If-None-Match`
+
+**Пример лога:**
+
+```
+[get-portrait] 🎯 Snirk → orc_portrait_gba (from _-.ltproj)
+[get-portrait] ✂️  Cropped 128x112 → 96x80 (from 0,0)
+[get-portrait] ✓ Serving: orc_portrait_gba.png (3421 bytes)
+```
 
 ---
 
@@ -456,10 +536,24 @@ interface CharacterIdea {
   deathQuote?: string;
 }
 
+// UnitData (данные юнита в Lex Talionis)
+interface UnitData {
+  nid: string;
+  name?: string;
+  klass?: string;
+  faction?: string;
+  level?: number;
+  portrait_nid?: string;     // 🆕 Имя файла портрета (источник правды, как в units.json)
+  starting_items?: [string, boolean][];
+  starting_skills?: string[];
+  bases?: any;
+  growths?: any;
+}
+
 // Character (финальный, с портретом и unit-данными)
 interface Character {
   characterIdea: CharacterIdea;
-  unitData: UnitData;        // Lex Talionis unit definition
+  unitData: UnitData;
   portraitMetadata: PortraitMetadata;
   introducedInChapter?: number;
 }
@@ -573,3 +667,16 @@ const localClient = new OpenAI({
 | `scene-backgrounds.json` | 18.6 MB | Фоны сцен + векторы |
 
 **Общий размер seed-data:** ~49 MB
+
+---
+
+## 🆕 Последние изменения
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **Fire-and-forget spawn** | `server/run-game.ts`, `server/run-editor.ts` | Запуск Lex Talionis / LT Maker не блокирует UI (раньше `await runCommand.output()` ждал закрытия) |
+| **Unit portrait resolution** | `CharactersPanel.tsx` → `get-portrait.ts` | Сайт читает `portrait_nid` из `units.json` как игра — синхронизация портретов |
+| **Server-side portrait cropping** | `server/routes/get-portrait.ts` | Кроп атласа 128×112 → 96×80 через imagescript, совпадает с рендером Lex Talionis |
+| **PortraitImage component** | `client/src/components/ui/portrait-image.tsx` | Единая обёртка с fallback-иконкой при отсутствии URL |
+| **Cache-busting `?v=timestamp`** | `CharactersPanel.tsx` | Гарантирует свежий запрос после hard-refresh |
+| **UnitData.portrait_nid** | `client/src/types/game.ts` | Добавлено поле — источник правды для имени файла портрета |

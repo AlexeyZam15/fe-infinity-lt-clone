@@ -17,6 +17,7 @@ import type {
   Game,
 } from "@/types/game";
 import CharacterDetailModal from "./CharacterDetailModal";
+import PortraitImage from "@/components/ui/portrait-image";
 
 interface CharactersPanelProps {
   characters: Character[];
@@ -28,12 +29,39 @@ interface CharactersPanelProps {
 type GenderFilter = "all" | "male" | "female";
 type RoleGroup = "protagonist" | "ally" | "npc" | "enemy" | "fallen";
 
-/** Формирует URL портрета */
-function getPortraitUrl(name: string): string {
-  const isFileProtocol =
-    typeof window !== "undefined" && window.location.protocol === "file:";
-  const base = isFileProtocol ? "http://localhost:8000" : "";
-  return `${base}/portraits/${encodeURIComponent(name)}.png`;
+/**
+ * Формирует URL портрета так же, как LT Maker / Lex Talionis.
+ *
+ * Логика приоритета (как в игровом движке):
+ *   1. unitData.portrait_nid — то что записано в units.json (актуальное,
+ *      пользователь мог переназначить портрет в редакторе)
+ *   2. characterIdea.firstName — fallback по имени персонажа
+ *   3. portraitMetadata.originalName — fallback из БД (старое имя от AI)
+ *   4. unitData.nid — последний fallback
+ *
+ * Также передаём unitNid как query-параметр, чтобы сервер мог прочитать
+ * units.json и найти РЕАЛЬНОЕ имя файла портрета, если на клиенте его нет.
+ */
+function createGetPortraitUrl(sessionVersion: number) {
+  return function getPortraitUrl(character: Character): string {
+    const unitNid =
+      character.unitData?.nid || character.characterIdea?.firstName || "";
+
+    // Имя портрета по приоритету (совпадает с логикой игрового движка)
+    const portraitName =
+      character.unitData?.portrait_nid ||
+      character.characterIdea?.firstName ||
+      character.portraitMetadata?.originalName ||
+      character.unitData?.nid ||
+      "Unknown";
+
+    const isFileProtocol =
+      typeof window !== "undefined" && window.location.protocol === "file:";
+    const base = isFileProtocol ? "http://localhost:8000" : "";
+    const encodedName = encodeURIComponent(portraitName);
+    const encodedUnitNid = encodeURIComponent(unitNid);
+    return `${base}/portraits/${encodedName}.png?unitNid=${encodedUnitNid}&v=${sessionVersion}`;
+  };
 }
 
 /** Находит nid юнита */
@@ -42,7 +70,7 @@ function getUnitNid(c: Character): string {
 }
 
 /**
- * 🛡️ Дедупликация: убираем дубликаты персонажей по nid.
+ * Дедупликация: убираем дубликаты персонажей по nid.
  * Сервер иногда возвращает дубли (баг в агрегации между главами).
  * Берём первое вхождение.
  */
@@ -57,12 +85,12 @@ function deduplicateCharacters(characters: Character[]): Character[] {
 }
 
 /**
- * 🎯 Умное определение протагониста с каскадом fallback'ов:
- * 1. level.party из последней главы — но только если реально есть в массиве персонажей
+ * Умное определение протагониста с каскадом fallback'ов:
+ * 1. level.party из последней главы — но только если реально есть в массиве
  *    (старые игры могут содержать захардкоженное "Eirika")
  * 2. Первый "ally" среди newCharacters первой главы (пролог)
  * 3. Первый "ally" среди всех персонажей
- * 4. Первый персонаж из initialGameIdea.characterIdeas
+ * 4. Первый из initialGameIdea.characterIdeas
  * 5. Крайний fallback — самый первый персонаж
  */
 function detectProtagonistNid(
@@ -73,7 +101,6 @@ function detectProtagonistNid(
   if (characters.length === 0) return null;
   const characterNids = new Set(characters.map(getUnitNid));
 
-  // 1. level.party — но только если этот персонаж реально есть
   if (chapters.length > 0) {
     const lastChapter = chapters[chapters.length - 1];
     const partyNid = lastChapter?.level?.party;
@@ -81,7 +108,6 @@ function detectProtagonistNid(
       return partyNid;
     }
 
-    // 2. Первый "ally" из первой главы (пролог)
     const firstChapter = chapters[0];
     const firstAlly = firstChapter?.newCharacters?.find(
       (c) => c.characterIdea?.firstSeenAs === "ally"
@@ -92,20 +118,17 @@ function detectProtagonistNid(
     }
   }
 
-  // 3. Первый "ally" среди всех персонажей
   const firstAllyAnywhere = characters.find(
     (c) => c.characterIdea?.firstSeenAs === "ally"
   );
   if (firstAllyAnywhere) return getUnitNid(firstAllyAnywhere);
 
-  // 4. initialGameIdea.characterIdeas[0]
   const initialIdea = game.initialGameIdea;
   if (initialIdea?.characterIdeas?.[0]?.firstName) {
     const nid = initialIdea.characterIdeas[0].firstName;
     if (characterNids.has(nid)) return nid;
   }
 
-  // 5. Крайний fallback — первый персонаж
   return getUnitNid(characters[0]);
 }
 
@@ -137,7 +160,15 @@ export default function CharactersPanel({
   chapters,
   game,
 }: CharactersPanelProps) {
-  // 🛡️ Дедупликация на входе — убираем дубли (баг сервера)
+  // Версия сессии для кэш-бастинга.
+  // Генерируется один раз при монтировании. При каждом F5/hard-refresh
+  // URL портретов меняется, и браузер запрашивает свежие файлы с сервера.
+  const [sessionVersion] = useState(() => Date.now());
+  const getPortraitUrl = useMemo(
+    () => createGetPortraitUrl(sessionVersion),
+    [sessionVersion]
+  );
+
   const uniqueCharacters = useMemo(
     () => deduplicateCharacters(characters),
     [characters]
@@ -440,11 +471,10 @@ function CharacterCard({
   character: Character;
   variant: CardVariant;
   onClick: () => void;
-  getPortraitUrl: (name: string) => string;
+  getPortraitUrl: (character: Character) => string;
 }) {
   const name =
     character.characterIdea?.firstName || character.unitData?.nid || "Unknown";
-  const portraitName = character.portraitMetadata?.originalName;
   const klass = character.unitData?.klass;
   const gender =
     character.portraitMetadata?.gender || character.characterIdea?.gender;
@@ -458,6 +488,8 @@ function CharacterCard({
     fallen: "ring-gray-500/30 hover:ring-gray-500/60",
   };
 
+  const portraitUrl = getPortraitUrl(character);
+
   return (
     <button
       onClick={onClick}
@@ -470,20 +502,12 @@ function CharacterCard({
       )}
 
       <div className="relative w-full aspect-square rounded-md overflow-hidden mb-2 bg-muted ring-1 ring-border">
-        {portraitName ? (
-          <img
-            src={getPortraitUrl(portraitName)}
-            alt={name}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = "none";
-            }}
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-            <Users className="h-8 w-8" />
-          </div>
-        )}
+        <PortraitImage
+          url={portraitUrl}
+          alt={name}
+          containerClassName="w-full h-full group-hover:scale-105 transition-transform"
+          className="transition-transform"
+        />
       </div>
 
       <div className="w-full min-w-0">

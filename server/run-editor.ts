@@ -124,7 +124,28 @@ export default async function runEditor(
             stdout: "inherit",
             stderr: "inherit",
         });
-        await runCommand.output();
+
+        // 🔧 FIX: Fire-and-forget pattern
+        // Spawn the editor process without waiting for it to complete.
+        // The editor runs in a separate window, so we return immediately to the client.
+        // Previously: `await runCommand.output();` would block until the editor was closed,
+        // causing the UI to show "Loading..." indefinitely.
+        const child = runCommand.spawn();
+
+        // Optional: log process exit asynchronously (doesn't block)
+        child.status.then((status) => {
+            if (!status.success) {
+                console.warn(
+                    `[run-editor] Process exited with code ${status.code} (signal: ${status.signal})`
+                );
+            } else {
+                console.log(`[run-editor] Process exited successfully`);
+            }
+        }).catch((err) => {
+            console.error(`[run-editor] Process error:`, err);
+        });
+
+        // Return immediately - editor is now running in its own window
     } finally {
         Deno.chdir(originalDir);
     }

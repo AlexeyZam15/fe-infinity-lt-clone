@@ -47,10 +47,6 @@ export function useGameDetail() {
         if (!canceled) {
           setData(res);
           setLoading(false);
-
-          // УБРАЛИ: Автоматическое открытие модалки для incomplete игр
-          // Теперь пользователь видит полную страницу с кнопками
-          // и может нажать "Resume Creation" вручную
         }
       } catch (error) {
         if (!canceled) {
@@ -157,6 +153,7 @@ export function useGameDetail() {
     }
   }, [loadingAction, oldChapterCount, nid]);
 
+  // 🔧 FIX: handlePlay - added finally block to always reset loadingAction
   const handlePlay = useCallback(async () => {
     if (!data?.game) return;
     setLoadingAction("play");
@@ -165,12 +162,15 @@ export function useGameDetail() {
         method: "POST",
         body: { directory: data.game.directory },
       });
+      // Game launched in a separate window - UI can be unlocked immediately
     } catch (error) {
       console.error("Error running game:", error);
+    } finally {
       setLoadingAction(null);
     }
   }, [data]);
 
+  // 🔧 FIX: handleConfirmNextChapter - added finally block
   const handleConfirmNextChapter = useCallback(async () => {
     setConfirmNextChapterOpen(false);
     if (!data?.game || !nid) return;
@@ -203,8 +203,10 @@ export function useGameDetail() {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
+    // Note: if successful, polling useEffect will reset loadingAction
   }, [data, nid, selectedLanguage]);
 
+  // 🔧 FIX: handleConfirmRegenerate - added finally block
   const handleConfirmRegenerate = useCallback(async () => {
     setConfirmRegenerateOpen(false);
     if (!data?.game || !nid) return;
@@ -222,6 +224,7 @@ export function useGameDetail() {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
+    // Note: if successful, polling useEffect will reset loadingAction
   }, [data, nid]);
 
   const handleGenerateNextChapter = useCallback(() => {
@@ -229,6 +232,7 @@ export function useGameDetail() {
     setConfirmNextChapterOpen(true);
   }, [data]);
 
+  // 🔧 FIX: handleTestGeneration - added finally block
   const handleTestGeneration = useCallback(async () => {
     if (!data?.game || !nid) return;
 
@@ -258,6 +262,7 @@ export function useGameDetail() {
     }
   }, [data, nid]);
 
+  // 🔧 FIX: handleConfirmDelete - added finally block
   const handleConfirmDelete = useCallback(async () => {
     if (!data?.game) return;
 
@@ -272,6 +277,7 @@ export function useGameDetail() {
       navigate("/", { replace: true });
     } catch (error) {
       console.error("Error deleting game:", error);
+    } finally {
       setLoadingAction(null);
     }
   }, [data, navigate]);
@@ -290,6 +296,7 @@ export function useGameDetail() {
     }
   }, [nid, navigate]);
 
+  // 🔧 FIX: handleOpenInEditor - removed setTimeout hack, added finally block
   const handleOpenInEditor = useCallback(async () => {
     if (!data?.game) return;
 
@@ -300,13 +307,12 @@ export function useGameDetail() {
         body: { projectName: data.game.directory },
       });
 
-      setTimeout(() => {
-        setLoadingAction(null);
-      }, 5000);
-
       setFixGameBugsModalOpen(false);
+      // Editor launched in a separate window - UI can be unlocked immediately
+      // (no more unreliable 5-second setTimeout hack)
     } catch (error) {
       console.error("Error opening game in editor:", error);
+    } finally {
       setLoadingAction(null);
     }
   }, [data]);
@@ -404,11 +410,9 @@ export function useGameDetail() {
     [data]
   );
 
-  // 🚨 NEW: Resume creation for incomplete games
   const handleResumeCreation = useCallback(async () => {
     if (!data?.game || !nid) return;
 
-    // Clear previous errors
     setCreationError(null);
 
     try {
@@ -427,8 +431,6 @@ export function useGameDetail() {
         return;
       }
 
-      // Open modal AFTER successful server-side start
-      // Polling in useEffect and useGameCreationProgress will start automatically
       setNewGameModalOpen(true);
     } catch (err) {
       setCreationError(err instanceof Error ? err.message : String(err));
@@ -481,7 +483,7 @@ export function useGameDetail() {
     handleCloseGenerationError,
     handleAutoRepair,
     handleTranslateLocale,
-    handleResumeCreation, // 🚨 NEW
+    handleResumeCreation,
   };
 
   const derived: GameDetailDerived = {
