@@ -563421,7 +563421,7 @@
     }
   },
   {
-    "id": "a8b7ef1e-5538-4da2-8fb2-7ebbfa75aef5",
+    "id": "393",
     "embedding": [
       0,
       0,
@@ -563808,27 +563808,29 @@
       0,
       0
     ],
-    "text": "",
     "metadata": {
       "gender": "male",
       "age": "mature adult",
-      "hairColor": "black",
+      "species": "orc",
+      "skinColor": "green",
+      "hairColor": "bald",
       "eyeColor": "red",
       "vibe": "brutal, fierce, aggressive",
       "clothing": "brown leather armor with fur shoulder pad",
+      "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw",
       "originalName": "orc_portrait_gba",
       "blinkingOffset": [
-        0,
-        48
+        22,
+        12
       ],
       "smilingOffset": [
-        48,
-        48
+        20,
+        26
       ]
     }
   },
   {
-    "id": "e1fc9267-61be-4d32-a5a9-17adf9fbe99e",
+    "id": "8fc",
     "embedding": [
       0,
       0,
@@ -564215,21 +564217,23 @@
       0,
       0
     ],
-    "text": "",
     "metadata": {
       "gender": "male",
       "age": "young adult",
-      "hairColor": "black",
+      "species": "goblin",
+      "skinColor": "green",
+      "hairColor": "bald",
       "eyeColor": "yellow",
       "vibe": "sneaky, cunning, mischievous",
       "clothing": "tattered brown leather vest",
+      "distinctiveFeatures": "large pointed ears, sharp teeth, long pointed nose",
       "originalName": "goblin_portrait_gba",
       "blinkingOffset": [
-        8,
-        0
+        14,
+        20
       ],
       "smilingOffset": [
-        8,
+        13,
         40
       ]
     }

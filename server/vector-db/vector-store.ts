@@ -132,6 +132,9 @@ export class VectorStore {
    * Calculates the cosine similarity between two vectors.
    */
   private cosineSimilarity(a: number[], b: number[]): number {
+    if (a.length !== b.length) {
+      return -1;
+    }
     let dotProduct = 0;
     let normA = 0;
     let normB = 0;
@@ -139,6 +142,9 @@ export class VectorStore {
       dotProduct += a[i] * b[i];
       normA += a[i] * a[i];
       normB += b[i] * b[i];
+    }
+    if (normA === 0 || normB === 0) {
+      return -1;
     }
     return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
   }

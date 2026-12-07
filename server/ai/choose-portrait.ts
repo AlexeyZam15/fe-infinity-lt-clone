@@ -1,217 +1,143 @@
 import { testCharIdeaAislin } from "@/ai/test-data/character-ideas.ts";
-
 import { CharacterIdea } from "@/ai/types/character-idea.ts";
-
+import generateStructuredData from "@/ai/lib/generate-structured-data.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
-
 import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
+import { prefilterPortraits, ScoredPortrait } from "@/ai/score-portrait-match.ts";
+import { z } from "zod";
 
-import similaritySearch from "@/vector-db/similarity-search.ts";
-
-import { VectorType } from "@/vector-db/types/vector-type.ts";
-
-
-
-// Вспомогательная функция для выбора стандартного портрета, если поиск не дал результатов
-
-function getFallbackPortrait(gender: string, usedPortraits: string[], logger: any): string {
-
+function getFallbackPortrait(
+  gender: string,
+  usedPortraits: string[],
+  logger: any
+): string {
   const malePortraits = ["Ephraim", "Seth", "Franz", "Forde", "Garcia"];
-
   const femalePortraits = ["Eirika", "Tana", "Lute", "Vanessa", "Amelia"];
 
-
-
   const options = gender === "male" ? malePortraits : femalePortraits;
-
-  const available = options.filter(p => !usedPortraits.includes(p));
-
-
+  const available = options.filter((p) => !usedPortraits.includes(p));
 
   if (available.length > 0) {
-
     const chosen = available[Math.floor(Math.random() * available.length)];
-
     logger.warn(`Используем fallback (generic) портрет: ${chosen}`);
-
     return chosen;
-
   }
-
-
-
-  // Если каким-то чудом все базовые портреты уже заняты, просто переиспользуем первый
 
   logger.warn(`Все generic портреты заняты, переиспользуем ${options[0]}`);
-
   return options[0];
-
 }
-
-
 
 export default async function choosePortrait({
-
   characterIdea,
-
   usedPortraits,
-
 }: {
-
   characterIdea: CharacterIdea;
-
   usedPortraits: string[];
-
 }): Promise<string> {
-
   const start = Date.now();
-
   const logger = getCurrentLogger();
 
+  // 1) Детерминированный префильтр
+  const candidates = prefilterPortraits(characterIdea, usedPortraits, 25);
 
-
-  // Determine which vector type to use based on gender
-
-  const vectorType: VectorType =
-
-    characterIdea.gender === "male" ? "portraits-male" : "portraits-female";
-
-
-
-  // Use physicalDescription directly for the search
-
-  const query = characterIdea.physicalDescription;
-
-
-
-  // Try with initial limit
-
-  let limit = 5;
-
-  let chosenPortraitName: string | null = null;
-
-
-
-  while (!chosenPortraitName) {
-
-    const results = await similaritySearch<PortraitMetadata>({
-
-      query,
-
-      limit,
-
-      vectorType,
-
+  if (candidates.length === 0) {
+    logger.warn("No candidates after prefilter, using fallback", {
+      characterIdea,
     });
-
-
-
-    if (!results.length) {
-
-      logger.warn("No portrait results found for search query, using fallback", {
-
-        query,
-
-      });
-
-      // Вместо падения с ошибкой возвращаем заглушку
-
-      return getFallbackPortrait(characterIdea.gender, usedPortraits, logger);
-
-    }
-
-
-
-    // Try each result in order of similarity until finding an unused one
-
-    for (const result of results) {
-
-      const md = result.metadata;
-
-      if (md.originalName && !usedPortraits.includes(md.originalName)) {
-
-        chosenPortraitName = md.originalName;
-
-        break;
-
-      }
-
-    }
-
-
-
-    // If all portraits in current results are used, increase limit and try again
-
-    if (!chosenPortraitName) {
-
-      limit *= 2; // Double the search space
-
-      if (limit > 50) {
-
-        // Safety limit to prevent excessive searches
-
-        logger.warn("Exhausted portrait search after reaching limit=50, using fallback", {
-
-          query,
-
-        });
-
-        // Вместо падения с ошибкой возвращаем заглушку
-
-        return getFallbackPortrait(characterIdea.gender, usedPortraits, logger);
-
-      }
-
-      logger.info(
-
-        `All portraits in top ${
-
-          limit / 2
-
-        } are used, increasing to top ${limit}...`
-
-      );
-
-    }
-
+    return getFallbackPortrait(characterIdea.gender, usedPortraits, logger);
   }
 
+  // 2) LLM-выбор из топ-N
+  const candidateList = candidates
+    .map(
+      (c, i) =>
+        `${i + 1}. ${c.portrait.originalName} | ${c.portrait.vibe} | ${c.portrait.clothing}${
+          c.portrait.species ? ` | species: ${c.portrait.species}` : ""
+        }${c.portrait.skinColor ? ` | skin: ${c.portrait.skinColor}` : ""}`
+    )
+    .join("\n");
 
+  const systemMessage = `You are choosing a portrait for a Fire Emblem character.
+Given the character's physical description and a list of candidate portraits,
+select the portrait that best matches the character's appearance and vibe.
 
-  logger.info("Chose portrait for character", {
+Return ONLY a JSON object with one field: "chosenName" (string) — the originalName of the best portrait.
+If no portrait fits well, choose the closest match anyway.
+Do not include any commentary, explanation, or markdown.`;
 
-    characterIdea,
+  const prompt = `Character:
+- Name: ${characterIdea.firstName}
+- Gender: ${characterIdea.gender}
+- Age: ${characterIdea.age}
+- Physical Description: ${characterIdea.physicalDescription}
+- Personality: ${characterIdea.personality}
 
-    chosenPortraitName,
+Candidate Portraits:
+${candidateList}
 
-    elapsedTimeMs: Date.now() - start,
+Which portrait best fits this character? Return ONLY: {"chosenName": "portrait_name"}`;
 
-  });
-
-
-
-  return chosenPortraitName;
-
-}
-
-
-
-if (import.meta.main) {
-
-  // Quick test
-
-  choosePortrait({ characterIdea: testCharIdeaAislin, usedPortraits: [] })
-
-    .then((res) => {
-
-      console.log("Chosen portrait:", res);
-
-    })
-
-    .catch((err) => {
-
-      console.error("Error choosing portrait:", err);
-
+  try {
+    const schema = z.object({ chosenName: z.string() });
+    const result = await generateStructuredData({
+      fnName: "choosePortrait",
+      schema,
+      systemMessage,
+      prompt,
+      temperature: 0,
+      model: "fast",
+      logResults: false,
     });
 
+    const chosenName = result.chosenName;
+
+    // 3) Валидация
+    const isValid = candidates.some((c) => c.portrait.originalName === chosenName);
+    const isNotUsed = !usedPortraits.includes(chosenName);
+
+    if (isValid && isNotUsed) {
+      logger.info("Chose portrait via LLM", {
+        characterIdea,
+        chosenPortraitName: chosenName,
+        elapsedTimeMs: Date.now() - start,
+      });
+      return chosenName;
+    }
+
+    logger.warn("LLM returned invalid or used portrait, falling back to top candidate", {
+      chosenName,
+      isValid,
+      isNotUsed,
+    });
+  } catch (error) {
+    logger.warn("LLM call failed, falling back to top candidate", {
+      error: (error as Error).message,
+    });
+  }
+
+  // 4) Fallback: лучший по префильтру
+  const topCandidate = candidates[0];
+  if (topCandidate && !usedPortraits.includes(topCandidate.portrait.originalName)) {
+    logger.info("Chose portrait via prefilter (top candidate)", {
+      characterIdea,
+      chosenPortraitName: topCandidate.portrait.originalName,
+      score: topCandidate.score,
+      reasons: topCandidate.reasons,
+      elapsedTimeMs: Date.now() - start,
+    });
+    return topCandidate.portrait.originalName;
+  }
+
+  // 5) Последний fallback
+  return getFallbackPortrait(characterIdea.gender, usedPortraits, logger);
+}
+
+if (import.meta.main) {
+  choosePortrait({ characterIdea: testCharIdeaAislin, usedPortraits: [] })
+    .then((res) => {
+      console.log("Chosen portrait:", res);
+    })
+    .catch((err) => {
+      console.error("Error choosing portrait:", err);
+    });
 }

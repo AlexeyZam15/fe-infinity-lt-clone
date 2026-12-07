@@ -22,7 +22,15 @@ export const PortraitMetadataSchema = z.object({
   headgear: z.string().optional(),
   facialHair: z.string().optional(),
   accessories: z.string().optional().describe("e.g. eye wear, jewelry, etc."),
+  species: z.string().optional().describe(
+    "Non-human species/race: orc, goblin, elf, dwarf, lizardman, dragon, demon, etc. Omit for humans."
+  ),
+  skinColor: z.string().optional().describe(
+    "Notable non-human skin color, e.g. green, blue, grey. Omit for normal human skin tones."
+  ),
+  distinctiveFeatures: z.string().optional().describe(
+    "Prominent non-human traits, e.g. tusks, pointed ears, horns, scales, fangs."
+  ),
 });
 
 export type PortraitMetadata = z.infer<typeof PortraitMetadataSchema>;
-

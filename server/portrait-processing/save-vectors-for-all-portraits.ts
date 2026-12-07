@@ -2,6 +2,7 @@ import shortUuid from "@/lib/short-uuid.ts";
 import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 import generateAndStoreVector from "../vector-db/generate-and-store-vector.ts";
 import { VectorType } from "../vector-db/types/vector-type.ts";
+import buildPortraitEmbeddingText from "./build-portrait-embedding-text.ts";
 
 export default async function saveVectorsForAllPortraits(
   portraitMetadatas: PortraitMetadata[]
@@ -12,17 +13,11 @@ export default async function saveVectorsForAllPortraits(
   console.log(`Processing ${portraitMetadatas.length} portraits...`);
 
   for (const portraitMetadata of portraitMetadatas) {
-    const text = `Portrait Details:
-Original Name: ${portraitMetadata.originalName}
-Gender: ${portraitMetadata.gender}
-Age: ${portraitMetadata.age}
-Hair Color: ${portraitMetadata.hairColor}
-Eye Color: ${portraitMetadata.eyeColor}
-Vibe: ${portraitMetadata.vibe}
-Clothing: ${portraitMetadata.clothing}
-Headgear: ${portraitMetadata.headgear || "None"}
-Facial Hair: ${portraitMetadata.facialHair || "None"}
-Accessories: ${portraitMetadata.accessories || "None"}`;
+    // Поддержка обоих форматов:
+    // - старый (без species/skinColor/distinctiveFeatures) -> текст идентичен прежнему,
+    //   существующие векторы остаются валидными;
+    // - новый -> дополнительные строки дописываются в конец.
+    const text = buildPortraitEmbeddingText(portraitMetadata);
 
     // Determine which gender-specific table to use
     const genderSpecificVectorType: VectorType =
@@ -102,4 +97,3 @@ if (import.meta.main) {
     },
   ]);
 }
-

@@ -1,22 +1,15 @@
 import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 import generateAndStoreVector from "./generate-and-store-vector.ts";
 import { VectorType } from "./types/vector-type.ts";
+import buildPortraitEmbeddingText from "@/portrait-processing/build-portrait-embedding-text.ts";
 
 export default async function saveVectorsForAllPortraits(
   portraitMetadatas: PortraitMetadata[]
 ): Promise<void> {
   for (const portraitMetadata of portraitMetadatas) {
-    const text = `Portrait Details:
-Original Name: ${portraitMetadata.originalName}
-Gender: ${portraitMetadata.gender}
-Age: ${portraitMetadata.age}
-Hair Color: ${portraitMetadata.hairColor}
-Eye Color: ${portraitMetadata.eyeColor}
-Vibe: ${portraitMetadata.vibe}
-Clothing: ${portraitMetadata.clothing}
-Headgear: ${portraitMetadata.headgear || "None"}
-Facial Hair: ${portraitMetadata.facialHair || "None"}
-Accessories: ${portraitMetadata.accessories || "None"}`;
+    // Старый формат (без species/skinColor/distinctiveFeatures) даёт тот же текст,
+    // что и раньше — старые векторы не нужно пересчитывать.
+    const text = buildPortraitEmbeddingText(portraitMetadata);
 
     // Determine which gender-specific table to use
     const vectorType: VectorType =

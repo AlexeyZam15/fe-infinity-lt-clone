@@ -5457,5 +5457,45 @@
       16,
       40
     ]
+  },
+  "orc_portrait_gba.png": {
+    "gender": "male",
+    "age": "mature adult",
+    "species": "orc",
+    "skinColor": "green",
+    "hairColor": "bald",
+    "eyeColor": "red",
+    "vibe": "brutal, fierce, aggressive",
+    "clothing": "brown leather armor with fur shoulder pad",
+    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw",
+    "originalName": "orc_portrait_gba",
+    "blinkingOffset": [
+      22,
+      12
+    ],
+    "smilingOffset": [
+      20,
+      26
+    ]
+  },
+  "goblin_portrait_gba.png": {
+    "gender": "male",
+    "age": "young adult",
+    "species": "goblin",
+    "skinColor": "green",
+    "hairColor": "bald",
+    "eyeColor": "yellow",
+    "vibe": "sneaky, cunning, mischievous",
+    "clothing": "tattered brown leather vest",
+    "distinctiveFeatures": "large pointed ears, sharp teeth, long pointed nose",
+    "originalName": "goblin_portrait_gba",
+    "blinkingOffset": [
+      14,
+      20
+    ],
+    "smilingOffset": [
+      13,
+      40
+    ]
   }
 }
