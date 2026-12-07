@@ -25,6 +25,7 @@ export default async function genChapterIdea({
   newlyDeadThisChapter = [],
   choiceQuestion,
   playerChoice,
+  chapterPrompt,
 }: {
   worldSummary: WorldSummary;
   chapterNumber: number;
@@ -35,6 +36,7 @@ export default async function genChapterIdea({
   newlyDeadThisChapter?: DeadCharacterRecord[];
   choiceQuestion?: string;
   playerChoice?: string;
+  chapterPrompt?: string;
 }): Promise<ChapterIdea> {
   const isPrologue = chapterNumber === 0 && initialGameIdea;
 
@@ -42,6 +44,37 @@ export default async function genChapterIdea({
   const playerDeadCharacters = allDeadCharacters.filter(char => char.role !== "boss");
   const bossDeadCharacters = allDeadCharacters.filter(char => char.role === "boss");
   const newlyDeadPlayers = newlyDeadThisChapter.filter(char => char.role !== "boss");
+
+  // Directives specifically about using user's chapter concept as primary blueprint
+  const chapterPromptDirective = chapterPrompt ? `
+
+═══════════════════════════════════════════════════════════════
+USER CHAPTER CONCEPT (PRIMARY BLUEPRINT):
+═══════════════════════════════════════════════════════════════
+${chapterPrompt}
+═══════════════════════════════════════════════════════════════
+
+TREAT THIS CONCEPT AS YOUR PRIMARY BLUEPRINT. DO NOT REINVENT THE CHAPTER.
+
+The user has already provided a clear description of what this chapter should be. Your job is to:
+1. USE the user's plot, events, characters, settings, boss, conflicts, and themes DIRECTLY
+2. FLESH OUT their concept into a complete ChapterIdea with all required fields (title, intro, battle, outro, boss, enemyFaction, newPlayableUnits, newNonBattleCharacters, endOfChapterChoice)
+3. PRESERVE every narrative element the user specified — do not replace, reframe, or "improve" their ideas with something completely different
+4. ONLY deviate from their concept when strictly necessary:
+   - Fix clear logical inconsistencies with the established world
+   - Fill in details the user left unspecified (e.g., if no boss was mentioned, invent one that fits the user's concept; if no new characters, create ones that serve the user's plot)
+   - Ensure compatibility with dead characters and previous chapters
+   - Adjust tone/wording to match the established narrative voice
+
+If the user describes a specific battle, it must be THE battle of this chapter.
+If the user names a boss, that character must be THE boss.
+If the user mentions specific new characters joining, those must be the newPlayableUnits.
+If the user describes a setting, that must be the chapter's setting.
+
+DO NOT discard the user's concept to invent your own story. Build the chapter AROUND what the user wrote, not beside it.
+
+NEVER reference, quote, paraphrase, or acknowledge the existence of the user's concept in the generated chapter content itself. The story must appear to flow naturally from the world and characters, as if these elements were always part of the narrative plan. Do NOT write things like "as instructed", "per the request", or similar acknowledgments.
+` : '';
 
   // Common critical requirements shared by both prologue and regular chapters
   const commonRequirements = `
@@ -81,8 +114,7 @@ CRITICAL REQUIREMENTS:
   * The intro should foreshadow or directly introduce the conflict, even if the boss isn't directly introduced
 ${newlyDeadPlayers.length > 0 ? `- MUST introduce at least ${newlyDeadPlayers.length} new playable unit(s) to replace those lost in the previous chapter
   * If ${newlyDeadPlayers.length > 1 ? 'multiple units' : 'a unit'} died in the previous chapter, provide a mix of new player units that start as: player units, allied NPCs, and/or recruitable enemy units
-  * Choose unit classes that complement the existing team composition, avoiding duplicate classes when possible to ensure a balanced party` : ''}
-- Must produce a new Chapter Idea that strictly matches the ChapterIdea schema
+  * Choose unit classes that complement the existing team composition, avoiding duplicate classes when possible to ensure a balanced party` : ''}${chapterPromptDirective}- Must produce a new Chapter Idea that strictly matches the ChapterIdea schema
 - Return only JSON without any commentary
 
 OUTRO AND CHOICE INTEGRATION:
@@ -108,7 +140,9 @@ The user provides:
   )}
 5) Characters who died specifically in the last chapter: ${JSON.stringify(
     newlyDeadPlayers
-  )}
+  )}${chapterPrompt ? `
+6) A USER CHAPTER CONCEPT (primary blueprint - use as the foundation of the chapter, do not reinvent)
+` : ''}
 We want to generate a single new chapter that logically follows them for the Prologue (chapterNumber=0).
 
 ${commonRequirements}
@@ -128,7 +162,7 @@ ${newlyDeadPlayers.length > 0 ? `- Since ${newlyDeadPlayers.length} character(s)
   * Do not reintroduce characters with the same names as existing characters
   * Every character in these arrays must be making their first appearance in the story`;
 
-  // Regular chapter-specific part of the system message
+  // Regular chapter specific part of the system message
   const regularChapterSpecific = `You are a Fire Emblem Fangame Chapter Idea Generator (generator).
 
 We have:
@@ -137,7 +171,9 @@ We have:
 - Dead ally characters: ${JSON.stringify(playerDeadCharacters)}
 - Dead boss characters: ${JSON.stringify(bossDeadCharacters)}
 - Newly dead: ${JSON.stringify(newlyDeadPlayers)}
-- Player's choice from previous chapter: "${playerChoice}" (chosen from question: ${choiceQuestion})
+- Player's choice from previous chapter: "${playerChoice}" (chosen from question: ${choiceQuestion})${chapterPrompt ? `
+- A USER CHAPTER CONCEPT (primary blueprint - use as the foundation of the chapter, do not reinvent)
+` : ''}
 We want chapter ${chapterNumber}. Return only valid JSON, no commentary.
 
 ${commonRequirements}
@@ -166,7 +202,9 @@ ${newlyDeadPlayers.length > 0 ? `- Since ${newlyDeadPlayers.length} character(s)
   const basePrompt = isPrologue
     ? `World Summary: ${JSON.stringify(worldSummary, null, 2)}
 Initial Game Idea: ${JSON.stringify(initialGameIdea, null, 2)}
-Tone: ${tone}`
+Tone: ${tone}
+${chapterPrompt ? `\nUser Chapter Concept (PRIMARY BLUEPRINT — build the chapter around this, do not reinvent):
+${chapterPrompt}` : ''}`
     : JSON.stringify({
       worldSummary,
       previousChapterIdeas,
@@ -176,53 +214,8 @@ Tone: ${tone}`
       newlyDeadThisChapter,
       choiceQuestion,
       playerChoice,
+      userChapterConcept: chapterPrompt,
     });
-
-  //   const checkerSystemMessage = `You are a Fire Emblem Fangame Chapter Idea Checker (checker).
-  // Check that all required fields are present and that new characters are mentioned in the text.
-  // Also check that the story appropriately acknowledges dead characters from previous chapters:
-  // - The narrative should reference the impact of these deaths on the living characters and storyline
-  // - Living characters should mention or react to the deaths of significant characters
-  // - If major characters died, the plot should reflect this change in direction
-  // - IMPORTANT: Dead BOSS characters must NEVER be referenced as if they were allies or part of the player's group
-  // Themes of resurrection, undead, etc. are perfectly fine in the story - only check that actual dead characters from previous chapters aren't brought back as active characters.
-  // Dramatically, language in death quotes (like "I'll rise again") is completely acceptable.
-  // Return { fixText: "None", fixObject: {} } if good; else fix instructions. Only JSON.`;
-
-  //   const chIdea = await genAndCheck<ChapterIdea>({
-  //     fnBaseName: "genChapterIdea",
-  //     generatorModel: "strong",
-  //     generatorSystemMessage,
-  //     generatorPrompt: basePrompt,
-  //     generatorSchema: ChapterIdeaSchema,
-  //     checkerSystemMessage,
-  //     checkerPrompt: (candidate) => {
-  //       return `Candidate:\n${JSON.stringify(candidate, null, 2)}
-  // Constraints:
-  // 1) MUST have all required fields: title, intro, battle, outro, boss, enemyFaction. Verify each is present and properly formatted.
-  // 2) ANY character mentioned in intro, battle, or outro must be defined in either newPlayableUnits or newNonBattleCharacters.
-  // 3) EVERY supporting character (messenger, guide, villager, etc.) must be fully defined in newNonBattleCharacters.
-  // 4) ONLY check that dead characters from this list: ${JSON.stringify(
-  //         allDeadCharacters
-  //       )} don't appear as active characters in the new chapter.
-  //   a) It is completely fine for the story to have themes of resurrection, zombies, undead, etc.
-  //   b) Dramatic language in death quotes (like "I will rise again" or similar) is completely acceptable.
-  //   c) New bosses and characters are always allowed even if they talk about resurrection themes.
-  // 5) Only check that boss characters from previous chapters aren't reused with the same name and role.
-  // 6) Verify that if there are dead characters (from allDeadCharacters or newlyDeadThisChapter), the chapter narrative acknowledges these deaths in some meaningful way - either through explicit mentions in dialogue, plot consequences, or character reactions.
-  // 7) CRITICAL: Check that dead boss characters are NEVER referenced as if they were allies or part of the player's group. They should be referred to correctly as enemies who were defeated.
-  // ${newlyDeadPlayers.length > 0 ? `8) Since ${newlyDeadPlayers.length} character(s) died in the previous chapter, verify that at least ${newlyDeadPlayers.length} new playable unit(s) are introduced in this chapter (through newPlayableUnits array).
-  //   a) If multiple characters died (${newlyDeadPlayers.length > 1 ? 'true in this case' : 'not applicable here'}), check that there's a mix of units starting as player units, allied NPCs, and/or recruitable enemy units.
-  //   b) Verify that each new character has a clear narrative reason for joining the party.` : ''}
-  // If all good => fixText="None". Otherwise => fix instructions.`;
-  //     },
-  //     validators: [
-  //       validateCharacterMentions,
-  //       validateDistinctNewCharacters,
-  //       (chapterIdea) => validatePlayerInIntro(chapterIdea, chapterNumber, initialGameIdea),
-  //       (chapterIdea) => validateNoReintroducedCharacters(chapterIdea, previousChapterIdeas)
-  //     ],
-  //   });
 
   const chIdea = await generateStructuredData({
     fnName: "genChapterIdea",
@@ -240,6 +233,7 @@ Tone: ${tone}`
     }
   }
 }
+
 if (import.meta.main) {
   genChapterIdea({
     worldSummary: testWorldSummary,

@@ -5,7 +5,6 @@ import {
 } from "@/components/ui/card";
 import { DashedBorderCard } from "@/components/ui/dashed-border-card";
 import { GlowCard } from "@/components/ui/glow-card";
-import { Button } from "@/components/ui/button";
 import apiCall from "@/lib/api-call";
 import { getTitleImagePath } from "@/lib/asset-path";
 import { Game } from "@/types/game";
@@ -42,11 +41,9 @@ export default function GamesGrid() {
       }
     } catch (err) {
       console.error("Error fetching games:", err);
-
       if (retryCount >= 2) {
         setError("Failed to fetch games");
       }
-
       setRetryCount(prev => prev + 1);
     } finally {
       setLoading(false);
@@ -56,12 +53,9 @@ export default function GamesGrid() {
   useEffect(() => {
     const handleUserAssetLoaded = (event: Event) => {
       const { gameDirectory, path } = (event as CustomEvent).detail;
-
       if (imageRefs.current[gameDirectory]) {
-        console.log(`[Games Grid] Updating image for ${gameDirectory} to ${path}`);
         const img = imageRefs.current[gameDirectory];
         img.src = path;
-
         if (img.style.display === 'none') {
           img.style.display = '';
         }
@@ -69,7 +63,6 @@ export default function GamesGrid() {
     };
 
     window.addEventListener('user-asset-loaded', handleUserAssetLoaded);
-
     return () => {
       window.removeEventListener('user-asset-loaded', handleUserAssetLoaded);
     };
@@ -79,9 +72,7 @@ export default function GamesGrid() {
     const initialDelay = setTimeout(() => {
       fetchGames();
     }, 1500);
-
     const interval = setInterval(fetchGames, 5000);
-
     return () => {
       clearTimeout(initialDelay);
       clearInterval(interval);
@@ -90,6 +81,14 @@ export default function GamesGrid() {
 
   const isGameIncomplete = (game: Game): boolean => {
     return !game.chapters || game.chapters.length === 0;
+  };
+
+  const isGameInterrupted = (game: Game): boolean => {
+    return isGameIncomplete(game) && (!game.worldSummary || !game.initialGameIdea);
+  };
+
+  const isGameAwaitingFirstChapter = (game: Game): boolean => {
+    return isGameIncomplete(game) && !!game.worldSummary && !!game.initialGameIdea;
   };
 
   if (loading) {
@@ -131,7 +130,8 @@ export default function GamesGrid() {
     <div className="grid w-full max-w-[600px] grid-cols-1 gap-4 sm:grid-cols-2">
       {games.map((game, index) => {
         const incomplete = isGameIncomplete(game);
-
+        const interrupted = isGameInterrupted(game);
+        const awaitingFirstChapter = isGameAwaitingFirstChapter(game);
         return (
           <BlurFade key={game.nid} delay={BLUR_FADE_DELAY * (index + 4)}>
             <Link
@@ -159,9 +159,14 @@ export default function GamesGrid() {
                 </div>
                 <CardHeader className="py-3">
                   <CardTitle className="text-center">{game.title}</CardTitle>
-                  {incomplete && (
+                  {interrupted && (
                     <CardDescription className="text-center text-xs text-amber-500">
                       Incomplete — creation was interrupted
+                    </CardDescription>
+                  )}
+                  {awaitingFirstChapter && (
+                    <CardDescription className="text-center text-xs text-blue-500">
+                      Ready — generate first chapter to play
                     </CardDescription>
                   )}
                 </CardHeader>

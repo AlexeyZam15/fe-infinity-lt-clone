@@ -41,6 +41,7 @@ export default async function genChapter(
     playerChoice,
     onProgress,
     previousChapterMusic = [],
+    chapterPrompt,
   } = params;
 
   const reportProgress = (step: number, message: string) => {
@@ -64,6 +65,7 @@ export default async function genChapter(
     newlyDeadThisChapter,
     choiceQuestion,
     playerChoice,
+    chapterPrompt,
   });
 
   reportProgress(1, "Crafting new character profiles");

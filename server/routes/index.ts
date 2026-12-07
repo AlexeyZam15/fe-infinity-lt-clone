@@ -171,6 +171,13 @@ export async function handleRequest(req: Request): Promise<Response> {
     );
     response = await handleGenerateNextChapter(req);
   } else if (
+    req.method === "POST" && url.pathname === "/draft-chapter-idea"
+  ) {
+    const { handleDraftChapterIdea } = await import(
+      "./draft-chapter-idea.ts"
+    );
+    response = await handleDraftChapterIdea(req);
+  } else if (
     req.method === "POST" && url.pathname === "/regenerate-current-chapter"
   ) {
     const { handleRegenerateCurrentChapter } = await import(

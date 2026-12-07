@@ -1,5 +1,6 @@
 export interface GameIdea {
     title: string;
+    originalTitle?: string;
     description: string;
     tone: string;
 }
@@ -60,4 +61,4 @@ export const GAME_IDEAS: GameIdea[] = [
             "Wandering tribes navigate a harsh world where ancient ruins hold forgotten technologies. When a mysterious artifact is discovered, it sparks a race that could lead to salvation or destruction.",
         tone: "post-apocalyptic, adventure",
     },
-]; 
+];

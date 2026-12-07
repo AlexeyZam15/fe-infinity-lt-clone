@@ -23,7 +23,6 @@ export default function NewGameModal({
   const { creationError, newGameModalOpen, deletingFailedGame } = state;
   const { setNewGameModalOpen, handleReturnHome } = actions;
 
-  // 🚨 FIX: Polling starts for BOTH new games AND incomplete games
   const gameCreationProgress = useGameCreationProgress(
     nid,
     (isNew || isIncomplete) && newGameModalOpen
@@ -96,7 +95,7 @@ export default function NewGameModal({
                     "Creating your new game...",
                 }}
                 title="Creating New Game"
-                description="The AI is generating your new game world, characters, and first chapter. This typically takes around 5 minutes, and will open automatically when complete. Do not close this window!"
+                description="The AI is generating your game world, characters, and music. This typically takes 2-3 minutes. After completion, you'll generate the first chapter separately. Do not close this window!"
                 mode="game"
               />
             )}

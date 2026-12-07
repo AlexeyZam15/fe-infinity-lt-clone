@@ -7,8 +7,10 @@ import { DeadCharacterRecord } from "@/types/dead-character-record.ts";
 export interface Game {
   nid: string;
   title: string;
+  originalTitle?: string;
   directory: string;
   description: string;
+  narrativeOverview?: string;
   tone: string;
   chapters: Chapter[];
   characters: Character[];

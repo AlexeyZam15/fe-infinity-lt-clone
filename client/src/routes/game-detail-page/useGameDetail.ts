@@ -13,7 +13,6 @@ export function useGameDetail() {
   const { nid } = useParams<{ nid: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-
   const isNew = searchParams.get("new") === "true";
 
   const [data, setData] = useState<GameDetailState["data"]>(null);
@@ -32,11 +31,21 @@ export function useGameDetail() {
   const [fixGameBugsModalOpen, setFixGameBugsModalOpen] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState("ru");
 
+  // Chapter prompt draft flow
+  const [chapterPrompt, setChapterPrompt] = useState("");
+  const [chapterPromptDialogOpen, setChapterPromptDialogOpen] = useState(false);
+  const [chapterPromptDialogMode, setChapterPromptDialogMode] = useState<
+    "next" | "regenerate"
+  >("next");
+  const [chapterPromptDrafting, setChapterPromptDrafting] = useState(false);
+  const [chapterPromptDraftError, setChapterPromptDraftError] = useState<
+    string | null
+  >(null);
+
   // Initial game fetch
   useEffect(() => {
     let canceled = false;
     if (!nid) return;
-
     (async () => {
       try {
         const res = await apiCall<{
@@ -60,12 +69,11 @@ export function useGameDetail() {
     };
   }, [nid]);
 
-  // Poll for newly created game if "new" query param is present OR if modal is open
+  // Poll for newly created game
   useEffect(() => {
     if (!loading && newGameModalOpen && nid) {
       let pollAttempts = 0;
       const maxPollAttempts = 200;
-
       const intervalId = setInterval(async () => {
         try {
           pollAttempts++;
@@ -82,7 +90,15 @@ export function useGameDetail() {
             return;
           }
 
-          if (res.success && res.game && res.game.chapters.length > 0) {
+          // Вариант B: игра готова когда worldSummary + initialGameIdea заполнены
+          // (даже если chapters.length === 0 — первую главу генерируем отдельно)
+          const hasChapters = res.game && res.game.chapters.length > 0;
+          const hasWorldBuilt = res.game
+            && !!res.game.initialGameIdea
+            && !!res.game.worldSummary
+            && res.game.chapters.length === 0;
+
+          if (res.success && res.game && (hasChapters || hasWorldBuilt)) {
             setData(res);
             setNewGameModalOpen(false);
             clearInterval(intervalId);
@@ -109,7 +125,6 @@ export function useGameDetail() {
           }
         }
       }, 3000);
-
       return () => clearInterval(intervalId);
     }
   }, [newGameModalOpen, loading, nid, navigate]);
@@ -128,7 +143,6 @@ export function useGameDetail() {
             game?: Game;
             error?: string;
           }>(`games/${nid}`);
-
           if (res.success && res.game) {
             setData(res);
             if (res.game.chapters.length > oldChapterCount) {
@@ -148,12 +162,10 @@ export function useGameDetail() {
           clearInterval(pollId);
         }
       }, 3000);
-
       return () => clearInterval(pollId);
     }
   }, [loadingAction, oldChapterCount, nid]);
 
-  // 🔧 FIX: handlePlay - added finally block to always reset loadingAction
   const handlePlay = useCallback(async () => {
     if (!data?.game) return;
     setLoadingAction("play");
@@ -162,7 +174,6 @@ export function useGameDetail() {
         method: "POST",
         body: { directory: data.game.directory },
       });
-      // Game launched in a separate window - UI can be unlocked immediately
     } catch (error) {
       console.error("Error running game:", error);
     } finally {
@@ -170,15 +181,12 @@ export function useGameDetail() {
     }
   }, [data]);
 
-  // 🔧 FIX: handleConfirmNextChapter - added finally block
   const handleConfirmNextChapter = useCallback(async () => {
     setConfirmNextChapterOpen(false);
     if (!data?.game || !nid) return;
-
     setOldChapterCount(data.game.chapters.length);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("generate");
-
     try {
       const response = await apiCall<{
         success: boolean;
@@ -191,9 +199,9 @@ export function useGameDetail() {
           gameNid: data.game.nid,
           targetLanguage:
             selectedLanguage !== "en" ? selectedLanguage : undefined,
+          chapterPrompt: chapterPrompt.trim() || undefined,
         },
       });
-
       if (!response.success) {
         setGenerationError(response.error || "Failed to generate next chapter");
         setLoadingAction(null);
@@ -203,44 +211,40 @@ export function useGameDetail() {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-    // Note: if successful, polling useEffect will reset loadingAction
-  }, [data, nid, selectedLanguage]);
+  }, [data, nid, selectedLanguage, chapterPrompt]);
 
-  // 🔧 FIX: handleConfirmRegenerate - added finally block
   const handleConfirmRegenerate = useCallback(async () => {
     setConfirmRegenerateOpen(false);
     if (!data?.game || !nid) return;
-
     setOldChapterCount(data.game.chapters.length - 1);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("regenerate");
-
     try {
       await apiCall("regenerate-current-chapter", {
         method: "POST",
-        body: { directory: data.game.directory, gameNid: data.game.nid },
+        body: {
+          directory: data.game.directory,
+          gameNid: data.game.nid,
+          chapterPrompt: chapterPrompt.trim() || undefined,
+        },
       });
     } catch (err) {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-    // Note: if successful, polling useEffect will reset loadingAction
-  }, [data, nid]);
+  }, [data, nid, chapterPrompt]);
 
   const handleGenerateNextChapter = useCallback(() => {
     if (!data?.game) return;
     setConfirmNextChapterOpen(true);
   }, [data]);
 
-  // 🔧 FIX: handleTestGeneration - added finally block
   const handleTestGeneration = useCallback(async () => {
     if (!data?.game || !nid) return;
-
     setGenerationError(null);
     setOldChapterCount(data.game.chapters.length);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("test");
-
     try {
       const response = await apiCall<{
         success: boolean;
@@ -250,7 +254,6 @@ export function useGameDetail() {
         method: "POST",
         body: { gameNid: data.game.nid },
       });
-
       if (!response.success) {
         setGenerationError(response.error || "Failed to start test generation");
         setLoadingAction(null);
@@ -262,13 +265,10 @@ export function useGameDetail() {
     }
   }, [data, nid]);
 
-  // 🔧 FIX: handleConfirmDelete - added finally block
   const handleConfirmDelete = useCallback(async () => {
     if (!data?.game) return;
-
     setDialogOpen(false);
     setLoadingAction("delete");
-
     try {
       await apiCall("delete-game", {
         method: "POST",
@@ -285,7 +285,6 @@ export function useGameDetail() {
   const handleReturnHome = useCallback(async () => {
     if (!nid) return;
     setDeletingFailedGame(true);
-
     try {
       // intentional: no delete call
     } catch (error) {
@@ -296,20 +295,15 @@ export function useGameDetail() {
     }
   }, [nid, navigate]);
 
-  // 🔧 FIX: handleOpenInEditor - removed setTimeout hack, added finally block
   const handleOpenInEditor = useCallback(async () => {
     if (!data?.game) return;
-
     setLoadingAction("editor");
     try {
       await apiCall("run-editor", {
         method: "POST",
         body: { projectName: data.game.directory },
       });
-
       setFixGameBugsModalOpen(false);
-      // Editor launched in a separate window - UI can be unlocked immediately
-      // (no more unreliable 5-second setTimeout hack)
     } catch (error) {
       console.error("Error opening game in editor:", error);
     } finally {
@@ -328,7 +322,6 @@ export function useGameDetail() {
 
   const handleAutoRepair = useCallback(async () => {
     if (!data?.game) return;
-
     setLoadingAction("repair");
     try {
       const result = await apiCall<{
@@ -340,22 +333,18 @@ export function useGameDetail() {
         method: "POST",
         body: { projectName: data.game.directory },
       });
-
       const fixedItems = result.fixedItems || [];
       const issues = result.errors || [];
       const parts: string[] = [
         result.message || (result.success ? "Repair finished." : "Repair failed."),
       ];
-
       if (fixedItems.length > 0) {
         parts.push("Fixed:\n" + fixedItems.join("\n"));
       }
       if (issues.length > 0) {
         parts.push("Warnings / errors:\n" + issues.join("\n"));
       }
-
-      alert(parts.join("\n\n"));
-
+      alert(parts.join("\n"));
       if (result.success) {
         setFixGameBugsModalOpen(false);
       }
@@ -367,7 +356,7 @@ export function useGameDetail() {
         (isNetworkError
           ? "Could not reach the server. Make sure it is running on http://localhost:8000."
           : "Auto-repair request failed.") +
-          "\n\n" +
+          "\n" +
           details
       );
     } finally {
@@ -378,7 +367,6 @@ export function useGameDetail() {
   const handleTranslateLocale = useCallback(
     async (targetLocale: string) => {
       if (!data?.game) return;
-
       setLoadingAction("translate");
       try {
         const result = await apiCall<{
@@ -391,18 +379,17 @@ export function useGameDetail() {
           method: "POST",
           body: { targetLocale },
         });
-
         if (result.success) {
           alert(
-            `Translation completed successfully!\n\n${result.message}\n\nTranslated: ${result.translatedCount} strings\n\nRestart the game to see changes.`
+            `Translation completed successfully!\n${result.message}\nTranslated: ${result.translatedCount} strings\nRestart the game to see changes.`
           );
         } else {
-          alert(`Translation failed:\n\n${result.message}`);
+          alert(`Translation failed:\n${result.message}`);
         }
       } catch (error) {
         console.error("Error during translation:", error);
         const details = error instanceof Error ? error.message : String(error);
-        alert(`Translation request failed:\n\n${details}`);
+        alert(`Translation request failed:\n${details}`);
       } finally {
         setLoadingAction(null);
       }
@@ -412,9 +399,7 @@ export function useGameDetail() {
 
   const handleResumeCreation = useCallback(async () => {
     if (!data?.game || !nid) return;
-
     setCreationError(null);
-
     try {
       const response = await apiCall<{
         success: boolean;
@@ -425,17 +410,53 @@ export function useGameDetail() {
         method: "POST",
         body: { gameNid: nid },
       });
-
       if (!response.success) {
         setCreationError(response.error || "Failed to resume game creation");
         return;
       }
-
       setNewGameModalOpen(true);
     } catch (err) {
       setCreationError(err instanceof Error ? err.message : String(err));
     }
   }, [data, nid]);
+
+  const handleOpenChapterPromptDialog = useCallback(
+    async (mode: "next" | "regenerate") => {
+      if (!data?.game || !nid) return;
+      setChapterPromptDialogMode(mode);
+      setChapterPrompt("");
+      setChapterPromptDraftError(null);
+      setChapterPromptDrafting(true);
+      setChapterPromptDialogOpen(true);
+      try {
+        const response = await apiCall<{
+          success: boolean;
+          draftText?: string;
+          chapterNumber?: number;
+          error?: string;
+        }>("draft-chapter-idea", {
+          method: "POST",
+          body: {
+            gameNid: data.game.nid,
+            mode,
+          },
+        });
+        if (response.success && response.draftText) {
+          setChapterPrompt(response.draftText);
+        } else {
+          setChapterPromptDraftError(
+            response.error || "Failed to draft chapter concept"
+          );
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setChapterPromptDraftError(msg);
+      } finally {
+        setChapterPromptDrafting(false);
+      }
+    },
+    [data, nid]
+  );
 
   const disabled = loadingAction !== null || deletingFailedGame;
 
@@ -454,6 +475,11 @@ export function useGameDetail() {
     deletingFailedGame,
     fixGameBugsModalOpen,
     selectedLanguage,
+    chapterPrompt,
+    chapterPromptDialogOpen,
+    chapterPromptDialogMode,
+    chapterPromptDrafting,
+    chapterPromptDraftError,
   };
 
   const actions: GameDetailActions = {
@@ -471,6 +497,11 @@ export function useGameDetail() {
     setDeletingFailedGame,
     setFixGameBugsModalOpen,
     setSelectedLanguage,
+    setChapterPrompt,
+    setChapterPromptDialogOpen,
+    setChapterPromptDialogMode,
+    setChapterPromptDrafting,
+    setChapterPromptDraftError,
     handlePlay,
     handleConfirmNextChapter,
     handleConfirmRegenerate,
@@ -484,6 +515,7 @@ export function useGameDetail() {
     handleAutoRepair,
     handleTranslateLocale,
     handleResumeCreation,
+    handleOpenChapterPromptDialog,
   };
 
   const derived: GameDetailDerived = {

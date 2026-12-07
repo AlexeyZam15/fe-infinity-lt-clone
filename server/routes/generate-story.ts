@@ -3,14 +3,13 @@ import { getCurrentLogger } from "@/lib/current-logger.ts";
 
 /**
  * Handle POST /generate-story
- * Returns a generated game idea with title, description, and tone.
+ * Returns a generated game idea with title, description, narrativeOverview, and tone.
  * If targetLanguage is provided, the LLM generates both English and translated versions in one request.
  */
 export async function handleGenerateStory(req: Request): Promise<Response> {
   const logger = getCurrentLogger();
 
   try {
-    // parse optional inputs for generation/tweaking
     const body = (await req.json()) as {
       tags?: string[];
       blurb?: string;
@@ -18,9 +17,11 @@ export async function handleGenerateStory(req: Request): Promise<Response> {
       previousIdea?: {
         title: string;
         description: string;
+        narrativeOverview?: string;
         tone: string;
         title_translated?: string;
         description_translated?: string;
+        narrativeOverview_translated?: string;
         tone_translated?: string;
       };
       targetLanguage?: string;
@@ -43,7 +44,6 @@ export async function handleGenerateStory(req: Request): Promise<Response> {
       targetLanguage
     });
 
-    // Determine which language to use for the response
     const shouldTranslate = targetLanguage &&
                             typeof targetLanguage === "string" &&
                             targetLanguage.trim() !== "" &&
@@ -52,18 +52,20 @@ export async function handleGenerateStory(req: Request): Promise<Response> {
 
     let title = idea.title;
     let description = idea.description;
+    let narrativeOverview = idea.narrativeOverview || "";
     let tone = idea.tone;
 
     if (shouldTranslate) {
-      // Use translated versions if available, fallback to English
       title = idea.title_translated || idea.title;
       description = idea.description_translated || idea.description;
+      narrativeOverview = idea.narrativeOverview_translated || idea.narrativeOverview || "";
       tone = idea.tone_translated || idea.tone;
 
       logger.info("generate-story: using translated versions", {
         targetLanguage,
         hasTranslatedTitle: !!idea.title_translated,
         hasTranslatedDescription: !!idea.description_translated,
+        hasTranslatedNarrativeOverview: !!idea.narrativeOverview_translated,
         hasTranslatedTone: !!idea.tone_translated,
       });
     }
@@ -73,9 +75,11 @@ export async function handleGenerateStory(req: Request): Promise<Response> {
         success: true,
         title,
         description,
+        narrativeOverview,
         tone,
         originalTitle: idea.title,
         originalDescription: idea.description,
+        originalNarrativeOverview: idea.narrativeOverview,
         originalTone: idea.tone,
         language: shouldTranslate ? targetLanguage : "en",
       }),

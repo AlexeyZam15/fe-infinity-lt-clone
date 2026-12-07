@@ -27,6 +27,14 @@ import { BLUR_FADE_DELAY } from "@/components/ui/constants";
 
 const showDebugButtons = false;
 
+// Структура для хранения полной информации об идее игры
+interface GeneratedIdeaData {
+  title: string;
+  description: string;
+  narrativeOverview: string;
+  tone: string;
+}
+
 export default function HomePage() {
   const navigate = useNavigate();
   const [isCreating, setIsCreating] = useState(false);
@@ -36,17 +44,18 @@ export default function HomePage() {
   const [gameIdea, setGameIdea] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  // 🆕 Отдельное состояние для хранения полной информации об идее (включая narrativeOverview)
+  const [generatedIdeaData, setGeneratedIdeaData] = useState<GeneratedIdeaData | null>(null);
+
   // Test function states
   const [testingMockGame, setTestingMockGame] = useState(false);
   const [testingSimilarity, setTestingSimilarity] = useState(false);
   const [runningDefault, setRunningDefault] = useState(false);
   const [testingApiKey, setTestingApiKey] = useState(false);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const [testResults, setTestResults] = useState<any>(null);
   const [showTestResults, setShowTestResults] = useState(false);
   const [isGeneratingIdea, setIsGeneratingIdea] = useState(false);
 
-  // Add useEffect to listen for custom event
   useEffect(() => {
     const handleOpenDialog = () => {
       setDialogOpen(true);
@@ -83,8 +92,20 @@ export default function HomePage() {
     setError(null);
 
     try {
-      // Get image generation preference from localStorage
       const generateCustomImage = localStorage.getItem("generateCustomImages") !== "false";
+
+      // 🆕 Формируем body с narrativeOverview, если он есть
+      const bodyToSend: any = {
+        title,
+        description,
+        tone,
+        generateCustomImage,
+      };
+
+      // Если у нас есть полная информация об идее (с narrativeOverview) — используем её
+      if (generatedIdeaData && generatedIdeaData.title === title) {
+        bodyToSend.narrativeOverview = generatedIdeaData.narrativeOverview || undefined;
+      }
 
       const res = await apiCall<{
         success: boolean;
@@ -92,7 +113,7 @@ export default function HomePage() {
         error?: string;
       }>("create-game", {
         method: "POST",
-        body: { title, description, tone, generateCustomImage },
+        body: bodyToSend,
       });
 
       if (res.success && res.gameNid) {
@@ -109,9 +130,8 @@ export default function HomePage() {
     } finally {
       setIsCreating(false);
     }
-  }, [navigate, gameIdea]);
+  }, [navigate, gameIdea, generatedIdeaData]);
 
-  // Handler for adding a mock game
   const handleAddMockGame = useCallback(async () => {
     setTestingMockGame(true);
     setTestResults(null);
@@ -138,7 +158,6 @@ export default function HomePage() {
     }
   }, []);
 
-  // Handler for testing similarity search
   const handleTestSimilaritySearch = useCallback(async () => {
     setTestingSimilarity(true);
     setTestResults(null);
@@ -162,7 +181,6 @@ export default function HomePage() {
     }
   }, []);
 
-  // Handler for running default project
   const handleRunDefaultProject = useCallback(async () => {
     setRunningDefault(true);
     setError(null);
@@ -181,7 +199,6 @@ export default function HomePage() {
     }
   }, []);
 
-  // Handler for running LT Maker editor
   const handleRunEditor = useCallback(async () => {
     setError(null);
 
@@ -196,7 +213,6 @@ export default function HomePage() {
     }
   }, []);
 
-  // Handler for testing API key
   const handleTestApiKey = useCallback(async () => {
     setTestingApiKey(true);
     setTestResults(null);
@@ -204,13 +220,10 @@ export default function HomePage() {
     setShowTestResults(true);
 
     try {
-      // Check if we're in Electron
       const isElectron = !!window.electron?.apiKeys?.has;
 
-      // If in Electron, check if we have an API key
       if (isElectron) {
         const hasKey = await window.electron.apiKeys.has();
-        // If no key in Electron, display a message
         if (!hasKey) {
           setTestResults({
             success: false,
@@ -221,7 +234,6 @@ export default function HomePage() {
         }
       }
 
-      // Proceed with API key test (works in both Electron and development)
       const res = await apiCall<{
         success: boolean;
         message?: string;
@@ -250,7 +262,7 @@ export default function HomePage() {
     }
   }, []);
 
-  // Handler for generating a new game idea (title, description, tone)
+  // 🆕 Обновлённая функция — теперь сохраняет narrativeOverview
   const handleGenerateStoryCall = useCallback(async () => {
     setIsGeneratingIdea(true);
     setError(null);
@@ -259,12 +271,22 @@ export default function HomePage() {
         success: boolean;
         title?: string;
         description?: string;
+        narrativeOverview?: string;
         tone?: string;
         error?: string;
       }>("generate-story", { method: "POST" });
+
       if (res.success && res.title && res.description && res.tone) {
-        // Combine into same format as selector
+        // Сохраняем в gameIdea формат для UI (GameIdeaSelector)
         setGameIdea(`${res.title} - ${res.description} - ${res.tone}`);
+
+        // 🆕 Сохраняем полную информацию отдельно
+        setGeneratedIdeaData({
+          title: res.title,
+          description: res.description,
+          narrativeOverview: res.narrativeOverview || "",
+          tone: res.tone,
+        });
       } else {
         setError(res.error || "Failed to generate story idea.");
       }
@@ -278,10 +300,8 @@ export default function HomePage() {
 
   return (
     <div className="max-w-4xl mx-auto p-4">
-      {/* Header with title and settings */}
       <BlurFade delay={BLUR_FADE_DELAY}>
         <div className="flex items-center mb-6 mt-4 relative">
-          {/* Settings button moved to the left */}
           <Button
             variant="ghost"
             size="lg"
@@ -292,7 +312,6 @@ export default function HomePage() {
             <span className="sr-only">Settings</span>
           </Button>
 
-          {/* Centered title with logo */}
           <div className="flex items-center justify-center w-full">
             <img src={getAssetPath('logo.png')} alt="FE Infinity Logo" className="h-10 mr-3" />
             <FeInfinityTitle size="lg" />
@@ -300,17 +319,14 @@ export default function HomePage() {
         </div>
       </BlurFade>
 
-      {/* Update Notification */}
       <BlurFade delay={BLUR_FADE_DELAY * 1.5}>
         <UpdateNotification />
       </BlurFade>
 
-      {/* API Key Notice */}
       <BlurFade delay={BLUR_FADE_DELAY * 2}>
         <ApiKeyNotice />
       </BlurFade>
 
-      {/* Main Content */}
       <div className="flex flex-col items-center gap-8">
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
           <DialogContent>
@@ -324,7 +340,11 @@ export default function HomePage() {
             )}
             <div>
               <GameIdeaSelector
-                onChange={(val) => setGameIdea(val)}
+                onChange={(val) => {
+                  setGameIdea(val);
+                  // Если пользователь выбрал пресет вручную — сбрасываем generatedIdeaData
+                  setGeneratedIdeaData(null);
+                }}
                 selected={gameIdea}
               />
             </div>
@@ -374,7 +394,6 @@ export default function HomePage() {
           </NonClosableDialogContent>
         </NonClosableDialog>
 
-        {/* Help Dialog */}
         <Dialog open={helpDialogOpen} onOpenChange={setHelpDialogOpen}>
           <DialogContent className="max-w-md">
             <DialogHeader>
@@ -415,7 +434,6 @@ export default function HomePage() {
           </DialogContent>
         </Dialog>
 
-        {/* Test Buttons - only shown when showDebugButtons is true */}
         {showDebugButtons && (
           <div className="flex flex-col sm:flex-row gap-2 w-full max-w-[600px] mb-4">
             <Button
@@ -478,7 +496,6 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Test Results - only shown when showDebugButtons is true and there are results */}
         {showDebugButtons && showTestResults && testResults && (
           <div className="w-full max-w-[600px] mb-4 p-4 bg-secondary/50 rounded-md overflow-auto">
             <div className="flex justify-between items-center mb-2">
@@ -497,7 +514,6 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* Games section with fixed width container */}
         <div className="w-full max-w-[600px] mx-auto">
           <BlurFade delay={BLUR_FADE_DELAY * 3}>
             <div className="w-full max-w-[600px] mx-auto">

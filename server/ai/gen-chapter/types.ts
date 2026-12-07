@@ -28,6 +28,7 @@ export interface GenChapterParams {
   playerChoice?: string;
   onProgress?: ProgressCallback;
   previousChapterMusic?: string[][];
+  chapterPrompt?: string;
 }
 
 export interface GenChapterResult {

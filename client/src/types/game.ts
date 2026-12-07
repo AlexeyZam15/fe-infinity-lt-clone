@@ -83,6 +83,7 @@ export interface Game {
   title: string;
   directory: string;
   description: string;
+  narrativeOverview?: string;
   tone: string;
   chapters: Chapter[];
   characters: Character[];

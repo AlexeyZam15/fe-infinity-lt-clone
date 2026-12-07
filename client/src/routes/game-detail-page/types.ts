@@ -25,6 +25,13 @@ export interface GameDetailState {
   deletingFailedGame: boolean;
   fixGameBugsModalOpen: boolean;
   selectedLanguage: string;
+
+  // Chapter prompt draft flow
+  chapterPrompt: string;
+  chapterPromptDialogOpen: boolean;
+  chapterPromptDialogMode: "next" | "regenerate";
+  chapterPromptDrafting: boolean;
+  chapterPromptDraftError: string | null;
 }
 
 export interface GameDetailActions {
@@ -43,6 +50,12 @@ export interface GameDetailActions {
   setFixGameBugsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedLanguage: React.Dispatch<React.SetStateAction<string>>;
 
+  setChapterPrompt: React.Dispatch<React.SetStateAction<string>>;
+  setChapterPromptDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  setChapterPromptDialogMode: React.Dispatch<React.SetStateAction<"next" | "regenerate">>;
+  setChapterPromptDrafting: React.Dispatch<React.SetStateAction<boolean>>;
+  setChapterPromptDraftError: React.Dispatch<React.SetStateAction<string | null>>;
+
   handlePlay: () => Promise<void>;
   handleConfirmNextChapter: () => Promise<void>;
   handleConfirmRegenerate: () => Promise<void>;
@@ -55,7 +68,10 @@ export interface GameDetailActions {
   handleCloseGenerationError: () => void;
   handleAutoRepair: () => Promise<void>;
   handleTranslateLocale: (targetLocale: string) => Promise<void>;
-  handleResumeCreation: () => Promise<void>; // 🚨 NEW
+  handleResumeCreation: () => Promise<void>;
+
+  // Opens the two-step flow: AI drafts concept -> user edits -> generate
+  handleOpenChapterPromptDialog: (mode: "next" | "regenerate") => Promise<void>;
 }
 
 export interface GameDetailDerived {

@@ -17,13 +17,21 @@ import { isElectronEnvironment } from "@/lib/env-detector.ts";
 import { appendTranslations } from "@/game-engine-io/write-chapter/append-translations.ts";
 import createNewProject from "@/game-engine-io/create-new-project.ts";
 
-export default async function initializeProject(projectName: string) {
-  const newProjectNameEndingInDotLtProj = `_${sluggify(projectName)}.ltproj`;
-  const gameNid = "_" + sluggify(projectName);
+export default async function initializeProject(
+  projectName: string,        // display title (может быть переведённым)
+  originalTitle?: string,     // английский оригинал — ТОЛЬКО он влияет на slug/NID/путь
+) {
+  // Identity (slug / NID / path) is ALWAYS built from the English original.
+  // Translation is display-only and must never influence file names.
+  const slugSource = originalTitle?.trim() || projectName;
+  const projectSlug = sluggify(slugSource);
+  const newProjectNameEndingInDotLtProj = `_${projectSlug}.ltproj`;
+  const gameNid = "_" + projectSlug;
 
   console.log(`Initializing project:
-    Project Name: ${projectName}
-    Slugified Name: ${sluggify(projectName)}
+    Project Name (display): ${projectName}
+    Original Title (slug source): ${slugSource}
+    Slugified Name: ${projectSlug}
     Project Path: ${newProjectNameEndingInDotLtProj}
     Game NID: ${gameNid}
   `);
@@ -36,11 +44,11 @@ export default async function initializeProject(projectName: string) {
 
   // Simplify arguments for Wine compatibility when in Electron
   // Wine has issues with complex paths and quotes, so we'll use simpler values
-  const projectNid = sluggify(projectName);
+  const projectNid = projectSlug;
 
   // Remove special characters and quotes from the title for safety in Windows Electron
-  const sanitizedTitle = isElectronEnvironment() && Deno.build.os === "windows" 
-    ? projectName.replace(/["']/g, '').trim() 
+  const sanitizedTitle = isElectronEnvironment() && Deno.build.os === "windows"
+    ? projectName.replace(/["']/g, '').trim()
     : projectName;
 
   console.log(`Initializing project with paths:
@@ -108,10 +116,10 @@ export default async function initializeProject(projectName: string) {
   try {
     const constantsText = await Deno.readTextFile(constantsPath);
     const constants = JSON.parse(constantsText) as Array<[string, any]>;
-    
+
     let foundGameNid;
     let foundTitle;
-    
+
     for (const [key, value] of constants) {
       if (key === "game_nid") {
         foundGameNid = value;
@@ -119,12 +127,12 @@ export default async function initializeProject(projectName: string) {
         foundTitle = value;
       }
     }
-    
+
     console.log(`Constants verification:
       Found game_nid: ${foundGameNid} (expected: ${projectNid})
       Found title: ${foundTitle} (expected: ${sanitizedTitle})
     `);
-    
+
     // If values don't match, update them again as a fallback
     if (foundGameNid !== projectNid || foundTitle !== sanitizedTitle) {
       console.warn(`Constants verification failed! Attempting to update constants again...`);

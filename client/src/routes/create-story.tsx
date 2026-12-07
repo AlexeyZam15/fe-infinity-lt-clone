@@ -24,7 +24,6 @@ import { toast, Toaster } from "sonner";
 import { BlurFade } from "@/components/magicui/blur-fade";
 import { BLUR_FADE_DELAY } from "@/components/ui/constants";
 
-// Organize tags into categories
 const tagCategories = {
   genre: [
     "dark fantasy",
@@ -70,6 +69,8 @@ export default function CreateStoryPage() {
   const [blurb, setBlurb] = useState("");
   const [feedback, setFeedback] = useState("");
   const [generated, setGenerated] = useState<GameIdea | null>(null);
+  // 🆕 Отдельное поле для narrativeOverview (длинный концепт)
+  const [narrativeOverview, setNarrativeOverview] = useState<string>("");
   const [isTweakLoading, setIsTweakLoading] = useState(false);
   const [isCreateLoading, setIsCreateLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,13 +78,11 @@ export default function CreateStoryPage() {
   const [isUserGenerated, setIsUserGenerated] = useState(false);
   const [selectedLocale, setSelectedLocale] = useState<string>("ru");
 
-  // Determine if user has made any choices
   const hasUserMadeChoices = selectedPreset !== null ||
     selectedTags.length > 0 ||
     blurb !== "" ||
     generated !== null;
 
-  // Resolved target language (undefined if translation disabled)
   const targetLanguage =
     selectedLocale && selectedLocale !== "none" ? selectedLocale : undefined;
 
@@ -99,6 +98,7 @@ export default function CreateStoryPage() {
     setBlurb("");
     setFeedback("");
     setGenerated(null);
+    setNarrativeOverview("");  // 🆕
     setError(null);
     setIsUserGenerated(false);
   };
@@ -110,7 +110,9 @@ export default function CreateStoryPage() {
       const res = await apiCall<{
         success: boolean;
         title?: string;
+        originalTitle?: string;
         description?: string;
+        narrativeOverview?: string;  // 🆕
         tone?: string;
         error?: string;
       }>("generate-story", {
@@ -122,7 +124,13 @@ export default function CreateStoryPage() {
         },
       });
       if (res.success && res.title && res.description && res.tone) {
-        setGenerated({ title: res.title, description: res.description, tone: res.tone });
+        setGenerated({
+          title: res.title,
+          description: res.description,
+          tone: res.tone,
+          originalTitle: res.originalTitle || res.title,
+        });
+        setNarrativeOverview(res.narrativeOverview || "");  // 🆕
         setIsUserGenerated(true);
       } else {
         const errorMessage = res.error || "Failed to generate story";
@@ -146,7 +154,9 @@ export default function CreateStoryPage() {
       const res = await apiCall<{
         success: boolean;
         title?: string;
+        originalTitle?: string;
         description?: string;
+        narrativeOverview?: string;  // 🆕
         tone?: string;
         error?: string;
       }>("generate-story", {
@@ -155,12 +165,21 @@ export default function CreateStoryPage() {
           tags: selectedTags,
           blurb,
           feedback,
-          previousIdea: generated,
+          previousIdea: {
+            ...generated,
+            narrativeOverview,  // 🆕 передаём текущий длинный концепт для сохранения
+          },
           targetLanguage,
         },
       });
       if (res.success && res.title && res.description && res.tone) {
-        setGenerated({ title: res.title, description: res.description, tone: res.tone });
+        setGenerated({
+          title: res.title,
+          description: res.description,
+          tone: res.tone,
+          originalTitle: res.originalTitle || generated.originalTitle || res.title,
+        });
+        setNarrativeOverview(res.narrativeOverview || narrativeOverview);  // 🆕
         setFeedback("");
       } else {
         const errorMessage = res.error || "Failed to tweak story";
@@ -193,7 +212,9 @@ export default function CreateStoryPage() {
         method: "POST",
         body: {
           title: generated.title,
+          originalTitle: generated.originalTitle || generated.title,
           description: generated.description,
+          narrativeOverview: narrativeOverview || undefined,  // 🆕
           tone: generated.tone,
           generateCustomImage,
           targetLanguage,
@@ -223,25 +244,25 @@ export default function CreateStoryPage() {
     }
   };
 
-  // Handler when user clicks a preset card.
-  // The preset text is in English. If a non-English language is selected,
-  // translate title/description/tone on the client by calling the backend once.
   const handleSelectPreset = async (preset: GameIdea) => {
     setSelectedPreset(preset.title);
     setIsUserGenerated(false);
+    // Пресеты не имеют narrativeOverview — сбрасываем его
+    setNarrativeOverview("");  // 🆕
 
     if (!targetLanguage) {
-      setGenerated(preset);
+      setGenerated({ ...preset, originalTitle: preset.originalTitle || preset.title });
       return;
     }
 
-    // Translate preset on the fly using generate-story endpoint in "translate-only" mode
     setIsTweakLoading(true);
     try {
       const res = await apiCall<{
         success: boolean;
         title?: string;
+        originalTitle?: string;
         description?: string;
+        narrativeOverview?: string;  // 🆕
         tone?: string;
         error?: string;
       }>("generate-story", {
@@ -252,13 +273,18 @@ export default function CreateStoryPage() {
         },
       });
       if (res.success && res.title && res.description && res.tone) {
-        setGenerated({ title: res.title, description: res.description, tone: res.tone });
+        setGenerated({
+          title: res.title,
+          description: res.description,
+          tone: res.tone,
+          originalTitle: res.originalTitle || preset.title,
+        });
+        setNarrativeOverview(res.narrativeOverview || "");  // 🆕
       } else {
-        // Fallback to English if translation fails
-        setGenerated(preset);
+        setGenerated({ ...preset, originalTitle: preset.originalTitle || preset.title });
       }
     } catch {
-      setGenerated(preset);
+      setGenerated({ ...preset, originalTitle: preset.originalTitle || preset.title });
     } finally {
       setIsTweakLoading(false);
     }
@@ -306,7 +332,6 @@ export default function CreateStoryPage() {
         <header className="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <h1 className="text-2xl font-bold">Create New Story</h1>
 
-          {/* Global language selector */}
           <div className="flex items-center gap-2">
             <Languages className="h-4 w-4 text-muted-foreground flex-shrink-0" />
             <label className="text-sm font-medium text-muted-foreground flex-shrink-0">
@@ -365,8 +390,11 @@ export default function CreateStoryPage() {
         <BlurFade delay={BLUR_FADE_DELAY * 3}>
           <section className="mt-8 max-w-4xl">
             <h2 className="text-lg font-semibold mb-2">Your Story Idea</h2>
-            <div className="p-6 border rounded-lg">
+            <div className="p-6 border rounded-lg space-y-4">
               <h3 className="font-bold text-xl">{generated.title}</h3>
+              {generated.originalTitle && generated.originalTitle !== generated.title && (
+                <p className="text-xs text-muted-foreground">Original: {generated.originalTitle}</p>
+              )}
               <p className="mt-2">{generated.description}</p>
               <p className="mt-1 italic">Tone: {generated.tone}</p>
 
@@ -375,6 +403,23 @@ export default function CreateStoryPage() {
                   Displaying in: {AVAILABLE_LOCALES.find((l) => l.code === targetLanguage)?.name}
                 </p>
               )}
+
+              {/* 🆕 Narrative Overview — editable textarea */}
+              <div className="pt-4 border-t">
+                <label className="block text-sm font-semibold mb-2">
+                  Story Overview (optional)
+                </label>
+                <Textarea
+                  value={narrativeOverview}
+                  onChange={(e) => setNarrativeOverview(e.target.value)}
+                  placeholder="Full story concept: characters, arc, themes, setting, ending... This will be preserved as the game's canonical lore. Leave empty to let the AI decide during chapter generation."
+                  className="w-full min-h-[160px] resize-y"
+                  disabled={isCreateLoading}
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  This detailed concept is saved to the game and used directly by the AI when generating chapters.
+                </p>
+              </div>
 
               <div className="mt-6 flex gap-4">
                 <Button

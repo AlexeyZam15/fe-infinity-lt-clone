@@ -27,7 +27,7 @@ async function initializeServer() {
     }
 
     console.log("Server initialization completed, starting HTTP server...");
-    
+
     // Create an enhanced request handler that checks initialization status
     const enhancedRequestHandler = async (req: Request): Promise<Response> => {
       // If the database isn't initialized yet, return a friendly 503 Service Unavailable
@@ -46,7 +46,7 @@ async function initializeServer() {
           }
         );
       }
-      
+
       // If initialized, process the request normally
       return handleRequest(req);
     };
