@@ -5334,5 +5334,39 @@ import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
       16,
       48
     ]
+  },
+    {
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "black",
+    "eyeColor": "red",
+    "vibe": "brutal, fierce, aggressive",
+    "clothing": "brown leather armor with fur shoulder pad",
+    "originalName": "orc_portrait_gba",
+    "blinkingOffset": [
+      0,
+      48
+    ],
+    "smilingOffset": [
+      48,
+      48
+    ]
+  },
+  {
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "black",
+    "eyeColor": "yellow",
+    "vibe": "sneaky, cunning, mischievous",
+    "clothing": "tattered brown leather vest",
+    "originalName": "goblin_portrait_gba",
+    "blinkingOffset": [
+      8,
+      0
+    ],
+    "smilingOffset": [
+      8,
+      40
+    ]
   }
 ];
