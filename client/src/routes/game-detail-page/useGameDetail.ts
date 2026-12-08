@@ -568,13 +568,18 @@ export function useGameDetail() {
           translatedCount: number;
           poFilePath: string | null;
           moFilePath: string | null;
+          eventsTranslated: number;
         }>("translate-locale", {
           method: "POST",
-          body: { targetLocale },
+          body: {
+            targetLocale,
+            directory: data.game.directory,
+            gameNid: data.game.nid,
+          },
         });
         if (result.success) {
           alert(
-            `Translation completed successfully!\n${result.message}\nTranslated: ${result.translatedCount} strings\nRestart the game to see changes.`
+            `Translation completed successfully!\n${result.message}\nTotal translated: ${result.translatedCount} strings\n- UI strings: ${result.translatedCount - (result.eventsTranslated || 0)}\n- Event strings: ${result.eventsTranslated || 0}\nRestart the game to see changes.`
           );
         } else {
           alert(`Translation failed:\n${result.message}`);

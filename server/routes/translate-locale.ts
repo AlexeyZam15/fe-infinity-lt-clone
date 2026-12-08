@@ -11,7 +11,7 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
     );
   }
 
-  let body: { targetLocale?: string; batchSize?: number } = {};
+  let body: { targetLocale?: string; batchSize?: number; directory?: string; gameNid?: string } = {};
   try {
     body = await req.json();
   } catch (err) {
@@ -24,7 +24,7 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
     );
   }
 
-  const { targetLocale, batchSize } = body;
+  const { targetLocale, batchSize, directory, gameNid } = body;
 
   if (!targetLocale || typeof targetLocale !== "string") {
     return new Response(
@@ -36,12 +36,14 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
     );
   }
 
-  logger.info(`Received translate-locale request for: ${targetLocale}`);
+  logger.info(`Received translate-locale request for: ${targetLocale}, directory: ${directory ?? "N/A"}`);
 
   try {
     const result = await translateLocale({
       targetLocale,
       batchSize: typeof batchSize === "number" ? batchSize : 30,
+      directory,
+      gameNid,
     });
 
     return new Response(JSON.stringify(result), {
@@ -59,6 +61,7 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
         message: `Internal Server Error: ${String(error)}`,
         translatedCount: 0,
         poFilePath: null,
+        eventsTranslated: 0,
       }),
       {
         status: 500,

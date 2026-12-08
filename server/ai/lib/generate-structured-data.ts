@@ -1,4 +1,9 @@
 import { getCurrentLogger } from "@/lib/current-logger.ts";
+import {
+  readCachedValue,
+  resolveLlmCacheFile,
+  writeCachedValue,
+} from "@/ai/lib/llm-call-cache.ts";
 import OpenAI from "openai";
 import "jsr:@std/dotenv/load";
 import { z, ZodSchema } from "zod";
@@ -80,6 +85,36 @@ export default async function generateStructuredData<T>({
 
   const fullSystemMessage = systemMessage + schemaInstruction;
 
+  // ============================================================================
+  // Чекпоинт уровня вызова: если этот exact вызов уже отработал в рамках
+  // текущей генерации главы — берём результат с диска и не ходим в LLM.
+  // Ключ включает схему (через fullSystemMessage), промпт, модель, температуру.
+  // Вне контекста генерации главы resolveLlmCacheFile вернёт null.
+  // ============================================================================
+  const cacheFile = await resolveLlmCacheFile({
+    fnName,
+    model,
+    temperature: temperature ?? 1,
+    systemMessage: fullSystemMessage,
+    prompt: prompt ?? "",
+  });
+
+  if (cacheFile) {
+    const cached = await readCachedValue(cacheFile);
+    if (cached.ok) {
+      try {
+        const cachedResult = schema.parse(cached.value);
+        logResults && logger.info(`[generateStructuredData: ${fnName}] Resumed from cache — skipping LLM call`);
+        return cachedResult;
+      } catch (err) {
+        // Битый/устаревший кэш не должен ломать пайплайн — просто генерим заново
+        logger.warn(`[generateStructuredData: ${fnName}] Cached result failed schema validation — regenerating`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+  }
+
   // attemptStartTime объявлена ЗДЕСЬ, чтобы была видна и в try, и в catch
   let attemptStartTime = 0;
 
@@ -101,6 +136,11 @@ export default async function generateStructuredData<T>({
         const rawText = response.choices[0]?.message?.content || "";
         const parsedJson = JSON.parse(rawText);
         const result = schema.parse(parsedJson);
+
+        // Сохраняем СРАЗУ после успеха — до того, как упадёт соседняя ветка
+        if (cacheFile) {
+          await writeCachedValue(cacheFile, result);
+        }
 
         const attemptDuration = performance.now() - attemptStartTime;
         logResults && logger.debug(`[generateStructuredData: ${fnName}] Attempt ${attempt} succeeded`, { result, duration_ms: Math.round(attemptDuration) });

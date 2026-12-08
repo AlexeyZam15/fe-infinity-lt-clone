@@ -70,8 +70,12 @@ export default function ChapterGenerationModal({ nid, state, actions }: ChapterG
                                     <p className="text-sm break-words">{effectiveError}</p>
                                 </div>
                                 <p className="text-xs text-muted-foreground mx-6">
-                                    If the chapter was already generated before the failure, «Try Again» will
-                                    resume from the saved draft instead of starting over.
+                                    Every completed AI step is saved to disk. «Try Again» reuses them and
+                                    only re-runs what failed or never finished — nothing starts over from scratch.
+                                </p>
+                                <p className="text-xs text-muted-foreground mx-6">
+                                    Closing this window keeps your concept draft: you can start generation again
+                                    from the chapter dialog without re-drafting.
                                 </p>
                                 <div className="flex justify-end gap-2 mt-6 mx-6">
                                     <Button variant="outline" onClick={handleCloseGenerationError}>Close</Button>

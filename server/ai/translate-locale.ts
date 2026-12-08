@@ -1,7 +1,9 @@
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import generateText from "@/ai/lib/generate-text.ts";
+import { translateStrings } from "@/ai/translate-strings.ts";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getGameByNid } from "@/db/games.ts";
 
 interface PotEntry {
   comments: string[];
@@ -17,6 +19,7 @@ export interface TranslateLocaleResult {
   translatedCount: number;
   poFilePath: string | null;
   moFilePath: string | null;
+  eventsTranslated: number;
 }
 
 function parsePot(content: string): PotEntry[] {
@@ -192,7 +195,6 @@ Rules:
 async function compilePoToMo(poPath: string, moPath: string): Promise<boolean> {
   const logger = getCurrentLogger();
 
-  // Try Python with babel first
   try {
     const pythonScript = `
 from babel.messages.mofile import write_mo
@@ -221,7 +223,6 @@ print('Compiled successfully')
     logger.warn(`[translate-locale] Python compilation failed to spawn: ${String(err)}`);
   }
 
-  // Fallback: try msgfmt
   try {
     const command = new Deno.Command("msgfmt", {
       args: ["-o", moPath, poPath],
@@ -244,12 +245,144 @@ print('Compiled successfully')
   return false;
 }
 
+async function translateGameEvents(
+  directory: string,
+  targetLanguage: string,
+): Promise<number> {
+  const logger = getCurrentLogger();
+
+  const __filename = fileURLToPath(import.meta.url);
+  const __dirname = dirname(__filename);
+  const projectRoot = join(__dirname, "..", "..", "lt-maker-fork");
+  const eventsPath = join(projectRoot, directory, "game_data", "events.json");
+
+  let eventsContent: string;
+  try {
+    eventsContent = await Deno.readTextFile(eventsPath);
+  } catch (err) {
+    logger.warn(`[translate-locale] Cannot read ${eventsPath}: ${String(err)}`);
+    return 0;
+  }
+
+  let events: any[];
+  try {
+    events = JSON.parse(eventsContent);
+  } catch (err) {
+    logger.error(`[translate-locale] Cannot parse ${eventsPath}: ${String(err)}`);
+    return 0;
+  }
+
+  const stringsToTranslate: string[] = [];
+  const stringIndices: { eventIdx: number; sourceIdx: number; commandType: string }[] = [];
+
+  for (let i = 0; i < events.length; i++) {
+    const event = events[i];
+    if (!event._source || !Array.isArray(event._source)) continue;
+
+    for (let j = 0; j < event._source.length; j++) {
+      const cmd = event._source[j];
+      if (typeof cmd !== "string") continue;
+
+      if (cmd.startsWith("speak;")) {
+        const parts = cmd.split(";");
+        if (parts.length >= 3) {
+          stringsToTranslate.push(parts[2]);
+          stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "speak" });
+        }
+      } else if (cmd.startsWith("message;")) {
+        const parts = cmd.split(";");
+        if (parts.length >= 2) {
+          stringsToTranslate.push(parts[1]);
+          stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "message" });
+        }
+      } else if (cmd.startsWith("choice;")) {
+        const parts = cmd.split(";");
+        if (parts.length >= 3) {
+          stringsToTranslate.push(parts[2]);
+          stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "choice_display" });
+          if (parts.length >= 4) {
+            const options = parts[3].split(",");
+            for (const opt of options) {
+              stringsToTranslate.push(opt);
+              stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "choice_option" });
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (stringsToTranslate.length === 0) {
+    logger.info("[translate-locale] No translatable strings found in events.json");
+    return 0;
+  }
+
+  logger.info(`[translate-locale] Found ${stringsToTranslate.length} strings to translate in events.json`);
+
+  const translations = await translateStrings(stringsToTranslate, targetLanguage);
+
+  let translatedCount = 0;
+  for (let k = 0; k < stringIndices.length; k++) {
+    const { eventIdx, sourceIdx, commandType } = stringIndices[k];
+    const translated = translations[k];
+    if (!translated || translated === stringsToTranslate[k]) continue;
+
+    const event = events[eventIdx];
+    if (!event._translations) event._translations = {};
+    if (!event._translations[targetLanguage]) {
+      event._translations[targetLanguage] = [...event._source];
+    }
+
+    const originalCmd = event._source[sourceIdx];
+    const parts = originalCmd.split(";");
+
+    if (commandType === "speak" && parts.length >= 3) {
+      parts[2] = translated;
+      event._translations[targetLanguage][sourceIdx] = parts.join(";");
+      translatedCount++;
+    } else if (commandType === "message" && parts.length >= 2) {
+      parts[1] = translated;
+      event._translations[targetLanguage][sourceIdx] = parts.join(";");
+      translatedCount++;
+    } else if (commandType === "choice_display" && parts.length >= 3) {
+      parts[2] = translated;
+      event._translations[targetLanguage][sourceIdx] = parts.join(";");
+      translatedCount++;
+    } else if (commandType === "choice_option" && parts.length >= 4) {
+      const options = parts[3].split(",");
+      const optionIdx = k - stringIndices.findIndex((idx) => idx.eventIdx === eventIdx && idx.sourceIdx === sourceIdx) - 1;
+      if (optionIdx >= 0 && optionIdx < options.length) {
+        options[optionIdx] = translated;
+        parts[3] = options.join(",");
+        event._translations[targetLanguage][sourceIdx] = parts.join(";");
+        translatedCount++;
+      }
+    }
+  }
+
+  if (translatedCount > 0) {
+    try {
+      await Deno.writeTextFile(eventsPath, JSON.stringify(events, null, 2));
+      logger.info(`[translate-locale] Wrote ${eventsPath} with ${translatedCount} translated strings`);
+    } catch (err) {
+      logger.error(`[translate-locale] Failed to write ${eventsPath}: ${String(err)}`);
+      return 0;
+    }
+  }
+
+  return translatedCount;
+}
+
 export default async function translateLocale({
   targetLocale,
   maxBatchChars = 8000,
+  directory,
+  gameNid,
 }: {
   targetLocale: string;
   maxBatchChars?: number;
+  directory?: string;
+  gameNid?: string;
 }): Promise<TranslateLocaleResult> {
   const logger = getCurrentLogger();
 
@@ -260,6 +393,7 @@ export default async function translateLocale({
       translatedCount: 0,
       poFilePath: null,
       moFilePath: null,
+      eventsTranslated: 0,
     };
   }
 
@@ -284,6 +418,7 @@ export default async function translateLocale({
       translatedCount: 0,
       poFilePath: null,
       moFilePath: null,
+      eventsTranslated: 0,
     };
   }
 
@@ -295,101 +430,110 @@ export default async function translateLocale({
 
   logger.info(`[translate-locale] ${toTranslate.length} entries need translation, ${alreadyTranslated.length} already translated`);
 
+  let poTranslatedCount = 0;
+  let compiled = false;
+
   if (toTranslate.length === 0) {
-    const compiled = await compilePoToMo(poPath, moPath);
-    return {
-      success: true, // .po exists and is valid
-      message: compiled
-        ? `Nothing to translate: all ${alreadyTranslated.length} entries already have translations. Compiled to .mo successfully.`
-        : `Nothing to translate. .po is up to date, but failed to compile to .mo (install Babel or msgfmt).`,
-      translatedCount: 0,
-      poFilePath: poPath,
-      moFilePath: compiled ? moPath : null,
-    };
-  }
+    compiled = await compilePoToMo(poPath, moPath);
+  } else {
+    const batches = chunkByCharLimit(toTranslate, maxBatchChars);
+    logger.info(`[translate-locale] Split into ${batches.length} batches (max ${maxBatchChars} chars/batch)`);
 
-  const batches = chunkByCharLimit(toTranslate, maxBatchChars);
-  logger.info(`[translate-locale] Split into ${batches.length} batches (max ${maxBatchChars} chars/batch)`);
+    const translations: Map<string, string> = new Map();
+    let processedCount = 0;
 
-  const translations: Map<string, string> = new Map();
-  let processedCount = 0;
+    for (let i = 0; i < batches.length; i++) {
+      const batch = batches[i];
+      let translated: string[];
+      try {
+        translated = await translateBatch(batch, targetLocale, processedCount);
+      } catch (err) {
+        return {
+          success: false,
+          message: `Translation failed at batch ${i + 1}: ${String(err)}`,
+          translatedCount: translations.size,
+          poFilePath: null,
+          moFilePath: null,
+          eventsTranslated: 0,
+        };
+      }
+      for (let j = 0; j < batch.length; j++) {
+        translations.set(batch[j].msgid, translated[j]);
+      }
+      processedCount += batch.length;
+    }
 
-  for (let i = 0; i < batches.length; i++) {
-    const batch = batches[i];
-    let translated: string[];
+    const finalEntries: PotEntry[] = allEntries.map((e) => {
+      if (e.msgid === "") return e;
+      const translated = translations.get(e.msgid);
+      if (translated !== undefined) {
+        return { ...e, msgstr: translated };
+      }
+      return e;
+    });
+
+    const headerLines = [
+      `# ${targetLocale} translations for Lex Talionis`,
+      `# Auto-generated from locale/base.pot`,
+      `#`,
+      `msgid ""`,
+      `msgstr ""`,
+      `"Project-Id-Version: Lex Talionis\\n"`,
+      `"Report-Msgid-Bugs-To: \\n"`,
+      `"POT-Creation-Date: ${new Date().toISOString()}\\n"`,
+      `"PO-Revision-Date: ${new Date().toISOString()}\\n"`,
+      `"Last-Translator: Auto-Translator <auto@localhost>\\n"`,
+      `"Language-Team: ${targetLocale}\\n"`,
+      `"Language: ${targetLocale}\\n"`,
+      `"MIME-Version: 1.0\\n"`,
+      `"Content-Type: text/plain; charset=UTF-8\\n"`,
+      `"Content-Transfer-Encoding: 8bit\\n"`,
+    ];
+    const header = headerLines.join("\n");
+
+    const poContent = serializePo(header, finalEntries);
+
     try {
-      translated = await translateBatch(batch, targetLocale, processedCount);
+      await Deno.mkdir(localeDir, { recursive: true });
+      await Deno.writeTextFile(poPath, poContent);
     } catch (err) {
       return {
         success: false,
-        message: `Translation failed at batch ${i + 1}: ${String(err)}`,
+        message: `Failed to write ${poPath}: ${String(err)}`,
         translatedCount: translations.size,
         poFilePath: null,
         moFilePath: null,
+        eventsTranslated: 0,
       };
     }
-    for (let j = 0; j < batch.length; j++) {
-      translations.set(batch[j].msgid, translated[j]);
-    }
-    processedCount += batch.length;
+
+    poTranslatedCount = translations.size;
+    logger.info(`[translate-locale] Wrote ${poPath} with ${poTranslatedCount} new translations`);
+
+    compiled = await compilePoToMo(poPath, moPath);
   }
 
-  const finalEntries: PotEntry[] = allEntries.map((e) => {
-    if (e.msgid === "") return e;
-    const translated = translations.get(e.msgid);
-    if (translated !== undefined) {
-      return { ...e, msgstr: translated };
+  let eventsTranslated = 0;
+  if (directory) {
+    eventsTranslated = await translateGameEvents(directory, targetLocale);
+  } else if (gameNid) {
+    const game = getGameByNid(gameNid);
+    if (game?.directory) {
+      eventsTranslated = await translateGameEvents(game.directory, targetLocale);
     }
-    return e;
-  });
-
-  const headerLines = [
-    `# ${targetLocale} translations for Lex Talionis`,
-    `# Auto-generated from locale/base.pot`,
-    `#`,
-    `msgid ""`,
-    `msgstr ""`,
-    `"Project-Id-Version: Lex Talionis\\n"`,
-    `"Report-Msgid-Bugs-To: \\n"`,
-    `"POT-Creation-Date: ${new Date().toISOString()}\\n"`,
-    `"PO-Revision-Date: ${new Date().toISOString()}\\n"`,
-    `"Last-Translator: Auto-Translator <auto@localhost>\\n"`,
-    `"Language-Team: ${targetLocale}\\n"`,
-    `"Language: ${targetLocale}\\n"`,
-    `"MIME-Version: 1.0\\n"`,
-    `"Content-Type: text/plain; charset=UTF-8\\n"`,
-    `"Content-Transfer-Encoding: 8bit\\n"`,
-  ];
-  const header = headerLines.join("\n");
-
-  const poContent = serializePo(header, finalEntries);
-
-  try {
-    await Deno.mkdir(localeDir, { recursive: true });
-    await Deno.writeTextFile(poPath, poContent);
-  } catch (err) {
-    return {
-      success: false,
-      message: `Failed to write ${poPath}: ${String(err)}`,
-      translatedCount: translations.size,
-      poFilePath: null,
-      moFilePath: null,
-    };
   }
 
-  logger.info(`[translate-locale] Wrote ${poPath} with ${translations.size} new translations`);
-
-  // Compile .po to .mo
-  const compiled = await compilePoToMo(poPath, moPath);
+  const totalTranslated = poTranslatedCount + eventsTranslated;
 
   return {
-    success: true, // Main goal (.po generation) achieved
+    success: true,
     message: compiled
-      ? `Translated ${translations.size} new strings to ${targetLocale} and compiled to .mo successfully.`
-      : `Translated ${translations.size} strings to .po successfully, but failed to compile to .mo (install Babel or msgfmt to fix).`,
-    translatedCount: translations.size,
+      ? `Translated ${poTranslatedCount} UI strings and ${eventsTranslated} event strings to ${targetLocale}. Compiled to .mo successfully.`
+      : `Translated ${poTranslatedCount} UI strings and ${eventsTranslated} event strings to ${targetLocale}. .po updated, but failed to compile to .mo (install Babel or msgfmt to fix).`,
+    translatedCount: totalTranslated,
     poFilePath: poPath,
     moFilePath: compiled ? moPath : null,
+    eventsTranslated,
   };
 }
 

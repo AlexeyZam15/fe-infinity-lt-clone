@@ -146,12 +146,11 @@ export default async function genChapter(
 
   reportProgress(2, "Batching portraits, unit design, map/music, narrative");
 
-  const [
-    portraitMap,
-    newCharacterUnitDatas,
-    mapAndMusic,
-    narrative,
-  ] = await Promise.all([
+  // allSettled вместо all: если одна ветка упала, соседние всё равно
+  // дорабатывают и их LLM-вызовы успевают записаться в кэш. Иначе первый
+  // reject обрывал ожидание и уже сделанная работа терялась.
+  const batchLabels = ["portraits", "unit design", "map/music", "narrative"];
+  const settled = await Promise.allSettled([
     choosePortraits({
       characterIdeas: newCharacterIdeas,
       usedPortraits: portraitScratch,
@@ -183,6 +182,27 @@ export default async function genChapter(
       bossFightPlayerUnits,
     }),
   ]);
+
+  const batchFailures = settled.flatMap((r, i) =>
+    r.status === "rejected"
+      ? [`${batchLabels[i]}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`]
+      : []
+  );
+
+  if (batchFailures.length > 0) {
+    logger.error("Batch phase failed — completed branches are cached and will be reused on retry", {
+      failures: batchFailures,
+    });
+    throw new Error(batchFailures.join(" | "));
+  }
+
+  const fulfilled = <T>(r: PromiseSettledResult<T>): T =>
+    (r as PromiseFulfilledResult<T>).value;
+
+  const portraitMap = fulfilled(settled[0]);
+  const newCharacterUnitDatas = fulfilled(settled[1]);
+  const mapAndMusic = fulfilled(settled[2]);
+  const narrative = fulfilled(settled[3]);
 
   const { newCharacters } = buildNewCharacters({
     newCharacterIdeas,

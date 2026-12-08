@@ -1,5 +1,10 @@
 import genChapter, { ChapterGenerationProgressEvent } from "@/ai/gen-chapter.ts";
 import type { GenChapterResult } from "@/ai/gen-chapter/types.ts";
+import {
+    clearLlmCacheNamespace,
+    countCachedCalls,
+    runWithLlmCacheContext,
+} from "@/ai/lib/llm-call-cache.ts";
 import { translateStrings } from "@/ai/translate-strings.ts";
 import { getGameByNid, insertGame } from "@/db/games.ts";
 import writeChapter from "@/game-engine-io/write-chapter/write-chapter.ts";
@@ -59,8 +64,9 @@ const GEN_HEARTBEAT: Record<number, { start: number; end: number; everyMs: numbe
 };
 
 // ============================================================================
-// Кэш сгенерированной главы на диск: если пайплайн упал ПОСЛЕ genChapter,
+// Кэш ГОТОВОЙ главы на диск: если пайплайн упал ПОСЛЕ genChapter,
 // повторный запуск продолжит с сохранённого результата, а не заново.
+// Более тонкий уровень — per-call кэш в ai/lib/llm-call-cache.ts.
 // ============================================================================
 
 const SERVER_DIR = fileURLToPath(new URL(".", import.meta.url));
@@ -224,126 +230,148 @@ export async function createNextChapter(params: {
 
         setCurrentLogger({ projectName: projectNameEndingInDotLtProj, chapterNumber });
 
-        chapterGenerationProgress.set(gameNid, { step: 2, message: UI_STEP_MESSAGES[2] });
+        // Контекст per-call кэша: каждый успешный LLM-вызов внутри genChapter
+        // сразу пишется на диск, поэтому падение на любом батче не теряет работу.
+        const cacheContext = { gameNid, chapterNumber, promptKey };
+        const cachedCalls = await countCachedCalls(cacheContext);
 
-        // === Шаг 1: генерация (или продолжение из сохранённого результата) ===
-        let result: GenChapterResult | null = null;
-
-        const pending = await loadPendingChapter(gameNid);
-        if (pending && pending.chapterNumber === chapterNumber && pending.chapterPrompt === promptKey) {
-            logger.info("Resuming from saved generated chapter — skipping LLM generation", {
-                gameNid, chapterNumber, savedAt: pending.savedAt,
+        if (cachedCalls > 0) {
+            logger.info("Resuming chapter generation — cached AI calls available", {
+                gameNid, chapterNumber, cachedCalls,
             });
             chapterGenerationProgress.set(gameNid, {
-                step: 16,
-                message: "Resuming saved chapter — writing to game engine",
+                step: 2,
+                message: `Resuming — ${cachedCalls} AI step(s) already completed`,
             });
-            result = pending.result;
         } else {
-            chapterGenerationProgress.set(gameNid, { step: 3, message: UI_STEP_MESSAGES[3] });
-
-            result = await genChapter({
-                worldSummary: game.worldSummary!,
-                initialGameIdea: game.initialGameIdea,
-                tone: game.tone,
-                chapterNumber,
-                usedPortraitsSoFar: game.usedPortraits,
-                existingCharacters: game.characters,
-                existingChapters: game.chapters,
-                allDeadCharacters: game.deadCharacters || [],
-                newlyDeadThisChapter: [],
-                previousChapterMusic: game.previousChapterMusic,
-                chapterPrompt,
-                nonlinear,
-                onProgress: ({ step, message }) => {
-                    stopHeartbeat();
-                    const uiStep = GEN_STEP_TO_UI[step] ?? 4;
-                    chapterGenerationProgress.set(gameNid, { step: uiStep, message });
-
-                    const phase = GEN_HEARTBEAT[step];
-                    if (phase) {
-                        let current = phase.start;
-                        heartbeat = setInterval(() => {
-                            current = Math.min(phase.end, current + 1);
-                            chapterGenerationProgress.set(gameNid, {
-                                step: current,
-                                message: UI_STEP_MESSAGES[current] ?? message,
-                            });
-                            if (current >= phase.end) stopHeartbeat();
-                        }, phase.everyMs);
-                    }
-                },
-            });
-
-            stopHeartbeat();
-
-            // Сохраняем ДО записи/перевода — чтобы при падении можно было продолжить
-            await savePendingChapter({
-                gameNid,
-                chapterNumber,
-                chapterPrompt: promptKey,
-                result,
-                savedAt: new Date().toISOString(),
-            });
+            chapterGenerationProgress.set(gameNid, { step: 2, message: UI_STEP_MESSAGES[2] });
         }
 
-        // ⭐ genChapter возвращает { chapter, usedPortraits, musicToCopy }, а не главу!
-        const { chapter, usedPortraits, musicToCopy } = result;
+        await runWithLlmCacheContext(cacheContext, async () => {
+            // === Шаг 1: генерация (или продолжение из сохранённого результата) ===
+            let result: GenChapterResult | null = null;
 
-        // === Шаг 2: перевод (НЕфатальный — упал, продолжаем на английском) ===
-        chapterGenerationProgress.set(gameNid, { step: 16, message: "Applying translations" });
+            const pending = await loadPendingChapter(gameNid);
+            if (pending && pending.chapterNumber === chapterNumber && pending.chapterPrompt === promptKey) {
+                logger.info("Resuming from saved generated chapter — skipping LLM generation", {
+                    gameNid, chapterNumber, savedAt: pending.savedAt,
+                });
+                chapterGenerationProgress.set(gameNid, {
+                    step: 16,
+                    message: "Resuming saved chapter — writing to game engine",
+                });
+                result = pending.result;
+            } else {
+                chapterGenerationProgress.set(gameNid, { step: 3, message: UI_STEP_MESSAGES[3] });
 
-        if (targetLanguage && targetLanguage !== 'en' && targetLanguage !== 'none') {
-            try {
-                const strings = extractTranslatableStrings(chapter.events ?? []);
-                if (strings.length > 0) {
-                    const translations = await translateStrings(strings, targetLanguage);
-                    applyTranslationsToEvents(chapter.events, translations, targetLanguage);
-                }
-            } catch (err) {
-                logger.error("Translation failed — continuing with English only", {
-                    error: err instanceof Error ? err.message : String(err),
+                result = await genChapter({
+                    worldSummary: game.worldSummary!,
+                    initialGameIdea: game.initialGameIdea,
+                    tone: game.tone,
+                    chapterNumber,
+                    usedPortraitsSoFar: game.usedPortraits,
+                    existingCharacters: game.characters,
+                    existingChapters: game.chapters,
+                    allDeadCharacters: game.deadCharacters || [],
+                    newlyDeadThisChapter: [],
+                    previousChapterMusic: game.previousChapterMusic,
+                    chapterPrompt,
+                    nonlinear,
+                    onProgress: ({ step, message }) => {
+                        stopHeartbeat();
+                        const uiStep = GEN_STEP_TO_UI[step] ?? 4;
+                        chapterGenerationProgress.set(gameNid, { step: uiStep, message });
+
+                        const phase = GEN_HEARTBEAT[step];
+                        if (phase) {
+                            let current = phase.start;
+                            heartbeat = setInterval(() => {
+                                current = Math.min(phase.end, current + 1);
+                                chapterGenerationProgress.set(gameNid, {
+                                    step: current,
+                                    message: UI_STEP_MESSAGES[current] ?? message,
+                                });
+                                if (current >= phase.end) stopHeartbeat();
+                            }, phase.everyMs);
+                        }
+                    },
+                });
+
+                stopHeartbeat();
+
+                // Сохраняем ДО записи/перевода — чтобы при падении можно было продолжить
+                await savePendingChapter({
+                    gameNid,
+                    chapterNumber,
+                    chapterPrompt: promptKey,
+                    result,
+                    savedAt: new Date().toISOString(),
                 });
             }
-        }
 
-        // === Шаг 3: запись в движок ===
-        chapterGenerationProgress.set(gameNid, { step: 16, message: "Writing chapter to game engine" });
+            // ⭐ genChapter возвращает { chapter, usedPortraits, musicToCopy }, а не главу!
+            const { chapter, usedPortraits, musicToCopy } = result;
 
-        // Для пролога — копируем topLevelMusics + музыку главы
-        const musicToCopyAll = isPrologue
-            ? [...(game.previousChapterMusic || []).flat(), ...musicToCopy]
-            : [...musicToCopy];
+            // === Шаг 2: перевод (НЕфатальный — упал, продолжаем на английском) ===
+            chapterGenerationProgress.set(gameNid, { step: 16, message: "Applying translations" });
 
-        await writeChapter({
-            projectNameEndingInDotLtProj,
-            chapter,
-            music: musicToCopyAll,
+            if (targetLanguage && targetLanguage !== 'en' && targetLanguage !== 'none') {
+                try {
+                    const strings = extractTranslatableStrings(chapter.events ?? []);
+                    if (strings.length > 0) {
+                        const translations = await translateStrings(strings, targetLanguage);
+                        applyTranslationsToEvents(chapter.events, translations, targetLanguage);
+                    }
+                } catch (err) {
+                    logger.error("Translation failed — continuing with English only", {
+                        error: err instanceof Error ? err.message : String(err),
+                    });
+                }
+            }
+
+            // === Шаг 3: запись в движок ===
+            chapterGenerationProgress.set(gameNid, { step: 16, message: "Writing chapter to game engine" });
+
+            // Для пролога — копируем topLevelMusics + музыку главы
+            const musicToCopyAll = isPrologue
+                ? [...(game.previousChapterMusic || []).flat(), ...musicToCopy]
+                : [...musicToCopy];
+
+            await writeChapter({
+                projectNameEndingInDotLtProj,
+                chapter,
+                music: musicToCopyAll,
+            });
+
+            // Для пролога — создаём stub для главы 1
+            if (isPrologue) {
+                chapterGenerationProgress.set(gameNid, { step: 16, message: "Creating next chapter stub" });
+                await writeStubChapter({
+                    projectNameEndingInDotLtProj,
+                    chapterNumber: 1,
+                    previousTilemapNid: chapter.tilemap.nid,
+                });
+            }
+
+            // === Шаг 4: обновление игры в БД ===
+            game.chapters.push(chapter);
+            game.characters = [...game.characters, ...chapter.newCharacters];
+            // usedPortraits из genChapter уже включает старые — заменяем, не дублируем
+            game.usedPortraits = Array.from(new Set(usedPortraits));
+
+            if (!isPrologue) {
+                // musicToCopy — string[], кладём его одним элементом в string[][]
+                game.previousChapterMusic = [...(game.previousChapterMusic || []), musicToCopy];
+            }
+
+            insertGame(game);
+            await clearPendingChapter(gameNid);
         });
 
-        // Для пролога — создаём stub для главы 1
-        if (isPrologue) {
-            chapterGenerationProgress.set(gameNid, { step: 16, message: "Creating next chapter stub" });
-            await writeStubChapter({
-                projectNameEndingInDotLtProj,
-                chapterNumber: 1,
-                previousTilemapNid: chapter.tilemap.nid,
-            });
-        }
-
-        // === Шаг 4: обновление игры в БД ===
-        game.chapters.push(chapter);
-        game.characters = [...game.characters, ...chapter.newCharacters];
-        // usedPortraits из genChapter уже включает старые — заменяем, не дублируем
-        game.usedPortraits = Array.from(new Set(usedPortraits));
-
-        if (!isPrologue) {
-            // musicToCopy — string[], кладём его одним элементом в string[][]
-            game.previousChapterMusic = [...(game.previousChapterMusic || []), musicToCopy];
-        }
-
-        insertGame(game);
-        await clearPendingChapter(gameNid);
+        // Глава записана — per-call кэш этого неймспейса больше не нужен.
+        // Важно: чистим именно при успехе, чтобы перегенерация той же главы
+        // с тем же blueprint давала новый результат, а не копию.
+        await clearLlmCacheNamespace(cacheContext);
 
         chapterGenerationProgress.set(gameNid, { step: 16, message: "Chapter generation complete" });
         setTimeout(() => { chapterGenerationProgress.delete(gameNid); }, 5000);
@@ -363,7 +391,7 @@ export async function createNextChapter(params: {
             message: `Error: ${message}`,
             error: true,
         });
-        // pending-кэш НЕ чистим — повторный запуск продолжит с сохранённой главой
+        // Ни pending-кэш, ни per-call кэш НЕ чистим — повтор продолжит с сохранённого
         throw error;
     }
 }
