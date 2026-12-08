@@ -31,7 +31,7 @@ client/
 │   │           ├── GameDetailHeader.tsx         # Заголовок + обложка
 │   │           ├── GameDetailActions.tsx        # Play, Generate, Delete, Fix, Editor + 2 типа incomplete
 │   │           ├── NewGameModal.tsx             # Модалка прогресса создания игры (только мир/персонажи/музыка)
-│   │           ├── ChapterGenerationModal.tsx   # Модалка прогресса генерации главы + ошибка + Try Again
+│   │           ├── ChapterGenerationModal.tsx   # Модалка прогресса генерации главы + ошибка + Try Again (resume из per-call кэша)
 │   │           ├── ChapterPromptDialog.tsx      # Двухфазный редактор концепта: input → review + Re-draft + Back
 │   │           ├── WorldLorePanel.tsx           # 🆕 World & Lore: мир, предыстория, plot directions, заметки, музыка
 │   │           ├── ConfirmDialogs.tsx           # Диалоги подтверждения (delete, regenerate)
@@ -73,7 +73,7 @@ client/
 | `GameDetailPage.tsx` | Порядок блоков: Header → Story Overview (`narrativeOverview`) → **World & Lore** → Actions + Characters |
 | `WorldLorePanel.tsx` | 🆕 Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
 | `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
-| `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (продолжение из pending-кэша сервера) |
+| `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (resume из pending-кэша **и** per-call LLM-кэша) |
 | `CharactersPanel.tsx` | 5 секций (Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀), резолв портретов через `unitData.portrait_nid` → `characterIdea.firstName` → `portraitMetadata.originalName` |
 | `CharacterDetailModal.tsx` | Портрет, статистика, firstSeenAs, death quote |
 | `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />` |
@@ -115,7 +115,7 @@ server/
 ├── main.ts                                 # Точка входа, старт HTTP-сервера
 ├── server.ts                               # Роутер
 ├── deno.json                               # Tasks: server, test
-├── create-next-chapter.ts                  # 🔑 Пайплайн главы: gen → pending-кэш → перевод → запись → БД → runGame
+├── create-next-chapter.ts                  # 🔑 Пайплайн главы: per-call LLM-кэш → gen → pending-кэш → перевод → запись → БД → runGame
 ├── run-game.ts                             # Запуск движка (fire-and-forget)
 ├── run-editor.ts                           # Запуск LT Maker (fire-and-forget)
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
@@ -152,7 +152,8 @@ server/
 │   ├── test-monster-portraits.ts
 │   │
 │   ├── lib/
-│   │   ├── generate-structured-data.ts     # Единая точка structured-output вызовов (model: "strong" | ...)
+│   │   ├── generate-structured-data.ts     # Единая точка structured-output вызовов (model: "strong" | ...) + per-call кэш
+│   │   ├── llm-call-cache.ts               # 🆕 Дисковый per-call кэш LLM-вызовов (AsyncLocalStorage контекст)
 │   │   └── generator-checker.ts            # genAndCheck (валидация/ретраи)
 │   │
 │   ├── validators/
@@ -169,7 +170,7 @@ server/
 │   │   └── enemy-faction.ts
 │   │
 │   ├── gen-chapter/
-│   │   ├── gen-chapter.ts                  # Оркестратор → GenChapterResult { chapter, usedPortraits, musicToCopy }
+│   │   ├── gen-chapter.ts                  # Оркестратор → GenChapterResult { chapter, usedPortraits, musicToCopy } (Promise.allSettled)
 │   │   ├── types.ts                        # GenChapterParams (chapterPrompt), GenChapterResult
 │   │   ├── build-level.ts                  # Определение protagonistNid
 │   │   └── build-new-characters.ts         # Сборка Character[] с portraitMetadata
@@ -208,7 +209,8 @@ server/
 │
 ├── data/                                   # Runtime данные и checkpoint'ы
 │   ├── portrait-checkpoints/portrait-metadata.json (125 KB)
-│   └── pending-chapters/                   # 🆕 <gameNid>.json — кэш сгенерированной главы для resume
+│   ├── pending-chapters/                   # 🆕 <gameNid>.json — кэш готовой главы (post-genChapter)
+│   └── llm-cache/                          # 🆕 Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
 │
 ├── game-engine-io/
 │   ├── initialize-project.ts               # Slug из originalTitle
@@ -462,7 +464,9 @@ lt-maker-fork/
    └─ { draftText, draftTextOriginal, chapterNumber } → ChapterPromptDialog (фаза review)
 
 9. POST /generate-next-chapter → createNextChapter
-   └─ genChapter → pending-кэш → перевод событий → writeChapter + writeStubChapter(1)
+   └─ runWithLlmCacheContext → genChapter (каждый LLM-вызов пишется на диск)
+   └─ pending-кэш → перевод событий → writeChapter + writeStubChapter(1)
+   └─ clearLlmCacheNamespace (успех) / сохранение кэша (ошибка)
    └─ runGame(project) ← автозапуск только для пролога
 ```
 
@@ -576,7 +580,7 @@ lt-maker-fork/
 - Канонические английские поля — источник правды; перевод только для отображения.
 - Нет канонического опционального поля → нет и перевода.
 
-Перевод событий в `create-next-chapter.ts **нефатален**: при ошибке пайплайн продолжается на английском. Извлекаются
+Перевод событий в `create-next-chapter.ts` **нефатален**: при ошибке пайплайн продолжается на английском. Извлекаются
 строки из `speak;`, `message;`, `choice;` (порядок: `displayText`, затем опции), `take()` подставляет оригинал, если
 перевода не хватает.
 
@@ -589,7 +593,57 @@ lt-maker-fork/
 
 ---
 
-## 💾 Pending-кэш главы и восстановление после ошибок
+## 💾 Уровни кэша главы и восстановление после ошибок
+
+Пайплайн генерации главы защищён **двумя независимыми уровнями** кэширования.
+
+### Уровень 1: Per-call LLM-кэш (`llm-call-cache.ts`) — 🆕
+
+Кэширует **каждый отдельный** LLM-вызов `generateStructuredData` сразу после его успеха. Падение на любом батче
+(портреты / классы / нарратив / музыка) не теряет уже сделанную работу соседних веток — повторный запуск мгновенно
+проматывает всё, что уже посчитано.
+
+```text
+📁 server/data/llm-cache/<gameNid>/<chapterNumber>-<promptHash>/
+    ├── genChapterIdea-<sha256>.json
+    ├── choosePortraitsBatch-<sha256>.json
+    ├── createUnitDatas-<sha256>.json
+    ├── chooseMapAndMusic-<sha256>.json
+    ├── batchGenerateNarrativeEvents-<sha256>.json
+    └── ...
+
+interface LlmCacheContext {
+  gameNid: string;
+  chapterNumber: number;
+  promptKey: string;   // включает линейность главы
+}
+```
+
+**Ключевые API:**
+
+| Функция | Назначение |
+|---------|------------|
+| `runWithLlmCacheContext(ctx, fn)` | Оборачивает выполнение в `AsyncLocalStorage` контекст. Все вложенные LLM-вызовы автоматически кэшируются |
+| `resolveLlmCacheFile({ fnName, model, temperature, systemMessage, prompt })` | Путь к файлу кэша (SHA-256 от параметров). `null`, если контекста нет |
+| `readCachedValue(file)` / `writeCachedValue(file, value)` | Атомарные операции (`tmp` + `rename`); не бросают исключений |
+| `countCachedCalls(ctx)` | Сколько вызовов уже закэшировано — для UI при resume |
+| `clearLlmCacheNamespace(ctx)` | Удаляет неймспейс после успешной записи главы |
+| `pruneOldNamespaces()` | Чистит неймспейсы старше 7 дней (на старте каждой генерации) |
+
+**Интеграция с `generate-structured-data.ts`:**
+
+```text
+1. resolveLlmCacheFile() → если null (вне контекста главы) → обычный LLM-вызов
+2. readCachedValue(cacheFile) → если ok и schema.parse прошёл → return cached (skip LLM)
+3. 3 попытки LLM-вызова с ретраями на quota/429
+4. При успехе → writeCachedValue(cacheFile, result) СРАЗУ, до возврата
+5. При провале соседней ветки в Promise.allSettled — уже записанное остаётся на диске
+```
+
+### Уровень 2: Pending-кэш готовой главы (`pending-chapters/`)
+
+Кэширует **полный** результат `genChapter()` после того, как все LLM-вызовы завершились. Если пайплайн упадёт **после**
+`genChapter` (на переводе или записи в движок), повтор использует сохранённый результат целиком.
 
 ```text
 📁 server/data/pending-chapters/<gameNid>.json   (не-word символы в nid → "_")
@@ -599,21 +653,39 @@ interface PendingChapter {
 }
 ```
 
-Логика в `create-next-chapter.ts`:
+### Логика `create-next-chapter.ts`
 
-1. Если `pending.chapterNumber === chapterNumber` **и** `pending.chapterPrompt === promptKey` → LLM-генерация
-   пропускается, шаг сразу `16` («Resuming saved chapter — writing to game engine»).
-2. Иначе `genChapter(...)`, результат сохраняется на диск **до** перевода и записи в движок.
-3. После успешного `insertGame` — `clearPendingChapter`.
-4. При ошибке кэш **не удаляется**, в прогресс пишется `{ step: -1, message: "Error: …", error: true }`.
+1. `countCachedCalls(cacheContext)` — если `> 0`, прогресс сразу показывает:
+   `"Resuming — N AI step(s) already completed"`.
+2. Загружает `loadPendingChapter`: если `chapterNumber` **и** `promptKey` совпадают — LLM-генерация пропускается, шаг
+   сразу `16` («Resuming saved chapter — writing to game engine»).
+3. Иначе `runWithLlmCacheContext(cacheContext, () => genChapter(...))` — каждый внутренний LLM-вызов пишется на диск.
+4. Результат сохраняется на диск **до** перевода и записи в движок.
+5. Перевод (`translateStrings`) и запись (`writeChapter`/`writeStubChapter`).
+6. `insertGame` + `clearPendingChapter` + `clearLlmCacheNamespace` (оба кэша чистятся только при успехе).
+7. При ошибке **оба кэша сохраняются**, в прогресс пишется `{ step: -1, message: "Error: …", error: true }`.
 
-Клиент: `ChapterGenerationModal` показывает ошибку (из `generationError` или `useGenerationProgress`) и кнопку
-**Try Again** → `handleRetryGeneration` всегда бьёт в `/generate-next-chapter` с тем же blueprint (при regenerate
-сервер уже удалил старую главу, и pending содержит именно её номер).
+### Клиент: `ChapterGenerationModal`
+
+При ошибке показывает ошибку (из `generationError` или `useGenerationProgress`) и кнопку **Try Again** с объяснением:
+
+> *"Every completed AI step is saved to disk. «Try Again» reuses them and only re-runs what failed or never finished —
+nothing starts over from scratch."*
+
+`handleRetryGeneration` всегда бьёт в `/generate-next-chapter` с тем же blueprint (при regenerate сервер уже удалил
+старую
+главу, и pending содержит именно её номер).
 
 `regenerate-current-chapter.ts` перед перезапуском: `removeLastLevel` → `removeEventsByLevelNid` →
 `chapters.pop()` + `insertGame` → `removeStubLevel` / `removeStubEvent` → `deleteSuspendSave` → сброс прогресса.
 Ошибки прогоняются через `toFriendlyError` → `{title}: {description}`.
+
+### Почему `Promise.allSettled` в `gen-chapter.ts`
+
+В batch-фазе (портреты / unit design / map+music / narrative) используется `Promise.allSettled`, а не `Promise.all`.
+Если одна ветка падает, соседние **всё равно завершаются**, и их LLM-вызовы успевают записаться в per-call кэш. Иначе
+первый reject обрывал ожидание и уже сделанная работа терялась. При следующем запуске эти ветки стартуют с готовыми
+результатами, и пере-генерируется только упавшее.
 
 ---
 
@@ -634,6 +706,9 @@ GEN_HEARTBEAT = {
 }
 ```
 
+**Шаг 2 — Resume-индикатор:** если `countCachedCalls > 0`, шаг 2 устанавливается в
+`"Resuming — N AI step(s) already completed"` вместо статичного «Analyzing previous chapter».
+
 Создание игры: `GAME_CREATION_STEPS` **0–7** (дублируется в лоадере, должно совпадать).
 
 | Хук / место | Интервал | Лимит |
@@ -644,7 +719,9 @@ GEN_HEARTBEAT = {
 
 `useGameDetail` дополнительно сам опрашивает `/generation-progress` и останавливается сразу при
 `error === true || step === -1`, не дожидаясь таймаута. Модалка при ошибке **не закрывается**.
-Клампинг индекса в лоадере гарантирует, что `value` не выйдет за список шагов.
+Клампинг индекса в лоадере гарантирует, что `value` не выйдет за список шагов. Текст таймаута polling'а явно
+говорит пользователю: *«if a generated draft was saved on the server, generation will resume from where it stopped
+instead of starting over»*.
 
 ---
 
@@ -745,6 +822,13 @@ interface GenChapterParams {
   chapterPrompt?;
 }
 interface GenChapterResult { chapter: Chapter; usedPortraits: string[]; musicToCopy: string[] }
+
+// server/ai/lib/llm-call-cache.ts — 🆕
+interface LlmCacheContext {
+  gameNid: string;
+  chapterNumber: number;
+  promptKey: string;   // trim(chapterPrompt) + [linearity:linear|nonlinear]
+}
 
 // server/types/portraits/portrait-metadata.ts
 interface PortraitMetadata {
@@ -884,7 +968,10 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`
 
 Полезные сообщения пайплайна: `Checkpoint saved: …`, `Resuming: skipping …`,
-`Resuming from saved generated chapter — skipping LLM generation`, `Translation failed — continuing with English only`,
+`Resuming from saved generated chapter — skipping LLM generation`, `Resumed from cache — skipping LLM call`,
+`[generateStructuredData: <fn>] Resumed from cache — skipping LLM call`,
+`Batch phase failed — completed branches are cached and will be reused on retry`,
+`Translation failed — continuing with English only`,
 `displayTranslation missing in LLM response — showing English draft`.
 
 ---
@@ -920,6 +1007,12 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
+| **Granular per-call LLM кэш** | `server/ai/lib/llm-call-cache.ts` (новый), `generate-structured-data.ts`, `create-next-chapter.ts` | Каждый успешный LLM-вызов сразу пишется на диск; падение на любом батче не теряет уже сделанную работу соседних веток; resume мгновенно отматывает всё посчитанное |
+| **`Promise.allSettled` в gen-chapter** | `server/ai/gen-chapter/gen-chapter.ts` | Batch-фаза (портреты/unit design/map+music/narrative): падение одной ветки не прерывает соседние — они успевают записаться в per-call кэш |
+| **Resume-индикатор в UI** | `ChapterGenerationModal.tsx`, `create-next-chapter.ts`, `useGameDetail.ts` | Шаг 2 прогресса показывает «Resuming — N AI step(s) already completed»; текст модалки объясняет, что «Try Again» переиспользует completed steps |
+| **Атомарная запись кэша** | `llm-call-cache.ts` (`writeCachedValue`) | `tmp` + `rename` — никогда не оставляет битый JSON; ошибки записи логируются, но не роняют пайплайн |
+| **Авто-pruning старых неймспейсов** | `llm-call-cache.ts` (`pruneOldNamespaces`) | Удаляет кэш-неймспейсы старше 7 дней; чистка per-namespace после успешной записи главы |
+| **`promptKey` включает линейность** | `create-next-chapter.ts` | Смена галки «nonlinear» или правка концепта инвалидируют старый pending-результат и per-call кэш |
 | **World & Lore панель** | `WorldLorePanel.tsx`, `GameDetailPage.tsx` | Показать всё сгенерированное на фазе 1 (мир, предыстория, plot directions, заметки, музыка) до пролога; сворачивается после генерации главы |
 | **LT Maker: проекты без глав** | `lt-maker-fork/app/editor/main_editor.py` | Убран несуществующий `level_menu.create_initial_level()` (AttributeError), `_open()`/`new()` не падают на пустом `DB.levels`, Test-экшены блокируются, guard-предупреждение вместо краша |
 | **Display-only переводы в том же ответе** | `chapter-idea.ts` (`ChapterDisplayTranslationSchema`), `gen-chapter-idea.ts`, `initial-game-idea.ts`, `gen-initial-game-idea.ts` | Канон всегда English, перевод — отдельный объект/поля `*_translated`; второго вызова локализатора нет |
@@ -936,7 +1029,7 @@ const localClient = new OpenAI({
 | **`originalTitle` для slug** | `create-game.ts`, `initialize-project.ts` | NID/путь из английского названия — без проблем с кириллицей |
 | **Fire-and-forget spawn** | `server/run-game.ts`, `server/run-editor.ts` | Запуск движка/редактора не блокирует UI |
 | **Unit portrait resolution** | `CharactersPanel.tsx` → `get-portrait.ts` | Сайт читает `portrait_nid` из `units.json` как игра |
-| **Server-side portrait cropping** | `server/routes/get-portrait.ts` | Кроп 128×112 → 96×80 совпадает с рендером Lex Talionis |
+| **Server-side portraits cropping** | `server/routes/get-portrait.ts` | Кроп 128×112 → 96×80 совпадает с рендером Lex Talionis |
 | **PortraitImage + cache-busting** | `portrait-image.tsx`, `CharactersPanel.tsx` | Единая обёртка с fallback и `?v=timestamp` |
 | **Deterministic portrait scoring** | `server/ai/score-portrait-match.ts` | Эвристика по виду, возрасту, цветам, вайбу перед LLM-выбором |
 | **Monster portraits** | `portrait-metadata.json`, `test-monster-portraits.ts` | `species`, `skinColor`, `distinctiveFeatures` для orc/goblin + тесты |
