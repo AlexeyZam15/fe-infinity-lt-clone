@@ -29,6 +29,9 @@ export interface GenChapterParams {
   onProgress?: ProgressCallback;
   previousChapterMusic?: string[][];
   chapterPrompt?: string;
+  // false/undefined = линейная глава (без endOfChapterChoice),
+  // true = нелинейная (с выбором в конце)
+  nonlinear?: boolean;
 }
 
 export interface GenChapterResult {

@@ -48,8 +48,12 @@ export function useGameDetail() {
   const [chapterPromptDraftError, setChapterPromptDraftError] = useState<
     string | null
   >(null);
-  // По умолчанию линейная глава — без навязанного выбора в конце
+  // По умолчанию линейная глава — без навязанного выбора в конце.
+  // Флаг уходит на сервер в draft / generate / regenerate запросах.
   const [chapterNonlinear, setChapterNonlinear] = useState(false);
+  // Снимок линейности на момент последнего драфта — для подсказки в review
+  const [chapterPromptDraftNonlinear, setChapterPromptDraftNonlinear] =
+    useState(false);
   // Фидбек для re-draft
   const [chapterPromptReDraftFeedback, setChapterPromptReDraftFeedback] = useState("");
 
@@ -282,6 +286,7 @@ export function useGameDetail() {
           gameNid: data.game.nid,
           mode,
           chapterPrompt: userConcept || undefined,
+          nonlinear: chapterNonlinear,
           targetLanguage:
             selectedLanguage !== "en" ? selectedLanguage : undefined,
           feedback: feedback?.trim() || undefined,
@@ -292,6 +297,7 @@ export function useGameDetail() {
         setChapterPromptOriginal(response.draftTextOriginal || response.draftText);
         setChapterPromptDraftText(display);
         setChapterPrompt(display);
+        setChapterPromptDraftNonlinear(chapterNonlinear);
         setChapterPromptPhase("review");
       } else {
         setChapterPromptDraftError(
@@ -304,7 +310,7 @@ export function useGameDetail() {
     } finally {
       setChapterPromptDrafting(false);
     }
-  }, [data, nid, chapterPrompt, chapterPromptDialogMode, chapterPromptPhase, selectedLanguage]);
+  }, [data, nid, chapterPrompt, chapterPromptDialogMode, chapterPromptPhase, selectedLanguage, chapterNonlinear]);
 
   const handleConfirmNextChapter = useCallback(async () => {
     setConfirmNextChapterOpen(false);
@@ -335,6 +341,7 @@ export function useGameDetail() {
           targetLanguage:
             selectedLanguage !== "en" ? selectedLanguage : undefined,
           chapterPrompt: resolveChapterBlueprint(),
+          nonlinear: chapterNonlinear,
         },
       });
       if (!response.success) {
@@ -346,7 +353,7 @@ export function useGameDetail() {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept, chapterNonlinear]);
 
   const handleConfirmRegenerate = useCallback(async () => {
     setConfirmRegenerateOpen(false);
@@ -372,13 +379,14 @@ export function useGameDetail() {
           targetLanguage:
             selectedLanguage !== "en" ? selectedLanguage : undefined,
           chapterPrompt: resolveChapterBlueprint(),
+          nonlinear: chapterNonlinear,
         },
       });
     } catch (err) {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept, chapterNonlinear]);
 
   /**
    * Повторный запуск после ошибки. Всегда через generate-next-chapter:
@@ -406,6 +414,7 @@ export function useGameDetail() {
           targetLanguage:
             selectedLanguage !== "en" ? selectedLanguage : undefined,
           chapterPrompt: resolveChapterBlueprint(),
+          nonlinear: chapterNonlinear,
         },
       });
       if (!response.success) {
@@ -416,7 +425,7 @@ export function useGameDetail() {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, selectedLanguage, resolveChapterBlueprint]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterNonlinear]);
 
   const handleGenerateNextChapter = useCallback(() => {
     if (!data?.game) return;
@@ -618,6 +627,9 @@ export function useGameDetail() {
       setChapterPromptDraftError(null);
       setChapterPromptDrafting(false);
       setChapterPromptReDraftFeedback("");
+      // Каждая новая глава по умолчанию линейная
+      setChapterNonlinear(false);
+      setChapterPromptDraftNonlinear(false);
       setChapterPromptDialogOpen(true);
     },
     []
@@ -660,6 +672,7 @@ export function useGameDetail() {
     chapterPromptDrafting,
     chapterPromptDraftError,
     chapterNonlinear,
+    chapterPromptDraftNonlinear,
     chapterPromptReDraftFeedback,
   };
 
@@ -688,6 +701,7 @@ export function useGameDetail() {
     setChapterPromptDrafting,
     setChapterPromptDraftError,
     setChapterNonlinear,
+    setChapterPromptDraftNonlinear,
     setChapterPromptReDraftFeedback,
     handlePlay,
     handleConfirmNextChapter,

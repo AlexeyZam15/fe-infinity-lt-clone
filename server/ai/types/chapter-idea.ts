@@ -2,6 +2,24 @@ import { CharacterIdeaSchema } from "@/ai/types/character-idea.ts";
 import { EnemyFactionSchema } from "@/ai/types/enemy-faction.ts";
 import { z } from "zod";
 
+/**
+ * Выбор в конце главы. Выделен в отдельную схему, чтобы gen-chapter-idea
+ * мог делать поле ОБЯЗАТЕЛЬНЫМ для нелинейных глав и optional для линейных.
+ */
+export const EndOfChapterChoiceSchema = z.object({
+  displayText: z
+    .string()
+    .describe(
+      "The text that will be displayed to the player. Must fit on one line going across the small screen, therefore it must be a very simple single sentence. Maximum 5 words."
+    ),
+  options: z
+    .array(z.string())
+    .min(2)
+    .describe(
+      "2-5 The options the player can choose from. These should be choices that will affect the story broadly. Options may NOT include attempting to recruit a certain character. Each option should only be a few words long."
+    ),
+});
+
 export const ChapterIdeaSchema = z.object({
   title: z
     .string()
@@ -38,22 +56,10 @@ export const ChapterIdeaSchema = z.object({
       "New playable characters introduced in this chapter, if any. Includes units that start as player units, NPCs, or enemies but can be recruited."
     ),
   enemyFaction: EnemyFactionSchema,
-  endOfChapterChoice: z
-    .object({
-      displayText: z
-        .string()
-        .describe(
-          "The text that will be displayed to the player. Must fit on one line going across the small screen, therefore it must be a very simple single sentence. Maximum 5 words."
-        ),
-      options: z
-        .array(z.string())
-        .min(2)
-        .describe(
-          "2-5 The options the player can choose from. These should be choices that will affect the story broadly. Options may NOT include attempting to recruit a certain character. Each option should only be a few words long."
-        ),
-    })
+  endOfChapterChoice: EndOfChapterChoiceSchema
+    .optional()
     .describe(
-      "The choice the player can make at the end of the chapter. This should follow the events of the outro and make sense with the storyline"
+      "ONLY for NON-LINEAR chapters: the choice the player can make at the end of the chapter. It should follow the events of the outro and make sense with the storyline. For LINEAR chapters this field MUST be omitted entirely."
     ),
 });
 
@@ -101,12 +107,15 @@ export const ChapterDisplayTranslationSchema = z
       )
       .optional()
       .describe("One entry per newNonBattleCharacters character, matched by English firstName."),
-    endOfChapterChoice: z.object({
-      displayText: z.string().describe("Translation of endOfChapterChoice.displayText."),
-      options: z
-        .array(z.string())
-        .describe("Translation of endOfChapterChoice.options. SAME number of items, SAME order."),
-    }),
+    endOfChapterChoice: z
+      .object({
+        displayText: z.string().describe("Translation of endOfChapterChoice.displayText."),
+        options: z
+          .array(z.string())
+          .describe("Translation of endOfChapterChoice.options. SAME number of items, SAME order."),
+      })
+      .optional()
+      .describe("Translation of endOfChapterChoice, if present. Omit for linear chapters."),
   })
   .describe(
     "DISPLAY-ONLY translation of the chapter concept into the target language, produced in the SAME response. The canonical English fields remain the source of truth. Character names stay in English."

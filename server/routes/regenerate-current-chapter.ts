@@ -11,7 +11,7 @@ import { toFriendlyError } from "@/lib/friendly-error.ts";
 
 export async function handleRegenerateCurrentChapter(req: Request): Promise<Response> {
     try {
-        const { directory, gameNid, chapterPrompt, targetLanguage } = await req.json();
+        const { directory, gameNid, chapterPrompt, targetLanguage, nonlinear } = await req.json();
         if (!directory || !gameNid) {
             return new Response(JSON.stringify({ success: false, error: "Missing directory or gameNid" }), {
                 status: 400, headers: { "Content-Type": "application/json" },
@@ -30,7 +30,7 @@ export async function handleRegenerateCurrentChapter(req: Request): Promise<Resp
             chapterNumber: existing.chapters.length - 1,
         });
         const logger = getCurrentLogger();
-        logger.info("Regenerating current chapter", { directory, gameNid, targetLanguage });
+        logger.info("Regenerating current chapter", { directory, gameNid, targetLanguage, nonlinear: nonlinear === true });
 
         const lastChapter = existing.chapters[existing.chapters.length - 1];
         const levelNid = lastChapter.level.nid;
@@ -54,6 +54,7 @@ export async function handleRegenerateCurrentChapter(req: Request): Promise<Resp
                     gameNid,
                     chapterPrompt,
                     targetLanguage,
+                    nonlinear: nonlinear === true,
                 });
                 runGame(directory);
             } catch (err) {

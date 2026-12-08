@@ -7,7 +7,8 @@ import {
 import {
   ChapterIdea,
   ChapterIdeaSchema,
-  ChapterIdeaWithTranslationSchema,
+  ChapterDisplayTranslationSchema,
+  EndOfChapterChoiceSchema,
 } from "@/ai/types/chapter-idea.ts";
 import { InitialGameIdea } from "@/ai/types/initial-game-idea.ts";
 import { WorldSummary } from "@/ai/types/world-summary.ts";
@@ -32,6 +33,7 @@ export default async function genChapterIdea({
   chapterPrompt,
   targetLanguage,
   feedback,
+  nonlinear = false,
 }: {
   worldSummary: WorldSummary;
   chapterNumber: number;
@@ -45,8 +47,12 @@ export default async function genChapterIdea({
   chapterPrompt?: string;
   targetLanguage?: string;
   feedback?: string;
+  // false (по умолчанию) = линейная глава без endOfChapterChoice;
+  // true = нелинейная глава с обязательным выбором в конце
+  nonlinear?: boolean;
 }): Promise<ChapterIdea> {
   const isPrologue = chapterNumber === 0 && initialGameIdea;
+  const wantChoice = nonlinear === true;
 
   const shouldTranslate = !!targetLanguage &&
     typeof targetLanguage === "string" &&
@@ -58,6 +64,24 @@ export default async function genChapterIdea({
   const playerDeadCharacters = allDeadCharacters.filter(char => char.role !== "boss");
   const bossDeadCharacters = allDeadCharacters.filter(char => char.role === "boss");
   const newlyDeadPlayers = newlyDeadThisChapter.filter(char => char.role !== "boss");
+
+  // Линейность главы: либо обязательный выбор + интеграция с аутро,
+  // либо явный запрет на выбор (чтобы модель не «додумывала» развилку).
+  const choiceIntegrationBlock = wantChoice ? `
+OUTRO AND CHOICE INTEGRATION (NON-LINEAR CHAPTER):
+- The 'outro' MUST directly lead into and set up the endOfChapterChoice
+- End the outro with dialogue or a situation that naturally creates the decision point reflected in endOfChapterChoice
+- Make the final lines of the outro create the context for why this specific choice is being presented
+- Ensure there's a clear narrative connection between the concluding events and the choice options
+- endOfChapterChoice is REQUIRED: displayText plus 2-5 short options
+` : `
+LINEAR CHAPTER — NO END-OF-CHAPTER CHOICE:
+- This chapter is LINEAR. OMIT the endOfChapterChoice field entirely (and its displayTranslation)
+- Do NOT invent a decision point, dilemma, fork, or question posed to the player at the end of the chapter
+- The 'outro' must conclude naturally on the story's own events: a closing scene, a character beat, or a hook toward the next chapter — but never a choice
+- Do not end the outro with dialogue asking the player or the protagonist to pick between options
+- If the user's concept or blueprint text contains an "End of Chapter Choice" section, IGNORE it — linearity is decided by this directive, not by the draft text
+`;
 
   // Directives specifically about using user's chapter concept as primary blueprint
   const chapterPromptDirective = chapterPrompt ? `
@@ -72,7 +96,7 @@ TREAT THIS CONCEPT AS YOUR PRIMARY BLUEPRINT. DO NOT REINVENT THE CHAPTER.
 
 The user has already provided a clear description of what this chapter should be. Your job is to:
 1. USE the user's plot, events, characters, settings, boss, conflicts, and themes DIRECTLY
-2. FLESH OUT their concept into a complete ChapterIdea with all required fields (title, intro, battle, outro, boss, enemyFaction, newPlayableUnits, newNonBattleCharacters, endOfChapterChoice)
+2. FLESH OUT their concept into a complete ChapterIdea with all required fields (title, intro, battle, outro, boss, enemyFaction, newPlayableUnits, newNonBattleCharacters${wantChoice ? ", endOfChapterChoice" : ""})
 3. PRESERVE every narrative element the user specified — do not replace, reframe, or "improve" their ideas with something completely different
 4. ONLY deviate from their concept when strictly necessary:
    - Fix clear logical inconsistencies with the established world
@@ -159,13 +183,7 @@ ${newlyDeadPlayers.length > 0 ? `- MUST introduce at least ${newlyDeadPlayers.le
   * If ${newlyDeadPlayers.length > 1 ? 'multiple units' : 'a unit'} died in the previous chapter, provide a mix of new player units that start as: player units, allied NPCs, and/or recruitable enemy units
   * Choose unit classes that complement the existing team composition, avoiding duplicate classes when possible to ensure a balanced party` : ''}${chapterPromptDirective}${feedbackDirective}- Must produce a new Chapter Idea that strictly matches the ChapterIdea schema
 - Return only JSON without any commentary
-
-OUTRO AND CHOICE INTEGRATION:
-- The 'outro' MUST directly lead into and set up the endOfChapterChoice
-- End the outro with dialogue or a situation that naturally creates the decision point reflected in endOfChapterChoice
-- Make the final lines of the outro create the context for why this specific choice is being presented
-- Ensure there's a clear narrative connection between the concluding events and the choice options
-
+${choiceIntegrationBlock}
 	Additionally, the 'intro' and 'outro' fields must each be a single full paragraph summarizing all the events, dialogue, and interactions that happen in those scenes. Make sure new characters' introductions feel natural and their reasons for joining are compelling and tied to their backstories.
 	- IMPORTANT: Any items mentioned as rewards or special weapons in the narrative must be items from the vanilla Fire Emblem: The Sacred Stones game. Do not invent fictional items as physical rewards; quest-specific or custom items can be referenced in dialogue but should not correspond to actual game items.
 	- IMPORTANT: Items awarded in the narrative should be level-appropriate: use basic vanilla items in early chapters and progressively more advanced or rare vanilla items in later chapters. Assume a 30-chapter game.
@@ -216,7 +234,7 @@ We have:
 - Dead ally characters: ${JSON.stringify(playerDeadCharacters)}
 - Dead boss characters: ${JSON.stringify(bossDeadCharacters)}
 - Newly dead: ${JSON.stringify(newlyDeadPlayers)}
-- Player's choice from previous chapter: "${playerChoice}" (chosen from question: ${choiceQuestion})${chapterPrompt ? `
+${playerChoice ? `- Player's choice from previous chapter: "${playerChoice}" (chosen from question: ${choiceQuestion})` : `- The previous chapter was linear — there was NO player choice at its end`}${chapterPrompt ? `
 - A USER CHAPTER CONCEPT (primary blueprint - use as the foundation of the chapter, do not reinvent)
 ` : ''}${feedback ? `
 - USER FEEDBACK on the previous draft (apply these changes to improve the concept)
@@ -225,15 +243,15 @@ We want chapter ${chapterNumber}. Return only valid JSON, no commentary.
 
 ${commonRequirements}
 
-- The story of this chapter MUST be heavily influenced by the player's last choice "${playerChoice}"
+${playerChoice ? `- The story of this chapter MUST be heavily influenced by the player's last choice "${playerChoice}"
 - The narrative should clearly show the consequences of this choice
-- Character interactions, plot development, and chapter setting should all reflect this decision
+- Character interactions, plot development, and chapter setting should all reflect this decision` : `- Continue the story naturally from the previous chapter's outro and the user's concept — there is no player choice to reflect`}
 ${newlyDeadPlayers.length > 0 ? `- Since ${newlyDeadPlayers.length} character(s) died in the previous chapter, this chapter MUST introduce at least ${newlyDeadPlayers.length} new playable unit(s)
   * If multiple characters died, provide a mixture of units that start as: player units, allied NPCs that can be saved, and/or enemy non-boss units that can be recruited
   * Each new unit should have a compelling reason to join the party that ties into the main story
   * Make sure to clearly explain how these new characters are integrated into the narrative
   * Choose unit classes that complement the existing team composition, avoiding duplicate classes when possible to ensure a balanced party` : ''}
-- When creating the endOfChapterChoice, ensure none of the options include attempting to recruit a certain character
+${wantChoice ? `- When creating the endOfChapterChoice, ensure none of the options include attempting to recruit a certain character` : ''}
 - CRITICAL: ALL characters in newPlayableUnits and newNonBattleCharacters MUST be completely new characters that have never appeared in any previous chapter
   * Previous character list (DO NOT include any of these characters in newPlayableUnits or newNonBattleCharacters): ${previousChapterIdeas.flatMap(chapter => [
     ...(chapter.newPlayableUnits || []).map(char => char.firstName),
@@ -251,7 +269,7 @@ Also fill the "displayTranslation" object with a full ${targetLanguage} translat
 - title, intro, battle, outro: FULL translations — same meaning, style and level of detail. Natural ${targetLanguage}, not word-for-word. Do NOT shorten or omit anything.
 - boss.role and boss.personality (if present), enemyFaction.name and enemyFaction.desc
 - newPlayableUnits / newNonBattleCharacters: one entry per character with the SAME English firstName as in the canonical arrays (it is a matching key), translating role and personality
-- endOfChapterChoice.displayText and options: SAME number of options, SAME order
+${wantChoice ? `- endOfChapterChoice.displayText and options: SAME number of options, SAME order` : `- There is no endOfChapterChoice in this linear chapter — omit it from displayTranslation too`}
 
 Rules:
 - Character names (firstName / fullName) stay in English everywhere — do NOT translate or transliterate them.
@@ -284,21 +302,47 @@ ${feedback}` : ''}`
       userFeedback: feedback,
     });
 
+  // Нелинейная глава: endOfChapterChoice ОБЯЗАТЕЛЕН (как раньше).
+  // Линейная: поле optional в схеме + запрет в промпте + зачистка результата ниже.
+  const ideaSchema = wantChoice
+    ? ChapterIdeaSchema.extend({
+      endOfChapterChoice: EndOfChapterChoiceSchema.describe(
+        "REQUIRED (non-linear chapter): the choice the player can make at the end of the chapter. Must follow the events of the outro and make sense with the storyline."
+      ),
+    })
+    : ChapterIdeaSchema;
+  const schema = shouldTranslate
+    ? ideaSchema.extend({ displayTranslation: ChapterDisplayTranslationSchema.optional() })
+    : ideaSchema;
+
   const chIdea = await generateStructuredData<ChapterIdea>({
     fnName: "genChapterIdea",
-    schema: shouldTranslate ? ChapterIdeaWithTranslationSchema : ChapterIdeaSchema,
+    schema,
     systemMessage: generatorSystemMessage,
     prompt: basePrompt,
     model: "strong",
   })
-  return {
+
+  const result: ChapterIdea = {
     ...chIdea,
     enemyFaction: {
       ...chIdea.enemyFaction,
       name: replaceBadCharacters(chIdea.enemyFaction.name),
       desc: replaceBadCharacters(chIdea.enemyFaction.desc),
+    },
+  };
+
+  // Страховка: даже если модель проигнорировала запрет и вернула выбор
+  // для линейной главы — вырезаем его из канона и из перевода.
+  if (!wantChoice) {
+    delete result.endOfChapterChoice;
+    if (result.displayTranslation) {
+      result.displayTranslation = { ...result.displayTranslation };
+      delete result.displayTranslation.endOfChapterChoice;
     }
   }
+
+  return result;
 }
 
 if (import.meta.main) {
@@ -309,6 +353,7 @@ if (import.meta.main) {
     previousChapterIdeas: [testPrologueChapter.idea],
     choiceQuestion: "What will you do with the captured enemy commander?",
     playerChoice: "Kill him.",
+    nonlinear: true,
   }).then((res) => {
     console.log("Chapter Idea:", JSON.stringify(res, null, 2));
   });

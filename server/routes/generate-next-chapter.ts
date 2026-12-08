@@ -2,7 +2,7 @@ import { createNextChapter, getChapterGenerationProgress } from "../create-next-
 
 export async function handleGenerateNextChapter(req: Request): Promise<Response> {
     try {
-        const { projectName, directory, gameNid, targetLanguage, chapterPrompt } = await req.json();
+        const { projectName, directory, gameNid, targetLanguage, chapterPrompt, nonlinear } = await req.json();
 
         const projectNameEndingInDotLtProj = directory || projectName;
         if (!projectNameEndingInDotLtProj) {
@@ -24,6 +24,7 @@ export async function handleGenerateNextChapter(req: Request): Promise<Response>
             gameNid,
             chapterPrompt,
             targetLanguage,
+            nonlinear: nonlinear === true,
         }).catch((error) => {
             console.error("Error in createNextChapter:", error);
         });

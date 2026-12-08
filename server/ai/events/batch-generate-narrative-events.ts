@@ -306,6 +306,16 @@ async function generateNarrativeBatch(
     bossFightPlayerUnits,
   } = params;
 
+  // Линейность главы: endOfChapterChoice есть только у нелинейных глав.
+  // Линейная — choice-команда не добавляется, и модель не должна подводить
+  // аутро к решению игрока. Нелинейная — команда добавляется кодом ниже.
+  const endChoice = chapterIdea.endOfChapterChoice;
+  const outroLinearityRules = endChoice
+    ? `- Never use command "choice" in outro. The choice command will be added locally after generation.
+- This chapter is NON-LINEAR: the final lines of the outro should naturally set up the decision described in ChapterIdea.endOfChapterChoice (the "choice" command itself is appended automatically).`
+    : `- Never use command "choice" in outro.
+- This chapter is LINEAR: there is NO end-of-chapter choice. Do NOT end the scene with a decision, dilemma, or question posed to the player. Wrap up the chapter's events naturally — a closing beat or a hook toward the next chapter is fine, a branching choice is NOT.`;
+
   const recruitmentPairs = buildRecruitmentPairs(recruitables, recruiters);
   const bossFightPairs = buildBossFightPairs(
     boss,
@@ -400,7 +410,7 @@ OUTRO RULES:
 - Include newNonBattleCharacters mentioned in outro.
 - Do not resurrect dead characters.
 - If outro mentions finding/receiving items or money, add give_item or give_money commands.
-- Never use command "choice" in outro. The choice command will be added locally after generation.
+${outroLinearityRules}
 
 RECRUITMENT CONVERSATION RULES:
 - Return one conversation for each exact key in recruitmentPairs.
@@ -484,21 +494,26 @@ GENERAL:
   const introEvent = await processEventItems(cleanedIntro);
   const outroEventWithItems = await processEventItems(cleanedOutro);
 
+  const outroSourceObjects = outroEventWithItems.sourceObjects.filter(
+    (obj) => obj.command !== "choice"
+  );
+
+  // Добавляем choice ТОЛЬКО для нелинейной главы (endOfChapterChoice присутствует).
+  // Для линейной главы аутро заканчивается без выбора.
+  if (endChoice && endChoice.options.length >= 2) {
+    outroSourceObjects.push({
+      command: "choice",
+      args: [
+        sluggify(endChoice.displayText),
+        "Which will you choose?",
+        endChoice.options.join(","),
+      ],
+    });
+  }
+
   const outroEvent: AIEvent = {
     ...outroEventWithItems,
-    sourceObjects: [
-      ...outroEventWithItems.sourceObjects.filter(
-        (obj) => obj.command !== "choice"
-      ),
-      {
-        command: "choice",
-        args: [
-          sluggify(chapterIdea.endOfChapterChoice.displayText),
-          "Which will you choose?",
-          chapterIdea.endOfChapterChoice.options.join(","),
-        ],
-      },
-    ],
+    sourceObjects: outroSourceObjects,
   };
 
   const recruitmentResult = assembleRecruitmentEvents(

@@ -44,6 +44,10 @@ export interface GameDetailState {
   chapterPromptDraftError: string | null;
   // false = линейная глава (без выбора в конце), true = нелинейная (с выбором)
   chapterNonlinear: boolean;
+  // Значение chapterNonlinear на момент последнего успешного драфта.
+  // Если в review текущее значение отличается — линейность переключили после
+  // драфта: показываем подсказку и разрешаем Re-draft без фидбека.
+  chapterPromptDraftNonlinear: boolean;
   // Фидбек для re-draft (в фазе review)
   chapterPromptReDraftFeedback: string;
 }
@@ -74,6 +78,7 @@ export interface GameDetailActions {
   setChapterPromptDrafting: React.Dispatch<React.SetStateAction<boolean>>;
   setChapterPromptDraftError: React.Dispatch<React.SetStateAction<string | null>>;
   setChapterNonlinear: React.Dispatch<React.SetStateAction<boolean>>;
+  setChapterPromptDraftNonlinear: React.Dispatch<React.SetStateAction<boolean>>;
   setChapterPromptReDraftFeedback: React.Dispatch<React.SetStateAction<string>>;
 
   handlePlay: () => Promise<void>;

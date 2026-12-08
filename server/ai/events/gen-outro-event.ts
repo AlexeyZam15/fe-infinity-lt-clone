@@ -33,8 +33,21 @@ export default async function genOutroEvent({
     ? `This is the prologue outro event. You can include concluding remarks that wrap up the initial story setup as it's the first chapter.`
     : `This is a subsequent chapter's outro event. Summarize and wrap up the chapter's conflict.`;
 
+  // Линейная глава (нет endOfChapterChoice) — выбор не добавляем ни в текст,
+  // ни в команды. Нелинейная — команда choice добавляется кодом ниже автоматически.
+  const endChoice = chapterIdea.endOfChapterChoice;
+  const linearityNote = endChoice
+    ? `This chapter is NON-LINEAR — it ends with a player choice (the "choice" command is appended automatically by the engine):
+- Do NOT include a "choice" command yourself
+- The final lines of the scene should naturally set up the decision described in the Chapter Idea's endOfChapterChoice`
+    : `This chapter is LINEAR — there is NO end-of-chapter choice:
+- Do NOT include any "choice" command
+- Do NOT end the scene with a decision, dilemma, or question posed to the player
+- Wrap up the chapter's events naturally: a closing beat or a hook toward the next chapter is fine, a branching choice is NOT`;
+
   const generatorSystemMessage = `You are a Fire Emblem Fangame Outro Event Writer!
 ${prologueNote}
+${linearityNote}
 
 CRITICAL REQUIREMENT - ITEMS AND MONEY:
 When the outro text mentions characters finding, receiving, or obtaining items or money, you MUST add the appropriate command in your event:
@@ -148,7 +161,7 @@ Tone: ${tone}`;
   // 1) Must not resurrect ACTUAL dead characters from previous chapters or mention them as living.
   // 2) Must only use valid commands ("add_portrait", "speak", "narrate", "remove_portrait").
   // 3) If the chapter idea's intro mentions a 'boss', 'newPlayableUnits', or 'newNonBattleCharacters', ensure they appear in the final event.
-  // 4) PORTRAIT LIMIT CHECK: Never have more than 6 character portraits visible at once. Use remove_portrait 
+  // 4) PORTRAIT LIMIT CHECK: Never have more than 6 character portraits visible at once. Use remove_portrait
   //    when needed and ensure the narrative flow makes sense with characters entering and exiting at appropriate times.
   // 5) CRITICAL SPEAKING CHECK: Verify that EVERY character has an "add_portrait" command BEFORE their first "speak" command.
   //    Characters should never speak if they don't have a portrait on screen yet.
@@ -184,18 +197,22 @@ Tone: ${tone}`;
     model: "strong",
   })
   const eventWithProcessedItems: AIEvent = await processEventItems(event);
-  // Remove "choice" commands from the event
+  // Remove "choice" commands from the event (модель не должна добавлять их сама —
+  // для нелинейных глав команда добавляется кодом ниже, для линейных её быть не должно)
   eventWithProcessedItems.sourceObjects = eventWithProcessedItems.sourceObjects.filter((sourceObject) => sourceObject.command !== "choice");
-  // Add the choice event at the end. Example: `"choice;fates;Who do you side with?;Hoshido,Nohr,Smash",`
-  eventWithProcessedItems.sourceObjects.push({
-    command: "choice",
-    args: [
-      sluggify(chapterIdea.endOfChapterChoice.displayText),
-      "Which will you choose?", // Hard code so it doesn't go over char limit - can't break into new lines
-      // replaceBadCharacters(chapterIdea.endOfChapterChoice.displayText),
-      chapterIdea.endOfChapterChoice.options.join(","),
-    ],
-  });
+  // Добавляем choice ТОЛЬКО для нелинейной главы (endOfChapterChoice присутствует).
+  // Example: `"choice;fates;Who do you side with?;Hoshido,Nohr,Smash",`
+  if (endChoice && endChoice.options.length >= 2) {
+    eventWithProcessedItems.sourceObjects.push({
+      command: "choice",
+      args: [
+        sluggify(endChoice.displayText),
+        "Which will you choose?", // Hard code so it doesn't go over char limit - can't break into new lines
+        // replaceBadCharacters(endChoice.displayText),
+        endChoice.options.join(","),
+      ],
+    });
+  }
   return eventWithProcessedItems;
 }
 

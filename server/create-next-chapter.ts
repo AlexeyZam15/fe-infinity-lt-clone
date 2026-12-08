@@ -194,8 +194,10 @@ export async function createNextChapter(params: {
     gameNid: string;
     chapterPrompt?: string;
     targetLanguage?: string;
+    // false (по умолчанию) = линейная глава без выбора в конце
+    nonlinear?: boolean;
 }): Promise<void> {
-    const { projectNameEndingInDotLtProj, gameNid, chapterPrompt, targetLanguage } = params;
+    const { projectNameEndingInDotLtProj, gameNid, chapterPrompt, targetLanguage, nonlinear = false } = params;
     const logger = getCurrentLogger();
 
     let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -216,7 +218,9 @@ export async function createNextChapter(params: {
 
         const isPrologue = game.chapters.length === 0;
         const chapterNumber = game.chapters.length;
-        const promptKey = (chapterPrompt ?? "").trim();
+        // Линейность — часть ключа кэша: переключение галки инвалидирует старый
+        // pending-результат (в т.ч. старые кэши без суффикса — они не совпадут).
+        const promptKey = `${(chapterPrompt ?? "").trim()}\n[linearity:${nonlinear ? "nonlinear" : "linear"}]`;
 
         setCurrentLogger({ projectName: projectNameEndingInDotLtProj, chapterNumber });
 
@@ -250,6 +254,7 @@ export async function createNextChapter(params: {
                 newlyDeadThisChapter: [],
                 previousChapterMusic: game.previousChapterMusic,
                 chapterPrompt,
+                nonlinear,
                 onProgress: ({ step, message }) => {
                     stopHeartbeat();
                     const uiStep = GEN_STEP_TO_UI[step] ?? 4;
@@ -358,7 +363,7 @@ export async function createNextChapter(params: {
             message: `Error: ${message}`,
             error: true,
         });
-        // pending-кэш НЕ чистим — повторный запуск продолжит с сохранённой главы
+        // pending-кэш НЕ чистим — повторный запуск продолжит с сохранённой главой
         throw error;
     }
 }

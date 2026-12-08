@@ -13,18 +13,24 @@ export default function ChapterPromptDialog({ state, actions }: ChapterPromptDia
         chapterPrompt, chapterPromptDialogOpen, chapterPromptDialogMode,
         chapterPromptDrafting, chapterPromptDraftError, chapterPromptPhase,
         chapterPromptOriginal, chapterPromptReDraftFeedback, data,
+        chapterNonlinear, chapterPromptDraftNonlinear,
     } = state;
     const {
         setChapterPrompt, setChapterPromptDialogOpen, setChapterPromptDraftError,
         handleConfirmNextChapter, handleConfirmRegenerate,
         handleDraftChapterConcept, handleBackToConceptInput,
-        setChapterPromptReDraftFeedback,
+        setChapterPromptReDraftFeedback, setChapterNonlinear,
     } = actions;
 
     const isNext = chapterPromptDialogMode === "next";
     const isPrologue = isNext && !!data?.game && data.game.chapters.length === 0;
     const isReview = chapterPromptPhase === "review";
     const chapterWord = isPrologue ? "prologue" : "chapter";
+
+    // Линейность переключили ПОСЛЕ драфта — драфт-текст может не соответствовать
+    // флагу (есть/нет секция End of Chapter Choice). Рекомендуем Re-draft,
+    // но генерировать напрямую тоже можно: сервер приведёт главу к флагу.
+    const linearityChanged = isReview && chapterNonlinear !== chapterPromptDraftNonlinear;
 
     const title = isPrologue
         ? "Generate Prologue"
@@ -138,6 +144,31 @@ export default function ChapterPromptDialog({ state, actions }: ChapterPromptDia
                                             ? `Edit freely. If you leave the translated text untouched, the English original is used as the blueprint. The AI will build the ${chapterWord} around what you leave here.`
                                             : `"${confirmLabel}" always starts with a structured AI draft of the ${chapterWord} (in your language). You'll review and edit it before the full generation begins.`}
                                     </p>
+
+                                    {/* Линейно / нелинейно: по умолчанию линейная глава.
+                                        Нелинейная = в конце главы игрок получает выбор. */}
+                                    <label className="flex items-start gap-2 cursor-pointer select-none pt-1">
+                                        <input
+                                            type="checkbox"
+                                            checked={chapterNonlinear}
+                                            onChange={(e) => setChapterNonlinear(e.target.checked)}
+                                            className="mt-0.5 h-4 w-4 cursor-pointer accent-primary"
+                                        />
+                                        <span className="text-sm font-medium">
+                                            Non-linear {chapterWord} (player choice at the end)
+                                            <span className="block text-xs font-normal text-muted-foreground">
+                                                Unchecked = linear: the {chapterWord} ends naturally and no end-of-chapter choice is invented.
+                                            </span>
+                                        </span>
+                                    </label>
+
+                                    {linearityChanged && (
+                                        <p className="text-xs text-amber-600">
+                                            Linearity changed since this draft. Click "Re-draft" to update the concept text
+                                            (recommended), or generate directly — the end-of-chapter choice will be{" "}
+                                            {chapterNonlinear ? "added" : "removed"} accordingly.
+                                        </p>
+                                    )}
                                 </div>
                             )}
 
@@ -169,7 +200,7 @@ export default function ChapterPromptDialog({ state, actions }: ChapterPromptDia
                                             <Button
                                                 variant="outline"
                                                 onClick={handleReDraft}
-                                                disabled={!chapterPromptReDraftFeedback.trim()}
+                                                disabled={!chapterPromptReDraftFeedback.trim() && !linearityChanged}
                                             >
                                                 <RefreshCw className="mr-2 h-4 w-4" /> Re-draft
                                             </Button>
