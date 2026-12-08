@@ -8,7 +8,7 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 ├── server/                  # Backend: Deno + TypeScript
 ├── electron/                # Electron-обёртка для десктопа
 ├── landing/                 # Landing page (Next.js)
-├── lt-maker-fork/           # Fork of LT Maker editor (Lex Talionis)
+├── lt-maker-fork/           # Fork of LT Maker editor (Lex Talionis) — отдельный git-репозиторий
 └── README.md
 ```
 
@@ -24,15 +24,16 @@ client/
 │   │   ├── create-story.tsx                     # Форма создания новой игры (с narrativeOverview)
 │   │   ├── settings-page.tsx                    # Настройки (API keys, тема)
 │   │   └── game-detail-page/
-│   │       ├── GameDetailPage.tsx               # Страница деталей игры (показывает narrativeOverview)
-│   │       ├── useGameDetail.ts                 # Хук управления состоянием игры + двухшаговый chapter prompt
-│   │       ├── types.ts                         # Локальные типы страницы (GameDetailState, GameDetailActions)
+│   │       ├── GameDetailPage.tsx               # Страница деталей: Story Overview + WorldLorePanel + Actions + Characters
+│   │       ├── useGameDetail.ts                 # Хук состояния игры + фазовый chapter prompt (input → review) + retry
+│   │       ├── types.ts                         # GameDetailState / GameDetailActions / ChapterPromptPhase
 │   │       └── components/
 │   │           ├── GameDetailHeader.tsx         # Заголовок + обложка
-│   │           ├── GameDetailActions.tsx        # Кнопки: Play, Generate, Delete, Fix, Editor + 2 типа incomplete
+│   │           ├── GameDetailActions.tsx        # Play, Generate, Delete, Fix, Editor + 2 типа incomplete
 │   │           ├── NewGameModal.tsx             # Модалка прогресса создания игры (только мир/персонажи/музыка)
-│   │           ├── ChapterGenerationModal.tsx   # Модалка прогресса генерации главы
-│   │           ├── ChapterPromptDialog.tsx      # 🆕 Двухшаговый редактор концепта главы
+│   │           ├── ChapterGenerationModal.tsx   # Модалка прогресса генерации главы + ошибка + Try Again
+│   │           ├── ChapterPromptDialog.tsx      # Двухфазный редактор концепта: input → review + Re-draft + Back
+│   │           ├── WorldLorePanel.tsx           # 🆕 World & Lore: мир, предыстория, plot directions, заметки, музыка
 │   │           ├── ConfirmDialogs.tsx           # Диалоги подтверждения (delete, regenerate)
 │   │           ├── FixGameBugsDialog.tsx        # Диалог автопочинки через AI
 │   │           ├── CharactersPanel.tsx          # Галерея персонажей с группировкой и резолвом портретов
@@ -42,19 +43,20 @@ client/
 │   │   │   ├── games-grid.tsx                   # Сетка карточек игр (+ incomplete с 2 статусами)
 │   │   │   ├── game-idea-selector.tsx           # Выбор идеи игры
 │   │   │   ├── portrait-image.tsx               # Обёртка для портретов (fallback + единый API)
-│   │   │   ├── chapter-generator-loader.tsx     # Multi-step loader (отдельные шаги для game/chapter mode)
+│   │   │   ├── chapter-generator-loader.tsx     # Multi-step loader (game: 8 шагов / chapter: 17 шагов) + клампинг
+│   │   │   ├── multi-step-loader.tsx            # Базовый лоадер (value = индекс шага с сервера)
 │   │   │   └── ...
-│   │   ├── magicui/                             # Анимации и эффекты
+│   │   ├── magicui/                             # Анимации и эффекты (BlurFade и др.)
 │   │   └── settings/
 │   │       └── api-key-settings.tsx             # Управление API-ключами
 │   ├── lib/
 │   │   ├── api-call.ts                          # HTTP-клиент с авторизацией
-│   │   ├── use-generation-progress.ts           # Хуки polling прогресса
-│   │   ├── use-portrait-frame.ts                # Хук для получения размеров фрейма портрета (HEAD)
+│   │   ├── use-generation-progress.ts           # useGenerationProgress + useGameCreationProgress (polling 1s)
+│   │   ├── use-portrait-frame.ts                # Хук размеров фрейма портрета (HEAD)
 │   │   ├── asset-path.ts                        # Функции путей к ассетам
 │   │   └── game-ideas.ts                        # Пресеты игровых идей
 │   ├── types/
-│   │   └── game.ts                              # Общие типы (Character, PortraitMetadata, UnitData.portrait_nid, Game.narrativeOverview)
+│   │   └── game.ts                              # Game, WorldSummary (+ *_translated), initialGameIdea (+ *_translated), Event._source
 │   ├── App.tsx
 │   └── main.tsx
 ├── package.json
@@ -66,13 +68,43 @@ client/
 
 | Компонент | Функциональность |
 |-----------|-----------------|
-| `games-grid.tsx` | Отображает incomplete-игры с `opacity-60` + жёлтым "interrupted" или синим "awaiting first chapter" |
-| `GameDetailActions.tsx` | Различает 2 incomplete-состояния: Resume Creation (amber) / Generate Prologue (blue) |
-| `ChapterPromptDialog.tsx` | 🆕 Двухшаговый редактор концепта главы: AI генерирует черновик → пользователь редактирует → запускает генерацию |
-| `CharactersPanel.tsx` | 5 цветных секций (Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀), резолв портретов через `unitData.portrait_nid` → `characterIdea.firstName` → `portraitMetadata.originalName` |
-| `CharacterDetailModal.tsx` | Полный просмотр: портрет, статистика, firstSeenAs, death quote |
-| `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />` иконку при отсутствии URL |
-| `chapter-generator-loader.tsx` | Разные шаги для `mode="game"` (8 шагов создания) и `mode="chapter"` (17 шагов генерации) |
+| `games-grid.tsx` | Incomplete-игры с `opacity-60` + жёлтым "interrupted" или синим "awaiting first chapter" |
+| `GameDetailActions.tsx` | 2 incomplete-состояния: Resume Creation (amber) / Generate Prologue (blue) |
+| `GameDetailPage.tsx` | Порядок блоков: Header → Story Overview (`narrativeOverview`) → **World & Lore** → Actions + Characters |
+| `WorldLorePanel.tsx` | 🆕 Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
+| `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
+| `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (продолжение из pending-кэша сервера) |
+| `CharactersPanel.tsx` | 5 секций (Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀), резолв портретов через `unitData.portrait_nid` → `characterIdea.firstName` → `portraitMetadata.originalName` |
+| `CharacterDetailModal.tsx` | Портрет, статистика, firstSeenAs, death quote |
+| `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />` |
+| `chapter-generator-loader.tsx` | `mode="game"` — 8 шагов, `mode="chapter"` — 17 шагов; индекс клампится в `[0, steps.length-1]` |
+
+---
+
+## 🆕 World & Lore Panel (`WorldLorePanel.tsx`)
+
+Показывает **всё, что сгенерировалось на фазе 1** (создание игры, до пролога). Персонажи здесь не отображаются —
+они появляются в `CharactersPanel` после генерации главы.
+
+```text
+World & Lore  [Pre-prologue badge]                        ⌄ (клик по заголовку)
+├── Original title: <game.originalTitle>   (если отличается от title)
+├── 🌍 World            (emerald)  worldName + description
+├── 📜 Backstory        (amber)    initialGameIdea.backstory
+├── 💡 Plot Directions  (purple)   initialGameIdea.plotDirections (список)
+├── 💬 Additional Notes (gray)     initialGameIdea.additionalNotes
+└── 🎵 Main Themes      (rose)     previousChapterMusic.flat() → уникальные, prettifyMusicName()
+```
+
+Правила отображения:
+
+- **Свёрнутость:** раскрыта, пока `chapters.length === 0` (`isPrePrologue`), после генерации пролога — свёрнута.
+- **Пустая панель:** если нет `worldSummary`, `initialGameIdea` и музыки — компонент возвращает `null`.
+- **Переводы:** `LoreText` / `LoreList` показывают `*_translated` основным текстом, английский оригинал — в `<details>`
+  «Original (English)». Для списков перевод сопоставляется **по индексу** с fallback на оригинал пункта.
+- **Прерванное создание:** если `initialGameIdea` нет, а игра ещё pre-prologue — подсказка «resume creation to
+  continue».
+- `prettifyMusicName("memories-of-green")` → `"Memories Of Green"`.
 
 ---
 
@@ -81,57 +113,70 @@ client/
 ```text
 server/
 ├── main.ts                                 # Точка входа, старт HTTP-сервера
-├── server.ts                               # Hono/Oak роутер
+├── server.ts                               # Роутер
 ├── deno.json                               # Tasks: server, test
-├── create-next-chapter.ts                  # Генерация следующей главы с переводом
+├── create-next-chapter.ts                  # 🔑 Пайплайн главы: gen → pending-кэш → перевод → запись → БД → runGame
+├── run-game.ts                             # Запуск движка (fire-and-forget)
+├── run-editor.ts                           # Запуск LT Maker (fire-and-forget)
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
 │
-├── routes/                                 # HTTP endpoints
+├── routes/
 │   ├── index.ts                            # Главный роутер
-│   ├── create-game.ts                      # POST /create-game, POST /resume-game
+│   ├── create-game.ts                      # POST /create-game, POST /resume-game (+ checkpoint'ы, прогресс, ошибки)
 │   ├── get-portrait.ts                     # GET /portraits/:name?unitNid=X (серверный кроп 96×80)
 │   ├── generate-next-chapter.ts            # POST /generate-next-chapter
-│   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter
-│   ├── draft-chapter-idea.ts               # 🆕 POST /draft-chapter-idea (быстрый LLM-вызов ChapterIdea)
-│   ├── run-game.ts                         # POST /run-game (fire-and-forget)
-│   ├── run-editor.ts                       # POST /run-editor (LT Maker, fire-and-forget)
+│   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter (снос уровня/событий/stub/suspend → createNextChapter)
+│   ├── draft-chapter-idea.ts               # POST /draft-chapter-idea (ChapterIdea + displayTranslation, feedback)
+│   ├── run-game.ts                         # POST /run-game
+│   ├── run-editor.ts                       # POST /run-editor
 │   ├── delete-game.ts                      # POST /delete-game
-│   ├── repair-game.ts                      # POST /repair-game (AI-автопочинка)
+│   ├── repair-game.ts                      # POST /repair-game
 │   ├── translate-locale.ts                 # POST /translate-locale
 │   ├── translate-json.ts                   # POST /translate-json
 │   └── generation-progress.ts              # GET /generation-progress, /game-creation-progress
 │
-├── ai/                                     # AI-логика (все LLM-запросы и эвристики)
-│   ├── gen-game-idea.ts                    # Генерация идеи игры (с narrativeOverview)
-│   ├── gen-world-summary.ts                # Генерация описания мира
-│   ├── gen-chapter-idea.ts                 # Генерация ChapterIdea (используется и в draft и в full)
+├── ai/
+│   ├── gen-game-idea.ts                    # Генерация идеи игры
+│   ├── gen-world-summary.ts                # Описание мира (+ *_translated)
+│   ├── gen-initial-game-idea.ts            # Начальная концепция (+ *_translated), narrativeOverview = PRIMARY BLUEPRINT
+│   ├── gen-chapter-idea.ts                 # 🔑 ChapterIdea: chapterPrompt + feedback + displayTranslation в том же ответе
 │   ├── gen-chapter.ts                      # Реэкспорт gen-chapter/gen-chapter.ts
-│   ├── gen-initial-game-idea.ts            # Начальная концепция
-│   ├── gen-villager-dialogue.ts            # Один диалог жителя
+│   ├── gen-and-save-title-image.ts         # Генерация обложки
+│   ├── gen-villager-dialogue.ts
 │   ├── gen-villager-dialogues-batch.ts     # Batch диалогов (~75% экономии токенов)
-│   ├── translate-strings.ts                # Пакетный перевод строк
+│   ├── translate-strings.ts                # Пакетный перевод строк (используется для событий главы)
 │   ├── translate-locale.ts                 # Перевод .pot файлов
-│   ├── choose-top-level-music.ts           # Выбор музыки топ-уровня
-│   ├── choose-portrait.ts                  # Семантический подбор портрета (LLM)
-│   ├── score-portrait-match.ts             # Детерминированный эвристический скоринг портретов
-│   ├── choose-portraits.ts                 # Batch подбор портретов для главы
-│   ├── repair-game.ts                      # AI-анализ и починка багов
-│   ├── test-monster-portraits.ts           # Тесты подбора портретов для монстров (orc, goblin)
+│   ├── choose-top-level-music.ts
+│   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
+│   ├── repair-game.ts
+│   ├── test-monster-portraits.ts
+│   │
+│   ├── lib/
+│   │   ├── generate-structured-data.ts     # Единая точка structured-output вызовов (model: "strong" | ...)
+│   │   └── generator-checker.ts            # genAndCheck (валидация/ретраи)
+│   │
+│   ├── validators/
+│   │   ├── validate-character-mentions.ts
+│   │   ├── validate-distinct-new-characters.ts
+│   │   ├── validate-no-reintroduced-characters.ts
+│   │   └── validate-player-in-intro.ts
+│   │
+│   ├── types/
+│   │   ├── chapter-idea.ts                 # 🔑 ChapterIdeaSchema + ChapterDisplayTranslationSchema + WithTranslation
+│   │   ├── initial-game-idea.ts            # backstory / plotDirections / additionalNotes (+ *_translated)
+│   │   ├── world-summary.ts                # worldName / description (+ *_translated)
+│   │   ├── character-idea.ts
+│   │   └── enemy-faction.ts
 │   │
 │   ├── gen-chapter/
-│   │   ├── gen-chapter.ts                  # Оркестратор полной генерации главы
-│   │   ├── types.ts                        # GenChapterParams (включает chapterPrompt)
+│   │   ├── gen-chapter.ts                  # Оркестратор → GenChapterResult { chapter, usedPortraits, musicToCopy }
+│   │   ├── types.ts                        # GenChapterParams (chapterPrompt), GenChapterResult
 │   │   ├── build-level.ts                  # Определение protagonistNid
 │   │   └── build-new-characters.ts         # Сборка Character[] с portraitMetadata
 │   │
 │   ├── level/
-│   │   ├── assemble-level.ts               # Принимает protagonistNid → level.party
-│   │   └── unit-placement/
-│   │       ├── gen-boss-and-player-and-recruitable-unit-coords.ts
-│   │       ├── assemble-unit-placement.ts
-│   │       ├── correct-unit-placement.ts
-│   │       ├── get-player-unit-placement.ts
-│   │       └── get-terrain-grid-size.ts
+│   │   ├── assemble-level.ts
+│   │   └── unit-placement/…
 │   │
 │   └── events/
 │       ├── gen-intro-event.ts
@@ -139,96 +184,59 @@ server/
 │       └── convert-ai-event-to-event.ts
 │
 ├── portrait-processing/                    # Обработка портретов
-│   ├── all-portrait-options.ts             # 🔑 TypeScript массив PortraitMetadata[] (ИСТОЧНИК ПРАВДЫ)
-│   ├── process-all-portraits.ts
-│   ├── gen-portrait-metadata.ts
-│   ├── replace-background-color-in-portraits.ts
-│   ├── save-vectors-for-all-portraits.ts
-│   ├── auto-frame-portrait.ts
-│   ├── extract-creators.ts
-│   ├── manage-portrait-checkpoints.ts
-│   ├── portrait-metadata-checkpoint.ts
-│   ├── get-all-portrait-paths.ts
-│   ├── write-all-portrait-options.ts
-│   ├── test-portrait-checkpoint.ts
-│   └── test-write-all-portraits-to-test-game.ts
+│   ├── all-portrait-options.ts             # 🔑 PortraitMetadata[] (ИСТОЧНИК ПРАВДЫ)
+│   ├── process-all-portraits.ts / gen-portrait-metadata.ts
+│   ├── replace-background-color-in-portraits.ts / auto-frame-portrait.ts
+│   ├── save-vectors-for-all-portraits.ts / write-all-portrait-options.ts
+│   ├── manage-portrait-checkpoints.ts / portrait-metadata-checkpoint.ts
+│   └── get-all-portrait-paths.ts / extract-creators.ts / test-*.ts
 │
-├── map-processing/
-│   └── lib/
-│       └── save-vectors-for-all-maps.ts
-│
-├── music-processing/
-│   └── save-vectors-for-songs.ts
-│
-├── scene-background-processing/
-│   └── save-vectors-for-all-scene-backgrounds.ts
-│
+├── map-processing/lib/save-vectors-for-all-maps.ts
+├── music-processing/save-vectors-for-songs.ts
+├── scene-background-processing/save-vectors-for-all-scene-backgrounds.ts
 ├── map-region-processing/
 │   ├── get-houses-and-villages-for-map.ts
 │   └── get-house-and-village-events-and-regions.ts
 │
-├── vector-db/                              # Векторная БД для similarity search
-│   ├── similarity-search.ts
-│   ├── create-embedding.ts
-│   ├── generate-and-store-vector.ts
-│   ├── vector-store.ts
-│   ├── init.ts
-│   ├── init-electron.ts
-│   ├── seed-vectors.ts
-│   ├── save-vectors-for-portraits.ts
-│   ├── save-vectors-for-items.ts
-│   ├── save-vectors-for-maps.ts
-│   ├── save-vectors-for-music.ts
-│   ├── types/
-│   │   └── vector-type.ts
+├── vector-db/
+│   ├── similarity-search.ts / create-embedding.ts / generate-and-store-vector.ts
+│   ├── vector-store.ts / init.ts / init-electron.ts / seed-vectors.ts
+│   ├── save-vectors-for-{portraits,items,maps,music}.ts
+│   ├── types/vector-type.ts
 │   ├── data/                               # Runtime data (рабочие копии)
-│   │   ├── portraits-male.json    (11.7 MB)
-│   │   └── portraits-female.json  (7.6 MB)
 │   └── seed-data/                          # Seed data (исходники для git)
-│       ├── items.json              (36 KB)
-│       ├── maps.json               (4.8 MB)
-│       ├── music.json              (6.2 MB)
-│       ├── portraits-female.json   (7.6 MB)
-│       ├── portraits-male.json     (11.7 MB)
-│       └── scene-backgrounds.json  (18.6 MB)
 │
 ├── data/                                   # Runtime данные и checkpoint'ы
-│   └── portrait-checkpoints/
-│       └── portrait-metadata.json (125 KB)
+│   ├── portrait-checkpoints/portrait-metadata.json (125 KB)
+│   └── pending-chapters/                   # 🆕 <gameNid>.json — кэш сгенерированной главы для resume
 │
 ├── game-engine-io/
-│   ├── initialize-project.ts               # Использует originalTitle для slug
-│   ├── write-chapter/write-chapter.ts
-│   └── read-or-create-json.ts
+│   ├── initialize-project.ts               # Slug из originalTitle
+│   ├── save-default-title-image.ts
+│   ├── delete-suspend-save.ts
+│   ├── read-or-create-json.ts
+│   └── write-chapter/
+│       ├── write-chapter.ts
+│       ├── write-stub-chapter.ts           # Stub главы N+1 после пролога
+│       ├── remove-level.ts / remove-events.ts
+│       └── remove-stub-level.ts / remove-stub-event.ts
 │
 ├── types/
+│   ├── game.ts / chapter.ts / dead-character-record.ts
 │   ├── events/event.ts
-│   ├── game.ts                             # Game (с narrativeOverview)
-│   ├── chapter.ts
 │   ├── character/character.ts
 │   └── portraits/portrait-metadata.ts
 │
-├── db/
-│   └── games.ts                            # SQLite база игр (включая narrative_overview)
+├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.)
 │
 ├── lib/
-│   ├── short-uuid.ts
-│   ├── sluggify.ts                         # Slug только из ASCII → использовать originalTitle
-│   └── current-logger.ts
+│   ├── short-uuid.ts / sluggify.ts
+│   ├── current-logger.ts                   # setCurrentLogger({ projectName, chapterNumber })
+│   ├── friendly-error.ts                   # 🆕 toFriendlyError → { title, description } для UI
+│   ├── remove-existing-game.ts
+│   └── formatting/replace-bad-characters.ts
 │
-├── assets/
-│   ├── portraits/                          # ~200+ пользовательских PNG-портретов
-│   ├── generic-portraits/                  # Стандартные fallback (Man1, Woman1, OldMan1...)
-│   ├── default-title-background/
-│   ├── items/
-│   ├── maps/
-│   ├── music/
-│   ├── scene-backgrounds/
-│   ├── test/
-│   ├── tiled-tilesets/
-│   └── tilesets/
-│
-└── create-next-chapter.ts
+└── assets/                                 # portraits, generic-portraits, maps, music, items, tilesets, …
 ```
 
 ---
@@ -240,71 +248,44 @@ server/
 ```text
 1️⃣ ИСТОЧНИК ПРАВДЫ (TypeScript, человекочитаемый)
    📄 server/portrait-processing/all-portrait-options.ts (114 KB)
-   └─ Массив PortraitMetadata[] с полями:
-      originalName, gender, age, species, skinColor, hairColor, eyeColor, vibe,
-      clothing, headgear, accessories, distinctiveFeatures, blinkingOffset, smilingOffset
-   └─ Сюда добавляются новые портреты при разработке
-   └─ Используется для кодогенерации JSON файлов
+   └─ Массив PortraitMetadata[]: originalName, gender, age, species, skinColor, hairColor,
+      eyeColor, vibe, clothing, headgear, accessories, distinctiveFeatures,
+      blinkingOffset, smilingOffset
 
               │
               ▼ OpenAI Embeddings API
 
 2️⃣ CHECKPOINT (кэшированные AI-метаданные)
    📄 server/data/portrait-checkpoints/portrait-metadata.json (125 KB)
-   └─ Результат AI-анализа всех PNG через gen-portrait-metadata.ts
-   └─ Управляется через portrait-metadata-checkpoint.ts
 
               │
               ▼ Векторизация через create-embedding.ts
 
 3️⃣ SEED DATA (исходные векторы в git)
-   📁 server/vector-db/seed-data/
-   ├─ portraits-male.json    (11.7 MB, ~100 портретов)
-   └─ portraits-female.json  (7.6 MB, ~100 портретов)
-   └─ Формат: [{ name, metadata, vector: [0.12, -0.34, ...] }]
+   📁 server/vector-db/seed-data/portraits-{male,female}.json
 
               │
               ▼ Копируются в data/ при старте
 
 4️⃣ RUNTIME DATA (рабочие копии для similarity search)
-   📁 server/vector-db/data/
-   ├─ portraits-male.json    (11.7 MB)
-   └─ portraits-female.json  (7.6 MB)
-   └─ Загружаются в in-memory storage через vector-store.ts
+   📁 server/vector-db/data/ → in-memory storage (vector-store.ts)
 ```
 
 ### Конвейер 2: Runtime resolution (при запросе портрета)
 
 ```text
-┌─────────────────────────────────────────────────────────────────┐
-│ Браузер                                                         │
-│ GET /portraits/Snirk.png?unitNid=Snirk&v=1733525443210          │
-└──────────────────────┬──────────────────────────────────────────┘
-                       ▼
-┌─────────────────────────────────────────────────────────────────┐
-│ server/routes/get-portrait.ts                                   │
-│                                                                 │
-│ 1. Резолв через units.json:                                     │
-│    📄 lt-maker-fork/_-.ltproj/game_data/units.json              │
-│    Находит: { nid: "Snirk", portrait_nid: "orc_portrait_gba" }  │
-│                                                                 │
-│ 2. Поиск PNG в проектах LT Maker:                               │
-│    📁 lt-maker-fork/*/resources/portraits/orc_portrait_gba.png  │
-│    Fallback: server/assets/portraits/                           │
-│                                                                 │
-│ 3. Чтение PNG header → детект атласа (width/height > 1.3)      │
-│                                                                 │
-│ 4. Серверный кроп через imagescript:                            │
-│    Исходный атлас: 128×112 (несколько фреймов)                  │
-│    Видимая область: 96×80 (левый верхний угол, как в игре)      │
-│                                                                 │
-│ 5. Возврат single-frame PNG с ETag + Last-Modified              │
-└─────────────────────────────────────────────────────────────────┘
+GET /portraits/Snirk.png?unitNid=Snirk&v=1733525443210
+        ▼
+server/routes/get-portrait.ts
+ 1. Резолв через units.json → { nid: "Snirk", portrait_nid: "orc_portrait_gba" }
+ 2. Поиск PNG в проектах LT Maker → fallback server/assets/portraits/
+ 3. Чтение PNG header → детект атласа (width/height > 1.3)
+ 4. Серверный кроп imagescript: 128×112 → 96×80 (левый верхний угол)
+ 5. Single-frame PNG + ETag + Last-Modified
 ```
 
-**Почему так:** Lex Talionis использует атласы 128×112 с несколькими выражениями лица (main, blink, talk, smile), но на
-экране показывает только область 96×80 из левого верхнего угла. Сервер делает то же самое кропом, чтобы сайт показывал
-ровно то же, что и игра.
+**Почему так:** Lex Talionis использует атласы 128×112 (main, blink, talk, smile), но показывает область 96×80 из
+левого верхнего угла. Сервер повторяет это кропом, чтобы сайт показывал ровно то же, что и игра.
 
 ### Приоритет имён портретов на клиенте (CharactersPanel.tsx)
 
@@ -317,16 +298,13 @@ function getPortraitUrl(character: Character): string {
     character.portraitMetadata?.originalName ||    // 3. Fallback из AI БД
     character.unitData?.nid ||                     // 4. Последний fallback
     "Unknown";
-  
+
   return `/portraits/${encodeURIComponent(portraitName)}.png?unitNid=${encodeURIComponent(unitNid)}&v=${sessionVersion}`;
 }
 ```
 
-**Зачем `?unitNid=`:** Позволяет серверу прочитать `units.json` и найти реальное имя файла, если клиентская БД
-устарела (например, пользователь переназначил портрет в LT Maker).
-
-**Зачем `?v=timestamp`:** Cache-busting — `sessionVersion = Date.now()` генерируется при монтировании компонента,
-обеспечивает свежий запрос после hard-refresh.
+**`?unitNid=`** — сервер читает `units.json` и находит реальное имя файла, если клиентская БД устарела.
+**`?v=timestamp`** — cache-busting (`sessionVersion = Date.now()` при монтировании).
 
 ---
 
@@ -346,7 +324,7 @@ electron/
 ```text
 landing/
 ├── app/
-│   ├── page.tsx                               # Главная landing page
+│   ├── page.tsx
 │   └── layout.tsx
 └── package.json
 ```
@@ -355,7 +333,7 @@ landing/
 
 ## 5. **LT Maker Fork (`lt-maker-fork/`)** — Редактор Lex Talionis
 
-Форк LT Maker (редактор для движка Lex Talionis), используемый для:
+Форк LT Maker, используемый для:
 
 - Открытия проектов через `POST /run-editor`
 - Тестирования сгенерированных глав
@@ -363,21 +341,36 @@ landing/
 
 ```text
 lt-maker-fork/
+├── app/editor/main_editor.py                  # 🔑 Главное окно редактора (изменён: поддержка проектов без глав)
 ├── default.ltproj/                            # Шаблон проекта по умолчанию
 ├── testing_proj.ltproj/                       # Тестовый проект
 ├── autosave_-.ltproj/                         # Автосохранения
 ├── _-.ltproj/                                 # Активный проект (основной источник портретов)
 ├── *.ltproj/                                  # Сгенерированные игровые проекты
 │   ├── game_data/
-│   │   ├── units.json                         # 🔑 Юниты с portrait_nid (источник правды для резолва)
+│   │   ├── units.json                         # 🔑 portrait_nid — источник правды для резолва
 │   │   ├── levels.json
 │   │   └── events.json
-│   └── resources/portraits/                   # PNG-файлы портретов (актуальные версии)
+│   └── resources/portraits/
 └── ...
 ```
 
-**Важно:** Когда пользователь в LT Maker переназначает портрет юниту, меняется поле `portrait_nid` в `units.json`. Игра
-и сайт после этого используют новое имя файла.
+**Важно:** когда пользователь переназначает портрет юниту в LT Maker, меняется `portrait_nid` в `units.json` — игра и
+сайт после этого используют новое имя файла.
+
+### 🆕 Проекты без глав (pre-prologue) — `app/editor/main_editor.py`
+
+С Вариантом B сервер создаёт проект **без единого уровня** до генерации пролога. Редактор теперь это переживает:
+
+| Место | Было | Стало |
+|-------|------|-------|
+| `__init__` | `if len(DB.levels) == 0: self.level_menu.create_initial_level()` + выбор `DB.levels[0].nid` | Только `self.auto_open(project_path)`. Фолбэк удалён: у `MainEditor` **нет** атрибута `level_menu` → `AttributeError` на любом пустом проекте |
+| `_open()` | Безусловный broadcast `selected_level = DB.levels[0].nid` | `if DB.levels:` → broadcast; иначе статус-бар «no chapters yet», **без** broadcast `selected_level`/`ui_refresh_signal` (подписчики вроде `region_painter_menu.set_current_level` падают на `None`) |
+| `_open()` | Test-экшены всегда активны | `has_levels = len(DB.levels) > 0` → `test_current_act` / `test_load_act` / `test_full_act` включаются только при наличии глав |
+| `new()` | Безусловный `DB.levels[0].nid` | Выбор первого уровня только `if DB.levels` |
+| `test_play_current` / `test_play` / `test_play_load` | Падали на пустом проекте | Guard `if not DB.levels:` → `QMessageBox.warning("No Chapters", "…Generate the prologue before testing.")` + `return` |
+
+**Принцип:** редактор **не создаёт уровни сам** — нумерация глав принадлежит серверу.
 
 ---
 
@@ -388,61 +381,41 @@ lt-maker-fork/
 | Method | Path | Description |
 |--------|------|-------------|
 | `GET` | `/games` | Список всех игр |
-| `GET` | `/games/:nid` | Детали конкретной игры |
-| `POST` | `/create-game` | Создание новой игры (принимает `originalTitle`, `narrativeOverview`) |
-| `POST` | `/resume-game` | Возобновление incomplete игры |
-| `POST` | `/generate-next-chapter` | Генерация следующей главы (принимает `chapterPrompt`) |
-| `POST` | `/regenerate-current-chapter` | Перегенерация текущей главы (принимает `chapterPrompt`) |
-| `POST` | `/draft-chapter-idea` | 🆕 Быстрая генерация черновика ChapterIdea для редактирования |
+| `GET` | `/games/:nid` | Детали игры (+ `creationError`, если создание упало) |
+| `POST` | `/create-game` | Создание игры: `title`, `originalTitle`, `description`, `narrativeOverview`, `tone`, `targetLanguage` |
+| `POST` | `/resume-game` | Возобновление incomplete игры по `gameNid` (пропуск сохранённых checkpoint'ов) |
+| `POST` | `/generate-next-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage }` |
+| `POST` | `/regenerate-current-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage }` |
+| `POST` | `/draft-chapter-idea` | `{ gameNid, mode: "next"\|"regenerate", chapterPrompt?, targetLanguage?, feedback? }` → `{ draftText, draftTextOriginal, chapterNumber }` |
+| `POST` | `/test-chapter-generation` | `{ gameNid }` — тестовая генерация (используется `handleTestGeneration`) |
 | `POST` | `/delete-game` | Удаление игры |
 
 ### Game Actions
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/run-game` | Запуск Lex Talionis (fire-and-forget, не блокирует UI) |
-| `POST` | `/run-editor` | Открытие LT Maker (fire-and-forget) |
+| `POST` | `/run-game` | Запуск Lex Talionis (fire-and-forget) |
+| `POST` | `/run-editor` | Открытие LT Maker (fire-and-forget, работает и для проекта без глав) |
 | `POST` | `/repair-game` | AI-автопочинка багов |
 | `POST` | `/translate-locale` | Перевод всех строк |
-| `GET` | `/portraits/:name?unitNid=X&v=T` | Серверный кроп PNG-атласа 128×112 → 96×80 с резолвом через units.json |
+| `GET` | `/portraits/:name?unitNid=X&v=T` | Кроп атласа 128×112 → 96×80 с резолвом через units.json |
 
 ### Progress
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/generation-progress?gameNid=X` | Прогресс генерации главы |
-| `GET` | `/game-creation-progress?gameNid=X` | Прогресс создания игры |
+| `GET` | `/generation-progress?gameNid=X` | `{ progress: { step, message, error? } }`; `step: -1` + `error: true` = провал |
+| `GET` | `/game-creation-progress?gameNid=X` | То же для создания игры (шаги 0–7) |
 
 ---
 
 ## 🎯 GET /portraits/:name — детальная логика
 
-**Endpoint:** `GET /portraits/:name?unitNid=X&v=timestamp`
-
-**Pipeline:**
-
-1. **Резолв имени файла:**
-    - Если передан `unitNid`, читает `lt-maker-fork/*/game_data/units.json`
-    - Находит юнита по `nid` → берёт `portrait_nid` (источник правды для игры)
-    - Иначе использует имя из URL
-
-2. **Поиск PNG (приоритет):**
-    - 🥇 `lt-maker-fork/<project>.ltproj/resources/portraits/<name>.png` (актуальные версии из редактора)
-    - 🥈 `server/assets/portraits/<name>.png` (общий пул от AI)
-    - 🥉 Прозрачный 1×1 PNG как 404 fallback
-
-3. **Серверный кроп:**
-    - Чтение PNG header → размеры (без декодирования всего файла)
-    - Если `width / height > 1.3` → это атлас с несколькими фреймами
-    - Через `imagescript` вырезает область **96×80** из левого верхнего угла (0,0)
-    - Возвращает single-frame PNG
-
-4. **Кэширование:**
-    - `ETag` на основе `mtime + размер`
-    - `Cache-Control: no-cache, must-revalidate, max-age=0`
-    - 304 Not Modified при совпадении `If-None-Match`
-
-**Пример лога:**
+1. **Резолв имени файла:** по `unitNid` читает `lt-maker-fork/*/game_data/units.json` → `portrait_nid`; иначе имя из
+   URL.
+2. **Поиск PNG:** 🥇 `<project>.ltproj/resources/portraits/` → 🥈 `server/assets/portraits/` → 🥉 прозрачный 1×1.
+3. **Кроп:** PNG header → если `width/height > 1.3`, `imagescript` вырезает **96×80** из (0,0).
+4. **Кэш:** `ETag` (mtime + размер), `Cache-Control: no-cache, must-revalidate, max-age=0`, 304 при `If-None-Match`.
 
 ```text
 [get-portrait] 🎯 Snirk → orc_portrait_gba (from _-.ltproj)
@@ -454,103 +427,224 @@ lt-maker-fork/
 
 ## 🧠 AI Pipeline: создание игры (Вариант B)
 
-Создание игры разделено на две фазы. Первая фаза — автоматическая подготовка мира, вторая — генерация пролога по клику
-пользователя.
+Создание игры разделено на две фазы: автоматическая подготовка мира и генерация пролога по клику пользователя.
 
 ```text
-=== ФАЗА 1: _runGameCreationPipeline (автоматически) ===
+=== ФАЗА 1: _runGameCreationPipeline (автоматически, server/routes/create-game.ts) ===
 
-1. INITIALIZE_PROJECT      → initialize-project.ts
-   └─ использует originalTitle для slug (NID, путь проекта)
-   └─ title (переведённый) сохраняется в БД как отображаемое имя
+0. INITIALIZE_PROJECT      → initialize-project.ts
+   └─ slug/NID/путь из originalTitle; title (переведённый) — отображаемое имя
+   └─ insertGame(partialGame) с chapters: [], characters: []
 
-2. CREATE_WORLD            → gen-world-summary.ts
-   └─ принимает narrativeOverview как основной источник
-   └─ checkpoint: game.worldSummary
+1. CREATE_WORLD            → gen-world-summary.ts
+   └─ worldDescription = narrativeOverview?.trim() || description
+   └─ checkpoint: game.worldSummary (+ *_translated)
 
-3. SELECT_MUSIC            → choose-top-level-music.ts
-   └─ выбирает main theme + game over music
-   └─ (UI шаг без задержки)
+2. SELECT_MUSIC            → (UI-шаг)
+3. DESIGN_WORLD_MAP        → choose-top-level-music.ts
+   └─ checkpoint: game.previousChapterMusic = [topLevelMusics]
 
-4. DESIGN_WORLD_MAP        → choose-top-level-music.ts
-   └─ checkpoint: game.previousChapterMusic
+4. GENERATE_STORYLINE      → gen-initial-game-idea.ts
+   └─ narrativeOverview = PRIMARY BLUEPRINT; 4–7 playable characterIdeas
+   └─ checkpoint: game.initialGameIdea (+ *_translated)
 
-5. GENERATE_STORYLINE      → gen-initial-game-idea.ts
-   └─ принимает narrativeOverview для влияния на персонажей
-   └─ checkpoint: game.initialGameIdea
-   └─ includes: characterIdeas[]
+5. SETUP_CONDITIONS        → пауза 1s
+6. CREATE_TITLE_IMAGE      → gen-and-save-title-image.ts / saveDefaultTitleImage
+   └─ ⚠️ handleCreateGame принудительно ставит body.generateCustomImage = false → всегда default-обложка
 
-6. SETUP_CONDITIONS        → задержка 1s
-   └─ пауза перед созданием артефактов
+7. FINALIZE                → insertGame(updatedGame)
+   └─ chapters: [], characters: [] — пролога НЕТ
+   └─ runGame НЕ запускается; прогресс удаляется через 5s
 
-7. CREATE_TITLE_IMAGE      → gen-and-save-title-image.ts / saveDefaultTitleImage
-   └─ генерирует или копирует обложку
+=== ФАЗА 2: пользователь жмёт "Generate Prologue" ===
 
-8. FINALIZE                → insertGame(...)
-   └─ сохраняет игру с chapters: [], characters: []
-   └─ НЕ запускает runGame — ждёт клика пользователя
+8. POST /draft-chapter-idea  → genChapterIdea (1 LLM-вызов, chapterNumber = 0)
+   └─ { draftText, draftTextOriginal, chapterNumber } → ChapterPromptDialog (фаза review)
 
-=== ФАЗА 2: Пользователь нажимает "Generate Prologue" ===
-
-9. POST /draft-chapter-idea  → draft-chapter-idea.ts
-   └─ быстрый LLM-вызов → возвращает draftText
-   └─ открывается ChapterPromptDialog для редактирования
-
-10. POST /generate-next-chapter → create-next-chapter.ts
-    └─ gen-chapter.ts (chapter 0, принимает chapterPrompt)
-    └─ build-level.ts определяет protagonistNid
-    └─ writeChapter + writeStubChapter(1)
-    └─ runGame(project) ← автозапуск игры
+9. POST /generate-next-chapter → createNextChapter
+   └─ genChapter → pending-кэш → перевод событий → writeChapter + writeStubChapter(1)
+   └─ runGame(project) ← автозапуск только для пролога
 ```
+
+**Resume:** `handleResumeGame` собирает `resumeData` из `worldSummary`, `initialGameIdea`,
+`previousChapterMusic.flat()` и пропускает уже заполненные шаги. Ошибка создания хранится в `gameCreationErrors` и
+отдаётся клиенту как `creationError`.
 
 ---
 
-## ✏️ Двухшаговый процесс генерации главы
+## ✏️ Генерация главы: input → review → generation
 
-Чтобы дать пользователю контроль над сюжетом каждой главы, используется двухшаговый процесс:
+Пропустить структурный AI-драфт **нельзя**: полная генерация разрешена только из фазы `review`.
 
 ```text
 ┌──────────────────────────────────────────────────────────────────┐
-│ Шаг 1: Пользователь жмёт "Generate Next Chapter"                 │
-│         (или "Generate Prologue" для incomplete игры)            │
+│ Шаг 1: "Generate Next Chapter" / "Generate Prologue" / Regenerate│
+│         handleOpenChapterPromptDialog(mode) → фаза "input"       │
+│         (никаких авто-запросов к AI при открытии)                │
 └──────────────────────┬───────────────────────────────────────────┘
                        ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│ Шаг 2: Клиент показывает ChapterPromptDialog + спиннер           │
-│         POST /draft-chapter-idea { gameNid, mode: "next" }       │
+│ Шаг 2: textarea — СВОЙ концепт (опционально, любой язык)         │
+│         Кнопка Generate → handleDraftChapterConcept()            │
+│         POST /draft-chapter-idea { gameNid, mode, chapterPrompt, │
+│                                    targetLanguage, feedback? }   │
 └──────────────────────┬───────────────────────────────────────────┘
                        ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│ Сервер: genChapterIdea() — ОДИН LLM-вызов, только ChapterIdea    │
-│         БЕЗ уровня, юнитов, событий, портретов, музыки           │
-│         Возвращает: { draftText, chapterNumber, rawIdea }        │
+│ Сервер: genChapterIdea() — ОДИН LLM-вызов (model: "strong")      │
+│   • chapterPrompt → PRIMARY BLUEPRINT (не пересказывается)       │
+│   • feedback → директива правок предыдущего драфта               │
+│   • targetLanguage → displayTranslation в ТОМ ЖЕ ответе          │
+│   • БЕЗ уровня, юнитов, событий, портретов, музыки               │
+│   → formatDraftText → { draftText, draftTextOriginal }           │
 └──────────────────────┬───────────────────────────────────────────┘
                        ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│ Шаг 3: Клиент заполняет textarea отформатированным текстом       │
-│         (# Chapter N: Title, ## Intro, ## Battle, ## Boss, ...)  │
-│         Пользователь редактирует как хочет                       │
+│ Шаг 3: фаза "review" — редактируемый структурированный текст     │
+│   # Chapter N: Title / ## Intro / ## Battle / ## Boss /          │
+│   ## Enemy Faction / ## New Playable Characters /                │
+│   ## Non-Battle Characters / ## Outro / ## End of Chapter Choice │
+│   • <details> "Original (English) — canonical blueprint"         │
+│   • Back → возврат к своему концепту (chapterPromptUserConcept)  │
+│   • Re-draft (активен только при непустом фидбеке) → новый драфт │
 └──────────────────────┬───────────────────────────────────────────┘
                        ▼
 ┌──────────────────────────────────────────────────────────────────┐
-│ Шаг 4: Пользователь жмёт "Generate Chapter"                      │
-│         POST /generate-next-chapter                              │
-│         { gameNid, chapterPrompt: <edited text>, targetLanguage }│
-└──────────────────────┬───────────────────────────────────────────┘
-                       ▼
-┌──────────────────────────────────────────────────────────────────┐
-│ Сервер: полная генерация через genChapter()                      │
-│   → genChapterIdea использует chapterPrompt как PRIMARY BLUEPRINT│
-│   → createUnitDatas, chooseMapAndMusic, batchGenerateNarrative   │
-│   → writeChapter → run-game                                      │
+│ Шаг 4: Generate → resolveChapterBlueprint() → POST               │
+│         /generate-next-chapter или /regenerate-current-chapter   │
+│   → genChapter() → writeChapter → run-game                       │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
+### `resolveChapterBlueprint()` — что уходит в полную генерацию
+
+| Ситуация | Blueprint |
+|----------|-----------|
+| `review`, текст не изменён (`=== chapterPromptDraftText.trim()`) | `chapterPromptOriginal` — английский канон |
+| `review`, текст отредактирован | Отредактированный текст (на любом языке) |
+| `input` | Свой концепт или `undefined` (на практике из input генерация не запускается) |
+
+### Guard'ы в confirm-хендлерах
+
+`handleConfirmNextChapter` / `handleConfirmRegenerate`: если `chapterPromptPhase !== "review"` — вместо генерации
+открывают диалог и вызывают `handleDraftChapterConcept(undefined, mode)` (`modeOverride` нужен, т.к. state-режим ещё
+не обновился).
+
 ### Ключевые правила для `chapterPrompt`
 
-- **НЕ пересказывается** в тексте главы — AI следует ему молча, как будто это её собственный план
-- **PRIMARY BLUEPRINT** — AI не должен заменять пользовательскую идею своей
-- Допустимые отклонения: только для исправления логических противоречий с миром или заполнения пробелов
+- **PRIMARY BLUEPRINT** — AI строит главу вокруг концепта, а не рядом с ним.
+- **НЕ пересказывается** и не упоминается в тексте главы («as instructed», «per the request» запрещены).
+- Отклонения допустимы только для: устранения логических противоречий с миром, заполнения пробелов (босс/персонажи не
+  указаны), совместимости с мёртвыми персонажами и прошлыми главами, подгонки тона.
+- Концепт может быть на любом языке — **все канонические поля вывода всегда на английском**.
+
+### Re-draft (feedback)
+
+- Фидбек применяется поверх концепта и структуры прошлого драфта, всё хорошее сохраняется.
+- Типовые правки: «больше деталей о X», «убрать Y», «заменить Z на W», «больше экрана персонажу A», «сделать босса
+  опаснее», «смягчить жестокость».
+- В выводе запрещено упоминать «per your feedback».
+- `chapterPromptUserConcept` запоминается **только** в фазе `input` — иначе Back вернул бы драфт вместо исходного ввода.
+
+### Линейность главы
+
+`chapterNonlinear` в state: `false` по умолчанию — линейная глава без навязанного выбора в конце; `true` — с выбором.
+
+---
+
+## 🌐 Переводы: канон English + display-only копии
+
+Один LLM-ответ содержит и канон, и перевод. Отдельного вызова локализатора для концептов больше нет.
+
+| Уровень | Механизм | Поля |
+|---------|----------|------|
+| Мир | `gen-world-summary.ts` | `worldName_translated`, `description_translated` |
+| Начальная идея | `gen-initial-game-idea.ts` | `backstory_translated`, `plotDirections_translated` (тот же порядок/длина), `additionalNotes_translated`; `characterIdeas` **не переводятся** |
+| Концепт главы | `gen-chapter-idea.ts` + `ChapterIdeaWithTranslationSchema` | объект `displayTranslation` |
+| События главы (движок) | `create-next-chapter.ts` + `translateStrings` | `event._translations[lang]`, `_source` остаётся английским |
+
+`shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
+
+Правила `displayTranslation`:
+
+- `title`, `intro`, `battle`, `outro` — **полные** переводы, без сокращений, естественным языком.
+- `boss.role` / `boss.personality`, `enemyFaction.name` / `desc`.
+- `newPlayableUnits` / `newNonBattleCharacters` — по одной записи на персонажа, `firstName` **тот же английский**
+  (ключ сопоставления), переводятся только `role` / `personality`.
+- `endOfChapterChoice.displayText` + `options` — то же число опций, тот же порядок.
+- Имена (`firstName` / `fullName`) нигде не переводятся и не транслитерируются; смешивать алфавиты внутри слова нельзя.
+- Канонические английские поля — источник правды; перевод только для отображения.
+- Нет канонического опционального поля → нет и перевода.
+
+Перевод событий в `create-next-chapter.ts **нефатален**: при ошибке пайплайн продолжается на английском. Извлекаются
+строки из `speak;`, `message;`, `choice;` (порядок: `displayText`, затем опции), `take()` подставляет оригинал, если
+перевода не хватает.
+
+### ⚠️ Известные шероховатости `draft-chapter-idea.ts`
+
+- `formatDraftText(idea, chapterNumber)` объявлен с **двумя** параметрами, но вызывается с третьим
+  (`chapterIdea.displayTranslation`) — третий аргумент игнорируется, т.е. перевод драфта фактически не применяется.
+- `collectTranslatableStrings`, `applyDraftTranslations` и импорт `translateStrings` — мёртвый код после перехода на
+  `displayTranslation`.
+
+---
+
+## 💾 Pending-кэш главы и восстановление после ошибок
+
+```text
+📁 server/data/pending-chapters/<gameNid>.json   (не-word символы в nid → "_")
+
+interface PendingChapter {
+  gameNid, chapterNumber, chapterPrompt (trim), result: GenChapterResult, savedAt
+}
+```
+
+Логика в `create-next-chapter.ts`:
+
+1. Если `pending.chapterNumber === chapterNumber` **и** `pending.chapterPrompt === promptKey` → LLM-генерация
+   пропускается, шаг сразу `16` («Resuming saved chapter — writing to game engine»).
+2. Иначе `genChapter(...)`, результат сохраняется на диск **до** перевода и записи в движок.
+3. После успешного `insertGame` — `clearPendingChapter`.
+4. При ошибке кэш **не удаляется**, в прогресс пишется `{ step: -1, message: "Error: …", error: true }`.
+
+Клиент: `ChapterGenerationModal` показывает ошибку (из `generationError` или `useGenerationProgress`) и кнопку
+**Try Again** → `handleRetryGeneration` всегда бьёт в `/generate-next-chapter` с тем же blueprint (при regenerate
+сервер уже удалил старую главу, и pending содержит именно её номер).
+
+`regenerate-current-chapter.ts` перед перезапуском: `removeLastLevel` → `removeEventsByLevelNid` →
+`chapters.pop()` + `insertGame` → `removeStubLevel` / `removeStubEvent` → `deleteSuspendSave` → сброс прогресса.
+Ошибки прогоняются через `toFriendlyError` → `{title}: {description}`.
+
+---
+
+## 📊 Прогресс генерации: маппинг и heartbeat
+
+`create-next-chapter.ts` держит `Map<gameNid, { step, message, error? }>`; индексы совпадают с
+`chapterGenerationSteps + generationPhaseSteps` в `chapter-generator-loader.tsx` (**0–16**).
+
+```typescript
+// genChapter reportProgress(0..6) → индекс UI-этапа
+GEN_STEP_TO_UI = { 0:4, 1:5, 2:6, 3:11, 4:14, 5:16, 6:16 }
+
+// Долгие фазы: медленно двигаем этапы, чтобы UI жил
+GEN_HEARTBEAT = {
+  2: { start: 6,  end: 10, everyMs: 25000 },
+  3: { start: 11, end: 13, everyMs: 10000 },
+  4: { start: 14, end: 15, everyMs: 10000 },
+}
+```
+
+Создание игры: `GAME_CREATION_STEPS` **0–7** (дублируется в лоадере, должно совпадать).
+
+| Хук / место | Интервал | Лимит |
+|-------------|----------|-------|
+| `useGenerationProgress` / `useGameCreationProgress` | 1s | — |
+| `useGameDetail`: polling создания игры | 3s | 200 попыток (~10 мин) |
+| `useGameDetail`: polling генерации главы | 3s | 400 попыток (~20 мин) |
+
+`useGameDetail` дополнительно сам опрашивает `/generation-progress` и останавливается сразу при
+`error === true || step === -1`, не дожидаясь таймаута. Модалка при ошибке **не закрывается**.
+Клампинг индекса в лоадере гарантирует, что `value` не выйдет за список шагов.
 
 ---
 
@@ -558,134 +652,134 @@ lt-maker-fork/
 
 **Файл:** `server/db/games.ts`
 
-### Таблица `games`
-
 ```json
 {
   "nid": "orc-warlord-cycle",
   "title": "Цикл Орочьего Варлорда",
+  "originalTitle": "Orc Warlord Cycle",
   "directory": "_orc-warlord-cycle.ltproj",
   "description": "A comedic tactical RPG set in the Warhammer 40k wilderness...",
-  "narrativeOverview": "История рассказывает о карьерном пути орка во вселенной Warhammer 40k — от споры до Варлорда...",
+  "narrativeOverview": "История рассказывает о карьерном пути орка...",
   "tone": "Comedic, Epic Adventure, Wilderness",
-  "chapters": [Chapter, Chapter, ...],
-  "characters": [Character, ...],
-  "usedPortraits": ["Ephraim", "Franz", "orc_portrait_gba", ...],
-  "deadCharacters": [{characterNid, firstName, chapter, cause}],
-  "worldSummary": "...",
-  "initialGameIdea": {...},
-  "previousChapterMusic": "...",
+  "chapters": [],
+  "characters": [],
+  "usedPortraits": [],
+  "deadCharacters": [],
+  "worldSummary": { "worldName": "...", "description": "...", "worldName_translated": "...", "description_translated": "..." },
+  "initialGameIdea": { "backstory": "...", "backstory_translated": "...", "characterIdeas": [], "plotDirections": [], "plotDirections_translated": [], "additionalNotes": "...", "additionalNotes_translated": "..." },
+  "previousChapterMusic": [["memories-of-green", "..."]],
   "createdAt": "2026-12-07T10:00:00Z"
 }
 ```
 
-**Поле `narrativeOverview` (новое):**
+**`narrativeOverview`:** полный концепт от пользователя; источник правды для `genWorldSummary` и `genInitialGameIdea`;
+показывается на `GameDetailPage` в блоке «Story Overview»; TEXT-колонка `narrative_overview`.
 
-- Полное описание концепта игры, введённое пользователем
-- Используется как источник правды для `genWorldSummary` и `genInitialGameIdea`
-- Отображается на `GameDetailPage` в блоке "Story Overview"
-- Хранится в БД как TEXT-колонка `narrative_overview`
+**`nid` vs `title`:** `nid`/`directory` строятся из `originalTitle` через `sluggify()`; `title` — на языке пользователя.
 
-**Поле `nid` vs `title`:**
-
-- `nid` (и путь `directory`) создаётся из `originalTitle` (английского) через `sluggify()` — чтобы избежать проблем с
-  кириллицей
-- `title` хранится в выбранном пользователем языке и отображается в UI
+**Checkpoint'ы фазы 1** пишутся в БД сразу после каждого шага (`worldSummary`, `previousChapterMusic`,
+`initialGameIdea`) — это и есть основа для Resume.
 
 ---
 
 ## 📊 Ключевые типы (TypeScript)
 
 ```typescript
-// server/types/portraits/portrait-metadata.ts (zod schema)
+// server/ai/types/world-summary.ts
+interface WorldSummary {
+  worldName: string;
+  description: string;
+  worldName_translated?: string;      // display-only
+  description_translated?: string;    // display-only
+}
+
+// server/ai/types/initial-game-idea.ts (zod, characterIdeas.min(3))
+interface InitialGameIdea {
+  backstory: string;
+  backstory_translated?: string;
+  characterIdeas: CharacterIdea[];    // 4–7 по промпту, НЕ переводятся
+  plotDirections: string[];
+  plotDirections_translated?: string[];   // тот же порядок и длина
+  additionalNotes?: string;
+  additionalNotes_translated?: string;
+}
+
+// server/ai/types/chapter-idea.ts
+interface ChapterIdea {
+  title: string; intro: string; battle: string; outro: string;
+  boss: CharacterIdea;                       // firstSeenAs = "boss"
+  newPlayableUnits?: CharacterIdea[];
+  newNonBattleCharacters?: CharacterIdea[];
+  enemyFaction: EnemyFaction;                // nid, name, desc, icon_nid
+  endOfChapterChoice: { displayText: string; options: string[] };  // 2–5 опций
+  displayTranslation?: ChapterDisplayTranslation;   // 🆕 display-only, тот же ответ LLM
+}
+
+// ChapterIdeaWithTranslationSchema = ChapterIdeaSchema.extend({ displayTranslation: ...optional() })
+interface ChapterDisplayTranslation {
+  title: string; intro: string; battle: string; outro: string;
+  boss?: { role?: string; personality?: string };
+  enemyFaction: { name: string; desc: string };
+  newPlayableUnits?: { firstName: string; role?: string; personality?: string }[];
+  newNonBattleCharacters?: { firstName: string; role?: string }[];
+  endOfChapterChoice: { displayText: string; options: string[] };
+}
+
+// server/ai/gen-chapter-idea.ts — параметры
+genChapterIdea({
+  worldSummary, chapterNumber, tone,
+  initialGameIdea?, previousChapterIdeas?, allDeadCharacters?, newlyDeadThisChapter?,
+  choiceQuestion?, playerChoice?,
+  chapterPrompt?,      // PRIMARY BLUEPRINT от пользователя
+  targetLanguage?,     // включает displayTranslation
+  feedback?,           // 🆕 правки для re-draft
+}): Promise<ChapterIdea>
+
+// server/ai/gen-chapter/types.ts
+interface GenChapterParams {
+  worldSummary; initialGameIdea; tone; chapterNumber;
+  usedPortraitsSoFar?; existingCharacters?; existingChapters?;
+  allDeadCharacters?; newlyDeadThisChapter?;
+  choiceQuestion?; playerChoice?;
+  onProgress?; previousChapterMusic?;
+  chapterPrompt?;
+}
+interface GenChapterResult { chapter: Chapter; usedPortraits: string[]; musicToCopy: string[] }
+
+// server/types/portraits/portrait-metadata.ts
 interface PortraitMetadata {
   originalName: string;
   gender: "male" | "female";
   age: "child" | "young adult" | "mature adult" | "elderly";
-  species?: string;              // Вид существа ("orc", "goblin", "human")
-  skinColor?: string;            // Цвет кожи ("green")
-  hairColor: string;
-  eyeColor: string;
-  vibe: string;                  // "mysterious, regal, enigmatic"
-  clothing: string;
-  headgear?: string;
-  facialHair?: string;
-  accessories?: string;
-  distinctiveFeatures?: string;  // Отличительные черты ("tusks, pointed ears")
-  blinkingOffset: [number, number];
-  smilingOffset: [number, number];
+  species?: string; skinColor?: string;
+  hairColor: string; eyeColor: string; vibe: string; clothing: string;
+  headgear?: string; facialHair?: string; accessories?: string; distinctiveFeatures?: string;
+  blinkingOffset: [number, number]; smilingOffset: [number, number];
 }
 
-// CharacterIdea (сгенерированная AI)
-interface CharacterIdea {
-  firstName: string;
-  fullName?: string;
-  gender: "male" | "female";
-  age?: string;
-  personality?: string;
-  role?: string;
-  physicalDescription?: string;
-  firstSeenAs?: "ally" | "allied NPC" | "enemy non-boss" | "boss" | "non-playable character";
-  affinity?: string;         // Fire, Wind, Thunder, Anima, Light, Dark
-  classDirection?: string;
-  deathQuote?: string;
-}
-
-// UnitData (данные юнита в Lex Talionis)
-interface UnitData {
-  nid: string;
-  name?: string;
-  klass?: string;
-  faction?: string;
-  level?: number;
-  portrait_nid?: string;     // Имя файла портрета (источник правды, как в units.json)
-  starting_items?: [string, boolean][];
-  starting_skills?: string[];
-  bases?: any;
-  growths?: any;
-}
-
-// Character (финальный, с портретом и unit-данными)
+// Character (финальный)
 interface Character {
   characterIdea: CharacterIdea;
-  unitData: UnitData;
+  unitData: UnitData;                 // portrait_nid — источник правды
   portraitMetadata: PortraitMetadata;
   introducedInChapter?: number;
 }
 
-// Game (полная сущность игры)
+// client/src/types/game.ts
 interface Game {
-  nid: string;
-  title: string;
-  directory: string;
-  description: string;
-  narrativeOverview?: string;   // 🆕 Полный концепт игры
-  tone: string;
-  chapters: Chapter[];
-  characters: Character[];
-  usedPortraits: string[];
-  deadCharacters?: DeadCharacterRecord[];
+  nid: string; title: string; originalTitle?: string; directory: string;
+  description: string; narrativeOverview?: string; tone: string;
+  chapters: Chapter[]; characters: Character[]; usedPortraits: string[];
   worldSummary?: WorldSummary;
-  initialGameIdea?: InitialGameIdea;
+  initialGameIdea?: { backstory?; backstory_translated?; characterIdeas?; plotDirections?;
+                      plotDirections_translated?; additionalNotes?; additionalNotes_translated? };
+  deadCharacters?: DeadCharacterRecord[];
   previousChapterMusic?: string[][];
 }
-
-// GenChapterParams (параметры оркестратора genChapter)
-interface GenChapterParams {
-  worldSummary: WorldSummary;
-  initialGameIdea: InitialGameIdea;
-  tone: string;
-  chapterNumber: number;
-  usedPortraitsSoFar?: string[];
-  existingCharacters?: Character[];
-  existingChapters?: Chapter[];
-  allDeadCharacters?: DeadCharacterRecord[];
-  newlyDeadThisChapter?: DeadCharacterRecord[];
-  choiceQuestion?: string;
-  playerChoice?: string;
-  onProgress?: ProgressCallback;
-  previousChapterMusic?: string[][];
-  chapterPrompt?: string;       // 🆕 Концепт главы от пользователя
+interface Event {
+  name; trigger; level_nid; condition; commands; only_once; priority;
+  _source: string[];                  // английский канон
+  _translations?: Record<string, string[]>;   // пишется сервером при переводе
 }
 ```
 
@@ -695,35 +789,27 @@ interface GenChapterParams {
 
 **Игра считается incomplete, если `chapters.length === 0`.**
 
-Различаются **два типа** incomplete состояния:
-
 | Тип | Условие | Цвет | Отображение |
 |-----|---------|------|-------------|
-| **Interrupted** | `!worldSummary \|\| !initialGameIdea` | 🟡 Жёлтый | "Incomplete — creation was interrupted" + кнопка **Resume Creation** |
-| **Awaiting first chapter** | `!!worldSummary && !!initialGameIdea` | 🔵 Синий | "Ready — generate first chapter to play" + кнопка **Generate Prologue** |
-
-### UI отображение:
+| **Interrupted** | `!worldSummary \|\| !initialGameIdea` | 🟡 | "Incomplete — creation was interrupted" + **Resume Creation** |
+| **Awaiting first chapter** | `!!worldSummary && !!initialGameIdea` | 🔵 | "Ready — generate first chapter to play" + **Generate Prologue** |
 
 | Локация | Interrupted | Awaiting first chapter |
 |---------|-------------|------------------------|
 | `games-grid.tsx` | Янтарный текст под карточкой | Синий текст под карточкой |
-| `GameDetailActions.tsx` | Блок AlertCircle (amber) + Resume Creation | Блок Sparkles (blue) + Generate Prologue |
-| `NewGameModal.tsx` | — | Описание: "...you'll generate the first chapter separately" |
+| `GameDetailActions.tsx` | AlertCircle (amber) + Resume Creation | Sparkles (blue) + Generate Prologue |
+| `WorldLorePanel.tsx` | Подсказка «resume creation to continue» | Бейдж **Pre-prologue**, панель раскрыта |
+| `NewGameModal.tsx` | — | "...you'll generate the first chapter separately" |
+| LT Maker | — | Проект открывается без глав, Test-экшены выключены |
 
-### Checkpoints (сохраняются в БД):
+### Polling создания игры (`useGameDetail.ts`)
 
-1. `worldSummary` после CREATE_WORLD
-2. `previousChapterMusic` после DESIGN_WORLD_MAP
-3. `initialGameIdea` после GENERATE_STORYLINE
+Создание считается завершённым при **любом** из:
 
-При resume сервер пропускает шаги с уже заполненными checkpoint'ами.
+- `res.game.chapters.length > 0` (старый flow);
+- `!!initialGameIdea && !!worldSummary && chapters.length === 0` (Вариант B).
 
-### Polling создание игры (`useGameDetail.ts`):
-
-Клиент считает создание **завершённым**, когда выполняется ЛЮБОЕ из:
-
-- `res.game.chapters.length > 0` (устаревшие игры, созданные по старому flow)
-- `!!initialGameIdea && !!worldSummary && chapters.length === 0` (Вариант B — мир готов, пролог ждёт)
+После этого — `navigate(/games/:nid, { replace: true })` + `window.location.reload()`.
 
 ---
 
@@ -733,38 +819,28 @@ interface GenChapterParams {
 |--------|------|----------|
 | ⭐ Protagonist | Жёлтый | `unitData.nid === level.party` последней главы |
 | 🟦 Main Party | Синий | `firstSeenAs === "ally"` |
-| 🟩 Allies & NPCs | Зелёный | `firstSeenAs === "allied NPC"` или `"non-playable character"` |
-| 🟥 Enemies & Bosses | Красный | `firstSeenAs === "boss"` или `"enemy non-boss"` |
+| 🟩 Allies & NPCs | Зелёный | `"allied NPC"` / `"non-playable character"` |
+| 🟥 Enemies & Bosses | Красный | `"boss"` / `"enemy non-boss"` |
 | 💀 Fallen | Серый | Есть в `game.deadCharacters` |
 
-**5-level fallback для Protagonist:**
-
-1. `level.party` из последней главы
-2. Первый `ally` в `chapters[0].newCharacters`
-3. Первый `ally` среди всех персонажей
-4. Первый из `initialGameIdea.characterIdeas`
-5. Первый персонаж в списке
+**5-level fallback для Protagonist:** `level.party` → первый `ally` в `chapters[0].newCharacters` → первый `ally`
+среди всех → первый из `initialGameIdea.characterIdeas` → первый персонаж в списке.
 
 ---
 
 ## 🌐 Slug / NID: обработка не-ASCII названий
 
-**Проблема:** функция `sluggify()` удаляет все не-ASCII символы (кириллица, иероглифы), оставляя только латиницу и
-цифры. Если передать русский title `"Цикл Орочьего Варлорда"`, slug получится `"-"`, что приводит к некорректному NID
-`_-` и ошибкам при запросах.
-
-**Решение:** клиент передаёт **два названия** в `/create-game`:
-
-- `title` — для отображения в UI (может быть на любом языке)
-- `originalTitle` — английское, для slug/NID/пути проекта
-
-**Файл:** `server/game-engine-io/initialize-project.ts`
+`sluggify()` выбрасывает не-ASCII, поэтому русский title дал бы NID `_-`. Клиент передаёт **два названия**:
+`title` (для UI, любой язык) и `originalTitle` (английский, для slug/NID/пути).
 
 ```typescript
+// server/game-engine-io/initialize-project.ts
 const projectSlug = sluggify(originalTitle || title);
 const projectNid = projectSlug;
 const newProjectNameEndingInDotLtProj = `_${projectSlug}.ltproj`;
 ```
+
+`WorldLorePanel` показывает `originalTitle`, если он отличается от `title`.
 
 ---
 
@@ -798,9 +874,8 @@ python main.py
 
 ## 📝 Логи
 
-**Backend логи:** `server/_logs/ltproj/0.log` (pretty-print JSON)
-
-**Чтение логов:**
+**Backend:** `server/_logs/ltproj/0.log` (pretty-print JSON), контекст задаётся
+`setCurrentLogger({ projectName, chapterNumber })`.
 
 ```powershell
 python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 30
@@ -808,13 +883,16 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`
 
+Полезные сообщения пайплайна: `Checkpoint saved: …`, `Resuming: skipping …`,
+`Resuming from saved generated chapter — skipping LLM generation`, `Translation failed — continuing with English only`,
+`displayTranslation missing in LLM response — showing English draft`.
+
 ---
 
 ## ⚙️ Конфигурация embedding
 
-**Файл:** `server/vector-db/create-embedding.ts`
-
 ```typescript
+// server/vector-db/create-embedding.ts
 const localClient = new OpenAI({
   baseURL: Deno.env.get("EMBEDDING_BASE_URL") ?? "http://127.0.0.1:5000/v1",
   apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
@@ -823,15 +901,15 @@ const localClient = new OpenAI({
 
 ---
 
-## 📦 Размеры seed-data файлов (для справки)
+## 📦 Размеры seed-data файлов
 
 | Файл | Размер | Описание |
 |------|--------|----------|
-| `items.json` | 36 KB | Предметы инвентаря + векторы |
-| `maps.json` | 4.8 MB | Карты мира + векторы |
-| `music.json` | 6.2 MB | Музыкальные треки + векторы |
-| `portraits-female.json` | 7.6 MB | ~100 женских портретов + векторы |
-| `portraits-male.json` | 11.7 MB | ~100 мужских портретов + векторы |
+| `items.json` | 36 KB | Предметы + векторы |
+| `maps.json` | 4.8 MB | Карты + векторы |
+| `music.json` | 6.2 MB | Треки + векторы |
+| `portraits-female.json` | 7.6 MB | ~100 женских портретов |
+| `portraits-male.json` | 11.7 MB | ~100 мужских портретов |
 | `scene-backgrounds.json` | 18.6 MB | Фоны сцен + векторы |
 
 **Общий размер seed-data:** ~49 MB
@@ -842,20 +920,25 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
-| **Вариант B: двухфазное создание игры** | `create-game.ts`, `create-next-chapter.ts`, `useGameDetail.ts` | Игра создаётся БЕЗ пролога; пролог генерируется отдельным кликом через тот же механизм что и следующие главы |
-| **Два типа incomplete** | `games-grid.tsx`, `GameDetailActions.tsx` | Различение "создание прервано" (amber) vs "ожидание пролога" (blue) с разными действиями |
-| **Двухшаговый chapter prompt** | `draft-chapter-idea.ts` + `ChapterPromptDialog.tsx` | Пользователь сначала видит AI-сгенерированный концепт главы, редактирует его, затем запускает полную генерацию |
-| **`narrativeOverview`** | `Game`, `create-game.ts`, `create-story.tsx`, `GameDetailPage.tsx` | Полное описание концепта игры сохраняется в БД и используется как источник правды для `genWorldSummary` и `genInitialGameIdea` |
-| **`originalTitle` для slug** | `create-game.ts`, `initialize-project.ts` | NID/путь проекта строятся из английского названия, чтобы не было проблем с кириллицей |
-| **Chapter prompt в `genChapterIdea`** | `gen-chapter-idea.ts`, `gen-chapter.ts` | Пользовательский концепт главы используется как PRIMARY BLUEPRINT без пересказа |
-| **Fire-and-forget spawn** | `server/run-game.ts`, `server/run-editor.ts` | Запуск Lex Talionis / LT Maker не блокирует UI |
-| **Unit portrait resolution** | `CharactersPanel.tsx` → `get-portrait.ts` | Сайт читает `portrait_nid` из `units.json` как игра — синхронизация портретов |
-| **Server-side portraits cropping** | `server/routes/get-portrait.ts` | Кроп атласа 128×112 → 96×80 через imagescript, совпадает с рендером Lex Talionis |
-| **PortraitImage component** | `client/src/components/ui/portrait-image.tsx` | Единая обёртка с fallback-иконкой при отсутствии URL |
-| **Cache-busting `?v=timestamp`** | `CharactersPanel.tsx` | Гарантирует свежий запрос после hard-refresh |
-| **UnitData.portrait_nid** | `client/src/types/game.ts` | Поле — источник правды для имени файла портрета |
-| **Deterministic portrait scoring** | `server/ai/score-portrait-match.ts` | Эвристический скоринг по виду, возрасту, цветам, вайбу и чертам перед LLM-выбором |
-| **Monster portrait metadata** | `portrait-metadata.json` | Поля `species`, `skinColor`, `distinctiveFeatures` для orc/goblin портретов |
-| **Monster portrait tests** | `server/ai/test-monster-portraits.ts` | Скрипт для валидации корректного подбора портретов монстров |
-| **Отдельные шаги loader для game/chapter** | `chapter-generator-loader.tsx` | 8 шагов для создания мира vs 17 шагов для генерации главы |
-| **Resume Game flow** | `create-game.ts`, `GameDetailActions.tsx` | Кнопка Resume для прерванных игр — пропускает уже сохранённые checkpoint'ы |
+| **World & Lore панель** | `WorldLorePanel.tsx`, `GameDetailPage.tsx` | Показать всё сгенерированное на фазе 1 (мир, предыстория, plot directions, заметки, музыка) до пролога; сворачивается после генерации главы |
+| **LT Maker: проекты без глав** | `lt-maker-fork/app/editor/main_editor.py` | Убран несуществующий `level_menu.create_initial_level()` (AttributeError), `_open()`/`new()` не падают на пустом `DB.levels`, Test-экшены блокируются, guard-предупреждение вместо краша |
+| **Display-only переводы в том же ответе** | `chapter-idea.ts` (`ChapterDisplayTranslationSchema`), `gen-chapter-idea.ts`, `initial-game-idea.ts`, `gen-initial-game-idea.ts` | Канон всегда English, перевод — отдельный объект/поля `*_translated`; второго вызова локализатора нет |
+| **Re-draft по фидбеку** | `ChapterPromptDialog.tsx`, `useGameDetail.ts`, `draft-chapter-idea.ts`, `gen-chapter-idea.ts` | Пользователь пишет замечания → AI перегенерирует драфт, сохраняя удачные части |
+| **Фазы input → review (драфт обязателен)** | `types.ts` (`ChapterPromptPhase`), `useGameDetail.ts` | Полная генерация только из review; Back возвращает исходный пользовательский концепт (`chapterPromptUserConcept`) |
+| **`draftTextOriginal` + `resolveChapterBlueprint`** | `draft-chapter-idea.ts`, `useGameDetail.ts` | Нетронутый перевод → в генерацию уходит английский канон; отредактированный текст → он и есть blueprint |
+| **Pending-кэш главы** | `server/data/pending-chapters/`, `create-next-chapter.ts` | Падение после `genChapter` не теряет главу: повтор продолжает с сохранённого результата |
+| **Try Again + прогресс с ошибкой** | `ChapterGenerationModal.tsx`, `use-generation-progress.ts`, `useGameDetail.ts`, `friendly-error.ts` | `step: -1` / `error: true` immediately показывает ошибку в модалке; retry продолжает из кэша |
+| **Heartbeat-прогресс** | `create-next-chapter.ts` (`GEN_STEP_TO_UI`, `GEN_HEARTBEAT`) | UI «живёт» на длинных фазах; индексы клампятся в лоадере |
+| **Перевод событий движка** | `create-next-chapter.ts` (`_translations`, `translateStrings`) | Display-only перевод `speak/message/choice`, `_source` остаётся каноном; сбой перевода не фатален |
+| **Вариант B: двухфазное создание игры** | `create-game.ts`, `create-next-chapter.ts`, `useGameDetail.ts` | Игра создаётся БЕЗ пролога; пролог — отдельный клик через тот же механизм, что и следующие главы |
+| **Два типа incomplete** | `games-grid.tsx`, `GameDetailActions.tsx` | «Создание прервано» (amber) vs «ожидание пролога» (blue) |
+| **`narrativeOverview`** | `Game`, `create-game.ts`, `create-story.tsx`, `GameDetailPage.tsx` | Полный концепт в БД как источник правды для мира и начальной идеи |
+| **`originalTitle` для slug** | `create-game.ts`, `initialize-project.ts` | NID/путь из английского названия — без проблем с кириллицей |
+| **Fire-and-forget spawn** | `server/run-game.ts`, `server/run-editor.ts` | Запуск движка/редактора не блокирует UI |
+| **Unit portrait resolution** | `CharactersPanel.tsx` → `get-portrait.ts` | Сайт читает `portrait_nid` из `units.json` как игра |
+| **Server-side portrait cropping** | `server/routes/get-portrait.ts` | Кроп 128×112 → 96×80 совпадает с рендером Lex Talionis |
+| **PortraitImage + cache-busting** | `portrait-image.tsx`, `CharactersPanel.tsx` | Единая обёртка с fallback и `?v=timestamp` |
+| **Deterministic portrait scoring** | `server/ai/score-portrait-match.ts` | Эвристика по виду, возрасту, цветам, вайбу перед LLM-выбором |
+| **Monster portraits** | `portrait-metadata.json`, `test-monster-portraits.ts` | `species`, `skinColor`, `distinctiveFeatures` для orc/goblin + тесты |
+| **Раздельные лоадеры** | `chapter-generator-loader.tsx` | 8 шагов создания мира vs 17 шагов генерации главы |
+| **Resume Game flow** | `create-game.ts`, `GameDetailActions.tsx` | Пропуск уже сохранённых checkpoint'ов |
