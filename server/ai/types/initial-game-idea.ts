@@ -7,6 +7,12 @@ export const initialGameIdeaSchema = z.object({
     .describe(
       "The narrative backstory that sets the stage for the prologue chapter of the game."
     ),
+  backstory_translated: z
+    .string()
+    .optional()
+    .describe(
+      "Full translation of 'backstory' into the target language. Only provide when a target language is requested. Display-only copy — the English field stays canonical."
+    ),
   characterIdeas: z
     .array(CharacterIdeaSchema)
     .describe(
@@ -16,13 +22,24 @@ export const initialGameIdeaSchema = z.object({
   plotDirections: z
     .array(z.string())
     .describe("Potential plot directions or twists for the prologue."),
+  plotDirections_translated: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "Translation of 'plotDirections' into the target language. SAME number of items and SAME order, index-by-index correspondence. Only provide when a target language is requested."
+    ),
   additionalNotes: z
     .string()
     .optional()
     .describe(
       "Any additional notes or details important for establishing the prologue chapter."
     ),
+  additionalNotes_translated: z
+    .string()
+    .optional()
+    .describe(
+      "Full translation of 'additionalNotes' into the target language. Only provide when a target language is requested and additionalNotes exists."
+    ),
 });
 
 export type InitialGameIdea = z.infer<typeof initialGameIdeaSchema>;
-

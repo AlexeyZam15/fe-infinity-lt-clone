@@ -57,5 +57,68 @@ export const ChapterIdeaSchema = z.object({
     ),
 });
 
-export type ChapterIdea = z.infer<typeof ChapterIdeaSchema>;
+/**
+ * DISPLAY-ONLY перевод концепта главы, генерится той же LLM в том же ответе.
+ * Канонические английские поля ChapterIdea остаются источником правды.
+ * Имена персонажей (firstName) НЕ переводятся и служат ключами для юнитов.
+ */
+export const ChapterDisplayTranslationSchema = z
+  .object({
+    title: z.string().describe("Full translation of the chapter title."),
+    intro: z.string().describe("Full translation of intro. Same meaning, style and detail. Do NOT shorten."),
+    battle: z.string().describe("Full translation of battle. Same meaning, style and detail. Do NOT shorten."),
+    outro: z.string().describe("Full translation of outro. Same meaning, style and detail. Do NOT shorten."),
+    boss: z
+      .object({
+        role: z.string().optional().describe("Translation of boss.role, if present."),
+        personality: z.string().optional().describe("Translation of boss.personality, if present."),
+      })
+      .optional(),
+    enemyFaction: z.object({
+      name: z.string().describe("Translation of enemyFaction.name."),
+      desc: z.string().describe("Translation of enemyFaction.desc."),
+    }),
+    newPlayableUnits: z
+      .array(
+        z.object({
+          firstName: z
+            .string()
+            .describe("The SAME English firstName as in newPlayableUnits — used as a matching key. Do NOT translate names."),
+          role: z.string().optional().describe("Translation of this unit's role, if present."),
+          personality: z.string().optional().describe("Translation of this unit's personality, if present."),
+        })
+      )
+      .optional()
+      .describe("One entry per newPlayableUnits character, matched by English firstName."),
+    newNonBattleCharacters: z
+      .array(
+        z.object({
+          firstName: z
+            .string()
+            .describe("The SAME English firstName as in newNonBattleCharacters — used as a matching key. Do NOT translate names."),
+          role: z.string().optional().describe("Translation of this character's role, if present."),
+        })
+      )
+      .optional()
+      .describe("One entry per newNonBattleCharacters character, matched by English firstName."),
+    endOfChapterChoice: z.object({
+      displayText: z.string().describe("Translation of endOfChapterChoice.displayText."),
+      options: z
+        .array(z.string())
+        .describe("Translation of endOfChapterChoice.options. SAME number of items, SAME order."),
+    }),
+  })
+  .describe(
+    "DISPLAY-ONLY translation of the chapter concept into the target language, produced in the SAME response. The canonical English fields remain the source of truth. Character names stay in English."
+  );
 
+export type ChapterDisplayTranslation = z.infer<typeof ChapterDisplayTranslationSchema>;
+
+/** Расширенная схема — используется ТОЛЬКО когда запрошен targetLanguage. */
+export const ChapterIdeaWithTranslationSchema = ChapterIdeaSchema.extend({
+  displayTranslation: ChapterDisplayTranslationSchema.optional(),
+});
+
+export type ChapterIdea = z.infer<typeof ChapterIdeaSchema> & {
+  displayTranslation?: ChapterDisplayTranslation;
+};

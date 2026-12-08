@@ -10,6 +10,8 @@ export type LoadingAction =
   | "translate"
   | "test";
 
+export type ChapterPromptPhase = "input" | "review";
+
 export interface GameDetailState {
   data: { success: boolean; game?: Game; error?: string } | null;
   loading: boolean;
@@ -26,12 +28,24 @@ export interface GameDetailState {
   fixGameBugsModalOpen: boolean;
   selectedLanguage: string;
 
-  // Chapter prompt draft flow
+  // Chapter concept flow (структурный AI-драфт ОБЯЗАТЕЛЕН):
+  // 1) "input"  — пользователь опционально пишет свой концепт;
+  //    кнопка Generate запускает AI-драфт, а не полную генерацию
+  // 2) "review" — AI-драфт (перевод для отображения) редактируется;
+  //    кнопка Generate запускает полную генерацию по этому blueprint
   chapterPrompt: string;
+  chapterPromptUserConcept: string;
+  chapterPromptOriginal: string;
+  chapterPromptDraftText: string;
+  chapterPromptPhase: ChapterPromptPhase;
   chapterPromptDialogOpen: boolean;
   chapterPromptDialogMode: "next" | "regenerate";
   chapterPromptDrafting: boolean;
   chapterPromptDraftError: string | null;
+  // false = линейная глава (без выбора в конце), true = нелинейная (с выбором)
+  chapterNonlinear: boolean;
+  // Фидбек для re-draft (в фазе review)
+  chapterPromptReDraftFeedback: string;
 }
 
 export interface GameDetailActions {
@@ -51,13 +65,22 @@ export interface GameDetailActions {
   setSelectedLanguage: React.Dispatch<React.SetStateAction<string>>;
 
   setChapterPrompt: React.Dispatch<React.SetStateAction<string>>;
+  setChapterPromptUserConcept: React.Dispatch<React.SetStateAction<string>>;
+  setChapterPromptOriginal: React.Dispatch<React.SetStateAction<string>>;
+  setChapterPromptDraftText: React.Dispatch<React.SetStateAction<string>>;
+  setChapterPromptPhase: React.Dispatch<React.SetStateAction<ChapterPromptPhase>>;
   setChapterPromptDialogOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setChapterPromptDialogMode: React.Dispatch<React.SetStateAction<"next" | "regenerate">>;
   setChapterPromptDrafting: React.Dispatch<React.SetStateAction<boolean>>;
   setChapterPromptDraftError: React.Dispatch<React.SetStateAction<string | null>>;
+  setChapterNonlinear: React.Dispatch<React.SetStateAction<boolean>>;
+  setChapterPromptReDraftFeedback: React.Dispatch<React.SetStateAction<string>>;
 
   handlePlay: () => Promise<void>;
+  // Полная генерация следующей главы. Если фаза не "review" (нет структурного
+  // AI-драфта) — вместо генерации открывает диалог и запускает драфт.
   handleConfirmNextChapter: () => Promise<void>;
+  // То же для перегенерации последней главы
   handleConfirmRegenerate: () => Promise<void>;
   handleGenerateNextChapter: () => void;
   handleTestGeneration: () => Promise<void>;
@@ -70,8 +93,22 @@ export interface GameDetailActions {
   handleTranslateLocale: (targetLocale: string) => Promise<void>;
   handleResumeCreation: () => Promise<void>;
 
-  // Opens the two-step flow: AI drafts concept -> user edits -> generate
-  handleOpenChapterPromptDialog: (mode: "next" | "regenerate") => Promise<void>;
+  // Повторный запуск генерации после ошибки (с тем же blueprint — сервер
+  // продолжит из pending-кэша, если глава уже была сгенерирована)
+  handleRetryGeneration: () => Promise<void>;
+
+  // Открывает диалог на фазе "input" — без авто-запроса к AI при открытии;
+  // обязательный драфт запускается кнопкой Generate
+  handleOpenChapterPromptDialog: (mode: "next" | "regenerate") => void;
+  // Структурный AI-драфт концепта (обязательный шаг перед полной генерацией).
+  // feedback — фидбек для re-draft; modeOverride — режим для вызова из
+  // confirm-хендлеров, когда state-режим ещё не обновился.
+  handleDraftChapterConcept: (
+    feedback?: string,
+    modeOverride?: "next" | "regenerate",
+  ) => Promise<void>;
+  // Возврат из review к вводу своего концепта
+  handleBackToConceptInput: () => void;
 }
 
 export interface GameDetailDerived {

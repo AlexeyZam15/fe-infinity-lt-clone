@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, X } from "lucide-react";
+import { AlertCircle, RefreshCw, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { ChapterGeneratorLoader } from "@/components/ui/chapter-generator-loader";
@@ -13,14 +13,17 @@ interface ChapterGenerationModalProps {
 
 export default function ChapterGenerationModal({ nid, state, actions }: ChapterGenerationModalProps) {
     const { generatingChapterModalOpen, generationError, loadingAction, data } = state;
-    const { handleCloseGenerationError } = actions;
+    const { handleCloseGenerationError, handleRetryGeneration } = actions;
 
     const generationProgress = useGenerationProgress(
         nid,
         loadingAction === "generate" || loadingAction === "test" || loadingAction === "regenerate"
     );
 
-    // ⭐ НОВОЕ: Определяем, пролог ли это
+    // Ошибка может прийти из двух источников: polling в useGameDetail и хук прогресса
+    const effectiveError = generationError || generationProgress.error;
+
+    // Пролог ли это
     const isPrologue = data?.game && data.game.chapters.length === 0 && loadingAction === "generate";
 
     const title = loadingAction === "test"
@@ -47,16 +50,15 @@ export default function ChapterGenerationModal({ nid, state, actions }: ChapterG
                     className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background/80 backdrop-blur-sm"
                 >
                     <div className="relative w-full max-w-lg">
-                        {generationError && (
+                        {effectiveError && (
                             <Button variant="ghost" size="icon" className="absolute right-4 top-4 z-[110]"
                                 onClick={handleCloseGenerationError}
                             >
                                 <X className="h-5 w-5" />
                             </Button>
                         )}
-                        {generationError ? (
+                        {effectiveError ? (
                             <div className="flex flex-col gap-4">
-                                {/* ... error UI без изменений ... */}
                                 <div className="text-center mb-8">
                                     <h3 className="text-lg font-semibold">Chapter Generation Failed</h3>
                                     <p className="text-sm text-destructive">
@@ -65,10 +67,17 @@ export default function ChapterGenerationModal({ nid, state, actions }: ChapterG
                                 </div>
                                 <div className="flex items-start gap-2 p-3 bg-destructive/10 rounded-md text-destructive border border-destructive mx-6">
                                     <AlertCircle className="h-5 w-5 mt-0.5 flex-shrink-0" />
-                                    <p>{generationError}</p>
+                                    <p className="text-sm break-words">{effectiveError}</p>
                                 </div>
-                                <div className="flex justify-end mt-6 mx-6">
-                                    <Button onClick={handleCloseGenerationError}>Close</Button>
+                                <p className="text-xs text-muted-foreground mx-6">
+                                    If the chapter was already generated before the failure, «Try Again» will
+                                    resume from the saved draft instead of starting over.
+                                </p>
+                                <div className="flex justify-end gap-2 mt-6 mx-6">
+                                    <Button variant="outline" onClick={handleCloseGenerationError}>Close</Button>
+                                    <Button onClick={handleRetryGeneration}>
+                                        <RefreshCw className="mr-2 h-4 w-4" /> Try Again
+                                    </Button>
                                 </div>
                             </div>
                         ) : (

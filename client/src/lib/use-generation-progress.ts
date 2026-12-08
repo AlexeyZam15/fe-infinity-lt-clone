@@ -38,7 +38,8 @@ export default function useGenerationProgress(
             return;
         }
 
-        setState((prev) => ({ ...prev, isLoading: true }));
+        // Новый запуск — сбрасываем прошлую ошибку
+        setState((prev) => ({ ...prev, isLoading: true, error: null }));
 
         const pollId = setInterval(async () => {
             try {
@@ -48,22 +49,11 @@ export default function useGenerationProgress(
                         step: number;
                         message: string;
                         error?: boolean;
-                    };
+                    } | null;
                     error?: string;
                 }>(`generation-progress?gameNid=${encodeURIComponent(gameNid)}`);
 
                 if (response.success && response.progress) {
-                    setState({
-                        isLoading: false,
-                        progress: {
-                            isGenerating: true,
-                            currentStep: response.progress.step,
-                            message: response.progress.message,
-                        },
-                        error: null,
-                    });
-
-                    // Check for error flag in progress
                     if (response.progress.error) {
                         setState({
                             isLoading: false,
@@ -73,6 +63,16 @@ export default function useGenerationProgress(
                                 message: response.progress.message,
                             },
                             error: response.progress.message,
+                        });
+                    } else {
+                        setState({
+                            isLoading: false,
+                            progress: {
+                                isGenerating: true,
+                                currentStep: response.progress.step,
+                                message: response.progress.message,
+                            },
+                            error: null,
                         });
                     }
                 } else if (response.error) {
@@ -86,16 +86,17 @@ export default function useGenerationProgress(
                         error: response.error,
                     });
                 } else {
-                    // No progress returned means generation is complete
-                    setState({
+                    // Прогресса нет — генерация завершена или ещё не началась.
+                    // Не сбрасываем currentStep в 0, чтобы лоадер не мигал.
+                    setState((prev) => ({
+                        ...prev,
                         isLoading: false,
                         progress: {
+                            ...prev.progress,
                             isGenerating: false,
-                            currentStep: 0,
-                            message: "",
                         },
                         error: null,
-                    });
+                    }));
                 }
             } catch (error) {
                 console.error("Error fetching generation progress:", error);
@@ -143,7 +144,7 @@ export function useGameCreationProgress(
             return;
         }
 
-        setState((prev) => ({ ...prev, isLoading: true }));
+        setState((prev) => ({ ...prev, isLoading: true, error: null }));
 
         const pollId = setInterval(async () => {
             try {
@@ -153,24 +154,11 @@ export function useGameCreationProgress(
                         step: number;
                         message: string;
                         error?: boolean;
-                    };
+                    } | null;
                     error?: string;
                 }>(`game-creation-progress?gameNid=${encodeURIComponent(gameNid)}`);
 
-                console.log("Game creation progress response:", response);
-
                 if (response.success && response.progress) {
-                    setState({
-                        isLoading: false,
-                        progress: {
-                            isGenerating: true,
-                            currentStep: response.progress.step,
-                            message: response.progress.message,
-                        },
-                        error: null,
-                    });
-
-                    // Check for error flag in progress
                     if (response.progress.error) {
                         setState({
                             isLoading: false,
@@ -180,6 +168,16 @@ export function useGameCreationProgress(
                                 message: response.progress.message,
                             },
                             error: response.progress.message,
+                        });
+                    } else {
+                        setState({
+                            isLoading: false,
+                            progress: {
+                                isGenerating: true,
+                                currentStep: response.progress.step,
+                                message: response.progress.message,
+                            },
+                            error: null,
                         });
                     }
                 } else if (response.error) {
@@ -193,16 +191,15 @@ export function useGameCreationProgress(
                         error: response.error,
                     });
                 } else {
-                    // No progress returned means generation is complete
-                    setState({
+                    setState((prev) => ({
+                        ...prev,
                         isLoading: false,
                         progress: {
+                            ...prev.progress,
                             isGenerating: false,
-                            currentStep: 0,
-                            message: "",
                         },
                         error: null,
-                    });
+                    }));
                 }
             } catch (error) {
                 console.error("Error fetching game creation progress:", error);
@@ -218,4 +215,4 @@ export function useGameCreationProgress(
     }, [gameNid, isGenerating]);
 
     return state;
-} 
+}

@@ -1,4 +1,4 @@
-import { Loader2, Wand2, X } from "lucide-react";
+import { Loader2, Wand2, X, ArrowLeft, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnimatePresence, motion } from "framer-motion";
 import { GameDetailState, GameDetailActions } from "../types";
@@ -11,24 +11,41 @@ interface ChapterPromptDialogProps {
 export default function ChapterPromptDialog({ state, actions }: ChapterPromptDialogProps) {
     const {
         chapterPrompt, chapterPromptDialogOpen, chapterPromptDialogMode,
-        chapterPromptDrafting, chapterPromptDraftError, data,
+        chapterPromptDrafting, chapterPromptDraftError, chapterPromptPhase,
+        chapterPromptOriginal, chapterPromptReDraftFeedback, data,
     } = state;
     const {
         setChapterPrompt, setChapterPromptDialogOpen, setChapterPromptDraftError,
-        handleConfirmNextChapter, handleConfirmRegenerate, handleOpenChapterPromptDialog,
+        handleConfirmNextChapter, handleConfirmRegenerate,
+        handleDraftChapterConcept, handleBackToConceptInput,
+        setChapterPromptReDraftFeedback,
     } = actions;
 
     const isNext = chapterPromptDialogMode === "next";
-    const isPrologue = data?.game && data.game.chapters.length === 0;
+    const isPrologue = isNext && !!data?.game && data.game.chapters.length === 0;
+    const isReview = chapterPromptPhase === "review";
+    const chapterWord = isPrologue ? "prologue" : "chapter";
 
-    // ⭐ НОВОЕ: Пролог-специфичные заголовки
     const title = isPrologue
         ? "Generate Prologue"
         : isNext
             ? "Generate Next Chapter"
             : "Regenerate Last Chapter";
 
+    const confirmLabel = isPrologue
+        ? "Generate Prologue"
+        : isNext
+            ? "Generate Chapter"
+            : "Regenerate Chapter";
+
+    // Полная генерация запускается ТОЛЬКО из review.
+    // Из input кнопка Generate сначала делает обязательный структурный AI-черновик,
+    // который пользователь затем ревьюит и подтверждает тем же баттоном.
     const handleConfirm = () => {
+        if (!isReview) {
+            handleDraftChapterConcept();
+            return;
+        }
         setChapterPromptDialogOpen(false);
         if (isNext) {
             handleConfirmNextChapter();
@@ -37,22 +54,30 @@ export default function ChapterPromptDialog({ state, actions }: ChapterPromptDia
         }
     };
 
-    const handleRetryDraft = () => {
-        setChapterPromptDraftError(null);
-        handleOpenChapterPromptDialog(chapterPromptDialogMode);
-    };
-
     const handleClose = () => {
         setChapterPromptDialogOpen(false);
         setChapterPromptDraftError(null);
+        setChapterPromptReDraftFeedback("");
     };
+
+    const handleReDraft = () => {
+        handleDraftChapterConcept(chapterPromptReDraftFeedback || undefined);
+    };
+
+    const subtitle = chapterPromptDrafting
+        ? `The AI is drafting a structured ${chapterWord} concept from your input. Please wait...`
+        : chapterPromptDraftError
+            ? `Failed to draft the concept. Adjust your input if needed and click "${confirmLabel}" to retry.`
+            : isReview
+                ? `Review and edit the generated ${chapterWord} concept. The AI will use it as the blueprint for the full ${chapterWord}.`
+                : `Optionally describe what should happen in this ${chapterWord} — or leave it empty and let the AI decide. Clicking "${confirmLabel}" will first create a structured AI concept for your review.`;
 
     return (
         <AnimatePresence>
             {chapterPromptDialogOpen && (
                 <motion.div
                     initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                    className="fixed inset-0 z-[100] flex items-center justify-center bg-background/80 backdrop-blur-sm"
+                    className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background/80 backdrop-blur-sm"
                 >
                     <div className="relative w-full max-w-3xl mx-4 bg-card border rounded-lg shadow-lg max-h-[90vh] flex flex-col">
                         <Button variant="ghost" size="icon" className="absolute right-4 top-4 z-[110]"
@@ -63,82 +88,96 @@ export default function ChapterPromptDialog({ state, actions }: ChapterPromptDia
                         <div className="p-6 space-y-4 overflow-y-auto flex-1">
                             <div>
                                 <h3 className="text-xl font-semibold">{title}</h3>
-                                <p className="text-sm text-muted-foreground mt-1">
-                                    {chapterPromptDrafting
-                                        ? (isPrologue
-                                            ? "The AI is drafting a prologue concept for you. Please wait..."
-                                            : "The AI is drafting a chapter concept for you. Please wait...")
-                                        : chapterPromptDraftError
-                                            ? "Failed to draft concept. You can retry or write it manually."
-                                            : isPrologue
-                                                ? "Review and edit the prologue concept. The AI will use this as a blueprint for the opening chapter."
-                                                : "Review and edit the chapter concept below. The AI will use this as a blueprint when generating the full chapter."
-                                    }
-                                </p>
+                                <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>
                             </div>
 
                             {chapterPromptDrafting && (
                                 <div className="flex items-center justify-center py-12">
                                     <Loader2 className="h-8 w-8 animate-spin text-primary mr-3" />
                                     <span className="text-muted-foreground">
-                                        Drafting {isPrologue ? "prologue" : "chapter"} concept...
+                                        Drafting {chapterWord} concept...
                                     </span>
                                 </div>
                             )}
 
                             {!chapterPromptDrafting && chapterPromptDraftError && (
-                                <div className="space-y-4">
-                                    <div className="flex items-start gap-2 p-3 bg-destructive/10 rounded-md text-destructive border border-destructive">
-                                        <p className="text-sm">{chapterPromptDraftError}</p>
-                                    </div>
-                                    <div className="flex gap-2">
-                                        <Button variant="outline" onClick={handleClose}>Cancel</Button>
-                                        <Button onClick={handleRetryDraft}>
-                                            <Wand2 className="mr-2 h-4 w-4" /> Retry Draft
-                                        </Button>
-                                    </div>
-                                    <div className="border-t pt-4">
-                                        <label className="block text-sm font-medium mb-2">
-                                            Or write your own {isPrologue ? "prologue" : "chapter"} concept:
-                                        </label>
-                                        <textarea value={chapterPrompt}
-                                            onChange={(e) => setChapterPrompt(e.target.value)}
-                                            placeholder="Describe what should happen..."
-                                            className="w-full h-64 px-3 py-2 border rounded-md text-sm resize-y font-mono"
-                                        />
-                                    </div>
+                                <div className="flex items-start gap-2 p-3 bg-destructive/10 rounded-md text-destructive border border-destructive">
+                                    <p className="text-sm">{chapterPromptDraftError}</p>
                                 </div>
                             )}
 
-                            {!chapterPromptDrafting && !chapterPromptDraftError && (
+                            {!chapterPromptDrafting && (
                                 <div className="space-y-2">
-                                    <div className="flex items-center justify-between">
-                                        <label className="text-sm font-medium">
-                                            {isPrologue ? "Prologue" : "Chapter"} Concept (editable)
-                                        </label>
-                                        <Button variant="ghost" size="sm" onClick={handleRetryDraft}>
-                                            <Wand2 className="mr-1 h-3 w-3" /> Re-draft
-                                        </Button>
-                                    </div>
+                                    <label className="text-sm font-medium">
+                                        {isReview
+                                            ? `Generated ${chapterWord} concept (editable)`
+                                            : `Your ${chapterWord} concept (optional)`}
+                                    </label>
                                     <textarea value={chapterPrompt}
                                         onChange={(e) => setChapterPrompt(e.target.value)}
-                                        placeholder="The AI will use this text as the blueprint..."
-                                        className="w-full h-[55vh] px-3 py-2 border rounded-md text-sm resize-y font-mono leading-relaxed"
+                                        placeholder={isReview
+                                            ? "The AI will use this text as the blueprint..."
+                                            : "Describe what should happen: plot, characters, boss, setting, twists... Leave empty to let the AI decide everything."}
+                                        className="w-full h-[50vh] px-3 py-2 border rounded-md text-sm resize-y font-mono leading-relaxed"
                                         spellCheck={false}
                                     />
+
+                                    {isReview && chapterPromptOriginal && (
+                                        <details className="text-xs">
+                                            <summary className="cursor-pointer text-muted-foreground hover:text-foreground select-none">
+                                                Original (English) — canonical blueprint
+                                            </summary>
+                                            <pre className="mt-1 whitespace-pre-wrap font-mono text-muted-foreground border rounded-md p-3 max-h-64 overflow-y-auto">
+                                                {chapterPromptOriginal}
+                                            </pre>
+                                        </details>
+                                    )}
+
                                     <p className="text-xs text-muted-foreground">
-                                        Edit freely. The AI will build the {isPrologue ? "prologue" : "chapter"} around what you leave here.
-                                        Leave empty to let the AI decide everything.
+                                        {isReview
+                                            ? `Edit freely. If you leave the translated text untouched, the English original is used as the blueprint. The AI will build the ${chapterWord} around what you leave here.`
+                                            : `"${confirmLabel}" always starts with a structured AI draft of the ${chapterWord} (in your language). You'll review and edit it before the full generation begins.`}
+                                    </p>
+                                </div>
+                            )}
+
+                            {isReview && !chapterPromptDrafting && (
+                                <div className="space-y-2 border-t pt-4">
+                                    <label className="text-sm font-medium">
+                                        Re-draft feedback (optional)
+                                    </label>
+                                    <textarea
+                                        value={chapterPromptReDraftFeedback}
+                                        onChange={(e) => setChapterPromptReDraftFeedback(e.target.value)}
+                                        placeholder="What should change? Add more details, remove something, adjust tone, focus on specific character..."
+                                        className="w-full h-24 px-3 py-2 border rounded-md text-sm resize-y"
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                        Describe what to improve in the draft above. Click "Re-draft" to regenerate with your feedback.
                                     </p>
                                 </div>
                             )}
 
                             {!chapterPromptDrafting && (
-                                <div className="flex justify-end gap-2 pt-4 border-t">
+                                <div className="flex flex-wrap justify-end gap-2 pt-4 border-t">
                                     <Button variant="outline" onClick={handleClose}>Cancel</Button>
-                                    <Button onClick={handleConfirm} disabled={chapterPromptDrafting}>
+                                    {isReview && (
+                                        <>
+                                            <Button variant="outline" onClick={handleBackToConceptInput}>
+                                                <ArrowLeft className="mr-2 h-4 w-4" /> Back
+                                            </Button>
+                                            <Button
+                                                variant="outline"
+                                                onClick={handleReDraft}
+                                                disabled={!chapterPromptReDraftFeedback.trim()}
+                                            >
+                                                <RefreshCw className="mr-2 h-4 w-4" /> Re-draft
+                                            </Button>
+                                        </>
+                                    )}
+                                    <Button onClick={handleConfirm}>
                                         <Wand2 className="mr-2 h-4 w-4" />
-                                        {isPrologue ? "Generate Prologue" : isNext ? "Generate Chapter" : "Regenerate Chapter"}
+                                        {confirmLabel}
                                     </Button>
                                 </div>
                             )}

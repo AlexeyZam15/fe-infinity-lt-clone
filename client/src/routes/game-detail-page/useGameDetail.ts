@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Game } from "@/types/game";
 import {
+  ChapterPromptPhase,
   GameDetailActions,
   GameDetailDerived,
   GameDetailState,
@@ -31,8 +32,14 @@ export function useGameDetail() {
   const [fixGameBugsModalOpen, setFixGameBugsModalOpen] = useState(false);
   const [selectedLanguage, setSelectedLanguage] = useState("ru");
 
-  // Chapter prompt draft flow
+  // Chapter concept flow: input (наш опциональный концепт) -> review (ОБЯЗАТЕЛЬНЫЙ
+  // структурный AI-драфт) -> полная генерация. Пропустить драфт нельзя.
   const [chapterPrompt, setChapterPrompt] = useState("");
+  const [chapterPromptUserConcept, setChapterPromptUserConcept] = useState("");
+  const [chapterPromptOriginal, setChapterPromptOriginal] = useState("");
+  const [chapterPromptDraftText, setChapterPromptDraftText] = useState("");
+  const [chapterPromptPhase, setChapterPromptPhase] =
+    useState<ChapterPromptPhase>("input");
   const [chapterPromptDialogOpen, setChapterPromptDialogOpen] = useState(false);
   const [chapterPromptDialogMode, setChapterPromptDialogMode] = useState<
     "next" | "regenerate"
@@ -41,6 +48,10 @@ export function useGameDetail() {
   const [chapterPromptDraftError, setChapterPromptDraftError] = useState<
     string | null
   >(null);
+  // По умолчанию линейная глава — без навязанного выбора в конце
+  const [chapterNonlinear, setChapterNonlinear] = useState(false);
+  // Фидбек для re-draft
+  const [chapterPromptReDraftFeedback, setChapterPromptReDraftFeedback] = useState("");
 
   // Initial game fetch
   useEffect(() => {
@@ -129,15 +140,49 @@ export function useGameDetail() {
     }
   }, [newGameModalOpen, loading, nid, navigate]);
 
-  // Poll for generate next chapter / regenerate completion
+  // Poll for generate next chapter / regenerate completion.
+  // Дополнительно поллим /generation-progress: серверная ошибка сразу
+  // показывается (модалка остаётся открытой с текстом ошибки), есть таймаут.
   useEffect(() => {
     if (
       (loadingAction === "generate" || loadingAction === "regenerate") &&
       oldChapterCount !== null &&
       nid
     ) {
+      let attempts = 0;
+      const maxAttempts = 400; // ~20 минут при интервале 3с
+
+      const stopWithError = (message: string) => {
+        setGenerationError(message);
+        setLoadingAction(null);
+        setOldChapterCount(null);
+        clearInterval(pollId);
+        // generatingChapterModalOpen НЕ закрываем — ошибка показывается в модалке
+      };
+
       const pollId = setInterval(async () => {
+        attempts++;
         try {
+          // 1) Серверный прогресс: ловим ошибку сразу, не ждём таймаута
+          try {
+            const prog = await apiCall<{
+              step?: number;
+              message?: string;
+              error?: boolean;
+              progress?: { step?: number; message?: string; error?: boolean };
+            }>(`generation-progress?gameNid=${encodeURIComponent(nid)}`);
+            const p = prog?.progress ?? prog;
+            if (p && (p.error === true || p.step === -1)) {
+              stopWithError(
+                p.message || "Chapter generation failed on the server."
+              );
+              return;
+            }
+          } catch {
+            // эндпоинт прогресса недоступен — продолжаем проверку по главам
+          }
+
+          // 2) Проверка завершения
           const res = await apiCall<{
             success: boolean;
             game?: Game;
@@ -150,21 +195,44 @@ export function useGameDetail() {
               setOldChapterCount(null);
               setGeneratingChapterModalOpen(false);
               clearInterval(pollId);
+              return;
             }
+          }
+
+          // 3) Таймаут
+          if (attempts >= maxAttempts) {
+            stopWithError(
+              "Chapter generation timed out. Try again — if a generated draft was saved on the server, generation will resume from where it stopped instead of starting over."
+            );
           }
         } catch (err) {
           console.error("Error polling after generate next chapter:", err);
-          setGenerationError(
+          stopWithError(
             "An error occurred while checking chapter generation status."
           );
-          setLoadingAction(null);
-          setGeneratingChapterModalOpen(false);
-          clearInterval(pollId);
         }
       }, 3000);
       return () => clearInterval(pollId);
     }
   }, [loadingAction, oldChapterCount, nid]);
+
+  /**
+   * Какой blueprint уходит в полную генерацию:
+   * - review и перевод не тронут → английский оригинал (канон);
+   * - review и текст отредактирован → отредактированный текст (любой язык);
+   * - input → наш собственный концепт (или undefined, если пусто).
+   *   На практике из input генерация не запускается — сначала обязательный драфт.
+   */
+  const resolveChapterBlueprint = useCallback((): string | undefined => {
+    const text = chapterPrompt.trim();
+    if (chapterPromptPhase === "review" && chapterPromptOriginal) {
+      if (text === chapterPromptDraftText.trim()) {
+        return chapterPromptOriginal;
+      }
+      return text || undefined;
+    }
+    return text || undefined;
+  }, [chapterPrompt, chapterPromptPhase, chapterPromptOriginal, chapterPromptDraftText]);
 
   const handlePlay = useCallback(async () => {
     if (!data?.game) return;
@@ -181,9 +249,76 @@ export function useGameDetail() {
     }
   }, [data]);
 
+  // Обязательный структурный AI-черновик концепта главы.
+  // Вызывается: кнопкой Generate из фазы input (с нашим опциональным концептом),
+  // кнопкой Re-draft из review (с фидбеком), а также guard'ами confirm-хендлеров,
+  // если полная генерация запрошена без готового драфта.
+  // Английский оригинал хранится отдельно как канонический blueprint.
+  const handleDraftChapterConcept = useCallback(async (
+    feedback?: string,
+    modeOverride?: "next" | "regenerate",
+  ) => {
+    if (!data?.game || !nid) return;
+    const mode = modeOverride ?? chapterPromptDialogMode;
+    const userConcept = chapterPrompt.trim();
+    // Свой концепт запоминаем только на фазе input: при re-draft из review
+    // chapterPrompt содержит текст драфта, и затирать им пользовательский ввод
+    // нельзя — иначе "Back" вернёт драфт вместо исходного концепта.
+    if (chapterPromptPhase === "input") {
+      setChapterPromptUserConcept(userConcept);
+    }
+    setChapterPromptDraftError(null);
+    setChapterPromptDrafting(true);
+    try {
+      const response = await apiCall<{
+        success: boolean;
+        draftText?: string;
+        draftTextOriginal?: string;
+        chapterNumber?: number;
+        error?: string;
+      }>("draft-chapter-idea", {
+        method: "POST",
+        body: {
+          gameNid: data.game.nid,
+          mode,
+          chapterPrompt: userConcept || undefined,
+          targetLanguage:
+            selectedLanguage !== "en" ? selectedLanguage : undefined,
+          feedback: feedback?.trim() || undefined,
+        },
+      });
+      if (response.success && response.draftText) {
+        const display = response.draftText;
+        setChapterPromptOriginal(response.draftTextOriginal || response.draftText);
+        setChapterPromptDraftText(display);
+        setChapterPrompt(display);
+        setChapterPromptPhase("review");
+      } else {
+        setChapterPromptDraftError(
+          response.error || "Failed to draft chapter concept"
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setChapterPromptDraftError(msg);
+    } finally {
+      setChapterPromptDrafting(false);
+    }
+  }, [data, nid, chapterPrompt, chapterPromptDialogMode, chapterPromptPhase, selectedLanguage]);
+
   const handleConfirmNextChapter = useCallback(async () => {
     setConfirmNextChapterOpen(false);
     if (!data?.game || !nid) return;
+    // В любом случае сначала структурный AI-драфт: полная генерация
+    // разрешена только из фазы review (blueprint уже существует).
+    if (chapterPromptPhase !== "review") {
+      setChapterPromptDialogMode("next");
+      setChapterPromptDialogOpen(true);
+      await handleDraftChapterConcept(undefined, "next");
+      return;
+    }
+    setChapterPromptDialogOpen(false);
+    setGenerationError(null);
     setOldChapterCount(data.game.chapters.length);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("generate");
@@ -199,7 +334,7 @@ export function useGameDetail() {
           gameNid: data.game.nid,
           targetLanguage:
             selectedLanguage !== "en" ? selectedLanguage : undefined,
-          chapterPrompt: chapterPrompt.trim() || undefined,
+          chapterPrompt: resolveChapterBlueprint(),
         },
       });
       if (!response.success) {
@@ -211,11 +346,20 @@ export function useGameDetail() {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, selectedLanguage, chapterPrompt]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept]);
 
   const handleConfirmRegenerate = useCallback(async () => {
     setConfirmRegenerateOpen(false);
     if (!data?.game || !nid) return;
+    // В любом случае сначала структурный AI-драфт (см. handleConfirmNextChapter).
+    if (chapterPromptPhase !== "review") {
+      setChapterPromptDialogMode("regenerate");
+      setChapterPromptDialogOpen(true);
+      await handleDraftChapterConcept(undefined, "regenerate");
+      return;
+    }
+    setChapterPromptDialogOpen(false);
+    setGenerationError(null);
     setOldChapterCount(data.game.chapters.length - 1);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("regenerate");
@@ -225,14 +369,54 @@ export function useGameDetail() {
         body: {
           directory: data.game.directory,
           gameNid: data.game.nid,
-          chapterPrompt: chapterPrompt.trim() || undefined,
+          targetLanguage:
+            selectedLanguage !== "en" ? selectedLanguage : undefined,
+          chapterPrompt: resolveChapterBlueprint(),
         },
       });
     } catch (err) {
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, chapterPrompt]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept]);
+
+  /**
+   * Повторный запуск после ошибки. Всегда через generate-next-chapter:
+   * если это был regenerate, сервер уже удалил старую главу до падения,
+   * и pending-кэш содержит именно её номер — генерация продолжится с неё.
+   * Структурная идея главы в этом случае уже существует (в состоянии клиента
+   * или в pending-кэше сервера), поэтому повторный драфт не нужен.
+   */
+  const handleRetryGeneration = useCallback(async () => {
+    if (!data?.game || !nid) return;
+    setGenerationError(null);
+    setOldChapterCount(data.game.chapters.length);
+    setGeneratingChapterModalOpen(true);
+    setLoadingAction("generate");
+    try {
+      const response = await apiCall<{
+        success: boolean;
+        error?: string;
+        message?: string;
+      }>("generate-next-chapter", {
+        method: "POST",
+        body: {
+          directory: data.game.directory,
+          gameNid: data.game.nid,
+          targetLanguage:
+            selectedLanguage !== "en" ? selectedLanguage : undefined,
+          chapterPrompt: resolveChapterBlueprint(),
+        },
+      });
+      if (!response.success) {
+        setGenerationError(response.error || "Failed to restart chapter generation");
+        setLoadingAction(null);
+      }
+    } catch (err) {
+      setGenerationError(err instanceof Error ? err.message : String(err));
+      setLoadingAction(null);
+    }
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint]);
 
   const handleGenerateNextChapter = useCallback(() => {
     if (!data?.game) return;
@@ -420,43 +604,34 @@ export function useGameDetail() {
     }
   }, [data, nid]);
 
+  // Открыть диалог на фазе "input" — наш опциональный концепт.
+  // Авто-запроса к AI при открытии нет: структурный драфт запускается
+  // кнопкой Generate (обязательный шаг перед полной генерацией).
   const handleOpenChapterPromptDialog = useCallback(
-    async (mode: "next" | "regenerate") => {
-      if (!data?.game || !nid) return;
+    (mode: "next" | "regenerate") => {
       setChapterPromptDialogMode(mode);
       setChapterPrompt("");
+      setChapterPromptUserConcept("");
+      setChapterPromptOriginal("");
+      setChapterPromptDraftText("");
+      setChapterPromptPhase("input");
       setChapterPromptDraftError(null);
-      setChapterPromptDrafting(true);
+      setChapterPromptDrafting(false);
+      setChapterPromptReDraftFeedback("");
       setChapterPromptDialogOpen(true);
-      try {
-        const response = await apiCall<{
-          success: boolean;
-          draftText?: string;
-          chapterNumber?: number;
-          error?: string;
-        }>("draft-chapter-idea", {
-          method: "POST",
-          body: {
-            gameNid: data.game.nid,
-            mode,
-          },
-        });
-        if (response.success && response.draftText) {
-          setChapterPrompt(response.draftText);
-        } else {
-          setChapterPromptDraftError(
-            response.error || "Failed to draft chapter concept"
-          );
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setChapterPromptDraftError(msg);
-      } finally {
-        setChapterPromptDrafting(false);
-      }
     },
-    [data, nid]
+    []
   );
+
+  // Возврат из review к вводу своего концепта
+  const handleBackToConceptInput = useCallback(() => {
+    setChapterPromptPhase("input");
+    setChapterPrompt(chapterPromptUserConcept);
+    setChapterPromptOriginal("");
+    setChapterPromptDraftText("");
+    setChapterPromptDraftError(null);
+    setChapterPromptReDraftFeedback("");
+  }, [chapterPromptUserConcept]);
 
   const disabled = loadingAction !== null || deletingFailedGame;
 
@@ -476,10 +651,16 @@ export function useGameDetail() {
     fixGameBugsModalOpen,
     selectedLanguage,
     chapterPrompt,
+    chapterPromptUserConcept,
+    chapterPromptOriginal,
+    chapterPromptDraftText,
+    chapterPromptPhase,
     chapterPromptDialogOpen,
     chapterPromptDialogMode,
     chapterPromptDrafting,
     chapterPromptDraftError,
+    chapterNonlinear,
+    chapterPromptReDraftFeedback,
   };
 
   const actions: GameDetailActions = {
@@ -498,10 +679,16 @@ export function useGameDetail() {
     setFixGameBugsModalOpen,
     setSelectedLanguage,
     setChapterPrompt,
+    setChapterPromptUserConcept,
+    setChapterPromptOriginal,
+    setChapterPromptDraftText,
+    setChapterPromptPhase,
     setChapterPromptDialogOpen,
     setChapterPromptDialogMode,
     setChapterPromptDrafting,
     setChapterPromptDraftError,
+    setChapterNonlinear,
+    setChapterPromptReDraftFeedback,
     handlePlay,
     handleConfirmNextChapter,
     handleConfirmRegenerate,
@@ -515,7 +702,10 @@ export function useGameDetail() {
     handleAutoRepair,
     handleTranslateLocale,
     handleResumeCreation,
+    handleRetryGeneration,
     handleOpenChapterPromptDialog,
+    handleDraftChapterConcept,
+    handleBackToConceptInput,
   };
 
   const derived: GameDetailDerived = {

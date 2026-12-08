@@ -11,19 +11,17 @@ import { toFriendlyError } from "@/lib/friendly-error.ts";
 
 export async function handleRegenerateCurrentChapter(req: Request): Promise<Response> {
     try {
-        const { directory, gameNid, chapterPrompt } = await req.json();
+        const { directory, gameNid, chapterPrompt, targetLanguage } = await req.json();
         if (!directory || !gameNid) {
             return new Response(JSON.stringify({ success: false, error: "Missing directory or gameNid" }), {
-                status: 400,
-                headers: { "Content-Type": "application/json" },
+                status: 400, headers: { "Content-Type": "application/json" },
             });
         }
 
         const existing = getGameByNid(gameNid);
         if (!existing || existing.chapters.length === 0) {
             return new Response(JSON.stringify({ success: false, error: "No chapter to regenerate" }), {
-                status: 404,
-                headers: { "Content-Type": "application/json" },
+                status: 404, headers: { "Content-Type": "application/json" },
             });
         }
 
@@ -32,7 +30,7 @@ export async function handleRegenerateCurrentChapter(req: Request): Promise<Resp
             chapterNumber: existing.chapters.length - 1,
         });
         const logger = getCurrentLogger();
-        logger.info("Regenerating current chapter", { directory, gameNid });
+        logger.info("Regenerating current chapter", { directory, gameNid, targetLanguage });
 
         const lastChapter = existing.chapters[existing.chapters.length - 1];
         const levelNid = lastChapter.level.nid;
@@ -55,6 +53,7 @@ export async function handleRegenerateCurrentChapter(req: Request): Promise<Resp
                     projectNameEndingInDotLtProj: directory,
                     gameNid,
                     chapterPrompt,
+                    targetLanguage,
                 });
                 runGame(directory);
             } catch (err) {
@@ -83,8 +82,7 @@ export async function handleRegenerateCurrentChapter(req: Request): Promise<Resp
     } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
         return new Response(JSON.stringify({ success: false, error: msg }), {
-            status: 500,
-            headers: { "Content-Type": "application/json" },
+            status: 500, headers: { "Content-Type": "application/json" },
         });
     }
 }

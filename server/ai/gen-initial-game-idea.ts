@@ -11,12 +11,20 @@ export default function genInitialGameIdea({
   worldSummary,
   tone,
   narrativeOverview,
+  targetLanguage,
 }: {
   worldSummary: WorldSummary;
   tone: string;
   narrativeOverview?: string;
+  targetLanguage?: string;
 }): Promise<InitialGameIdea> {
-  const generatorSystemMessage = `You are a Tactical RPG Story Generator (generator).
+  const shouldTranslate = targetLanguage &&
+    typeof targetLanguage === "string" &&
+    targetLanguage.trim() !== "" &&
+    targetLanguage !== "none" &&
+    targetLanguage !== "en";
+
+  let generatorSystemMessage = `You are a Tactical RPG Story Generator (generator).
 Generate the initial story setup for a tactical RPG game. The game follows a traditional tactical RPG structure with chapters, battles, and party progression.
 
 We want an initialGameIdea with:
@@ -47,7 +55,24 @@ For each character's "firstSeenAs" field, you MUST use ONLY one of these exact v
 - "boss" - the chapter's enemy boss
 - "non-playable character" - for characters not involved in battle
 
-Do NOT use class names like "Brigand" or "Sword User" for the firstSeenAs field.
+Do NOT use class names like "Brigand" or "Sword User" for the firstSeenAs field.`;
+
+  if (shouldTranslate) {
+    generatorSystemMessage += `
+
+TRANSLATION (same request, separate fields — display-only):
+Also return these fields translated to ${targetLanguage}:
+- backstory_translated: a FULL translation of "backstory"
+- plotDirections_translated: an array translating "plotDirections" — SAME number of items, SAME order, index-by-index correspondence
+- additionalNotes_translated: a FULL translation of "additionalNotes" (omit this field if additionalNotes is absent)
+
+CRITICAL:
+- The English fields (backstory, plotDirections, additionalNotes) MUST remain in English — they are canonical.
+- Translations are display-only copies: same meaning, style and level of detail. They should feel natural in ${targetLanguage}, not like a literal word-for-word translation. Do NOT shorten them.
+- Do NOT translate characterIdeas — leave them in English.`;
+  }
+
+  generatorSystemMessage += `
 
 Return only JSON.`;
 

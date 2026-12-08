@@ -4,7 +4,11 @@ import {
   testTone,
   testWorldSummary,
 } from "@/ai/test-data/prologueTestData.ts";
-import { ChapterIdea, ChapterIdeaSchema } from "@/ai/types/chapter-idea.ts";
+import {
+  ChapterIdea,
+  ChapterIdeaSchema,
+  ChapterIdeaWithTranslationSchema,
+} from "@/ai/types/chapter-idea.ts";
 import { InitialGameIdea } from "@/ai/types/initial-game-idea.ts";
 import { WorldSummary } from "@/ai/types/world-summary.ts";
 import { validateCharacterMentions } from "@/ai/validators/validate-character-mentions.ts";
@@ -26,6 +30,8 @@ export default async function genChapterIdea({
   choiceQuestion,
   playerChoice,
   chapterPrompt,
+  targetLanguage,
+  feedback,
 }: {
   worldSummary: WorldSummary;
   chapterNumber: number;
@@ -37,8 +43,16 @@ export default async function genChapterIdea({
   choiceQuestion?: string;
   playerChoice?: string;
   chapterPrompt?: string;
+  targetLanguage?: string;
+  feedback?: string;
 }): Promise<ChapterIdea> {
   const isPrologue = chapterNumber === 0 && initialGameIdea;
+
+  const shouldTranslate = !!targetLanguage &&
+    typeof targetLanguage === "string" &&
+    targetLanguage.trim() !== "" &&
+    targetLanguage !== "none" &&
+    targetLanguage !== "en";
 
   // Filter dead characters to separate player/ally deaths from boss deaths
   const playerDeadCharacters = allDeadCharacters.filter(char => char.role !== "boss");
@@ -74,11 +88,40 @@ If the user describes a setting, that must be the chapter's setting.
 DO NOT discard the user's concept to invent your own story. Build the chapter AROUND what the user wrote, not beside it.
 
 NEVER reference, quote, paraphrase, or acknowledge the existence of the user's concept in the generated chapter content itself. The story must appear to flow naturally from the world and characters, as if these elements were always part of the narrative plan. Do NOT write things like "as instructed", "per the request", or similar acknowledgments.
+
+LANGUAGE REQUIREMENT: The user's concept may be written in ANY language (e.g., Russian). Read and understand it fully, but ALWAYS write ALL canonical output fields in English: character names, chapter title, faction names, intro/battle/outro text, choice text.${shouldTranslate ? ` The ${targetLanguage} version goes ONLY into the separate "displayTranslation" object in the same response — never into the canonical fields.` : ` Never emit non-English content.`}
+` : '';
+
+  // Feedback directive for re-draft
+  const feedbackDirective = feedback ? `
+
+═══════════════════════════════════════════════════════════════
+USER FEEDBACK ON PREVIOUS DRAFT (APPLY THESE CHANGES):
+═══════════════════════════════════════════════════════════════
+${feedback}
+═══════════════════════════════════════════════════════════════
+
+The user has reviewed your previous draft and provided specific feedback. Your job is to:
+1. START from the user's chapter concept (if provided) and the previous draft structure
+2. APPLY the user's feedback — they know what they want changed
+3. PRESERVE everything that was good about the previous draft unless the feedback explicitly says to change it
+4. Address every point in the feedback clearly
+
+Common feedback types:
+- "Add more detail to X" → expand that section
+- "Remove Y" → cut it entirely
+- "Change Z to W" → replace as instructed
+- "Focus more on character A" → give them more screen time
+- "Make the boss more threatening" → intensify the boss description
+- "Tone down the violence" → soften the language
+
+Apply the feedback naturally — do not mention "per your feedback" or "as requested" in the output.
 ` : '';
 
   // Common critical requirements shared by both prologue and regular chapters
   const commonRequirements = `
 CRITICAL REQUIREMENTS:
+- ALL canonical output fields MUST be written in English. Input context may contain *_translated fields (display-only translations) — ignore them for content generation and use the English originals.${shouldTranslate ? ` The ONLY exception is the "displayTranslation" object, which must be written in ${targetLanguage}.` : ''}
 - Must include ALL required fields: title, intro, battle, outro, boss, enemyFaction
 - enemyFaction MUST be included with nid, name, desc, and icon_nid
 - For each newPlayableUnit or newNonBattleCharacter:
@@ -114,7 +157,7 @@ CRITICAL REQUIREMENTS:
   * The intro should foreshadow or directly introduce the conflict, even if the boss isn't directly introduced
 ${newlyDeadPlayers.length > 0 ? `- MUST introduce at least ${newlyDeadPlayers.length} new playable unit(s) to replace those lost in the previous chapter
   * If ${newlyDeadPlayers.length > 1 ? 'multiple units' : 'a unit'} died in the previous chapter, provide a mix of new player units that start as: player units, allied NPCs, and/or recruitable enemy units
-  * Choose unit classes that complement the existing team composition, avoiding duplicate classes when possible to ensure a balanced party` : ''}${chapterPromptDirective}- Must produce a new Chapter Idea that strictly matches the ChapterIdea schema
+  * Choose unit classes that complement the existing team composition, avoiding duplicate classes when possible to ensure a balanced party` : ''}${chapterPromptDirective}${feedbackDirective}- Must produce a new Chapter Idea that strictly matches the ChapterIdea schema
 - Return only JSON without any commentary
 
 OUTRO AND CHOICE INTEGRATION:
@@ -142,6 +185,8 @@ The user provides:
     newlyDeadPlayers
   )}${chapterPrompt ? `
 6) A USER CHAPTER CONCEPT (primary blueprint - use as the foundation of the chapter, do not reinvent)
+` : ''}${feedback ? `
+7) USER FEEDBACK on the previous draft (apply these changes to improve the concept)
 ` : ''}
 We want to generate a single new chapter that logically follows them for the Prologue (chapterNumber=0).
 
@@ -173,6 +218,8 @@ We have:
 - Newly dead: ${JSON.stringify(newlyDeadPlayers)}
 - Player's choice from previous chapter: "${playerChoice}" (chosen from question: ${choiceQuestion})${chapterPrompt ? `
 - A USER CHAPTER CONCEPT (primary blueprint - use as the foundation of the chapter, do not reinvent)
+` : ''}${feedback ? `
+- USER FEEDBACK on the previous draft (apply these changes to improve the concept)
 ` : ''}
 We want chapter ${chapterNumber}. Return only valid JSON, no commentary.
 
@@ -195,16 +242,35 @@ ${newlyDeadPlayers.length > 0 ? `- Since ${newlyDeadPlayers.length} character(s)
   ]).join(', ')}
   * Every character in these arrays must be making their first appearance in the story`;
 
-  const generatorSystemMessage = isPrologue
+  // Перевод в ТОМ ЖЕ ответе: сильная модель переводит собственный текст,
+  // отдельного вызова локализатора больше нет.
+  const translationDirective = shouldTranslate ? `
+
+DISPLAY TRANSLATION (same response, separate object):
+Also fill the "displayTranslation" object with a full ${targetLanguage} translation of the display fields:
+- title, intro, battle, outro: FULL translations — same meaning, style and level of detail. Natural ${targetLanguage}, not word-for-word. Do NOT shorten or omit anything.
+- boss.role and boss.personality (if present), enemyFaction.name and enemyFaction.desc
+- newPlayableUnits / newNonBattleCharacters: one entry per character with the SAME English firstName as in the canonical arrays (it is a matching key), translating role and personality
+- endOfChapterChoice.displayText and options: SAME number of options, SAME order
+
+Rules:
+- Character names (firstName / fullName) stay in English everywhere — do NOT translate or transliterate them.
+- Never mix alphabets inside a word. The displayTranslation text must be fully in ${targetLanguage} (except proper names kept in English).
+- The canonical English fields remain the source of truth. displayTranslation is a display-only copy and must never replace or alter them.
+- If a canonical optional field is absent, omit its translation too.` : '';
+
+  const generatorSystemMessage = (isPrologue
     ? prologueSpecific
-    : regularChapterSpecific;
+    : regularChapterSpecific) + translationDirective;
 
   const basePrompt = isPrologue
     ? `World Summary: ${JSON.stringify(worldSummary, null, 2)}
 Initial Game Idea: ${JSON.stringify(initialGameIdea, null, 2)}
 Tone: ${tone}
 ${chapterPrompt ? `\nUser Chapter Concept (PRIMARY BLUEPRINT — build the chapter around this, do not reinvent):
-${chapterPrompt}` : ''}`
+${chapterPrompt}` : ''}
+${feedback ? `\nUser Feedback on Previous Draft (apply these changes):
+${feedback}` : ''}`
     : JSON.stringify({
       worldSummary,
       previousChapterIdeas,
@@ -215,11 +281,12 @@ ${chapterPrompt}` : ''}`
       choiceQuestion,
       playerChoice,
       userChapterConcept: chapterPrompt,
+      userFeedback: feedback,
     });
 
-  const chIdea = await generateStructuredData({
+  const chIdea = await generateStructuredData<ChapterIdea>({
     fnName: "genChapterIdea",
-    schema: ChapterIdeaSchema,
+    schema: shouldTranslate ? ChapterIdeaWithTranslationSchema : ChapterIdeaSchema,
     systemMessage: generatorSystemMessage,
     prompt: basePrompt,
     model: "strong",

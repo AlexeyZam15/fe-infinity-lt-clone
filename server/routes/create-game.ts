@@ -121,6 +121,7 @@ async function _runGameCreationPipeline(
                 worldSummary,
                 tone,
                 narrativeOverview,
+                targetLanguage,
             });
             const partialGame = getGameByNid(gameNid);
             if (partialGame) {

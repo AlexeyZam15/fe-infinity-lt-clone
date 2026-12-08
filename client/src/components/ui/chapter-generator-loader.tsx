@@ -77,11 +77,12 @@ export function ChapterGeneratorLoader({
     ? gameCreationSteps
     : [...chapterGenerationSteps, ...generationPhaseSteps];
 
-  let adjustedCurrentStep = progress.currentStep;
-
-  if (mode === 'game') {
-    adjustedCurrentStep = Math.min(progress.currentStep, gameCreationSteps.length - 1);
-  }
+  // Сервер шлёт ИНДЕКС этапа (0–16 для chapter, 0–7 для game).
+  // Клампим в допустимый диапазон, чтобы value никогда не выходил за список.
+  const adjustedCurrentStep = Math.max(
+    0,
+    Math.min(Math.floor(progress.currentStep), steps.length - 1)
+  );
 
   return (
     <MultiStepLoader

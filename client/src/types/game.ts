@@ -75,12 +75,24 @@ export interface DeadCharacterRecord {
 }
 
 // ============================================================================
+// World & Story (phase 1 generation artifacts)
+// ============================================================================
+
+export interface WorldSummary {
+  worldName: string;
+  description: string;
+  worldName_translated?: string;
+  description_translated?: string;
+}
+
+// ============================================================================
 // Game
 // ============================================================================
 
 export interface Game {
   nid: string;
   title: string;
+  originalTitle?: string;
   directory: string;
   description: string;
   narrativeOverview?: string;
@@ -88,12 +100,15 @@ export interface Game {
   chapters: Chapter[];
   characters: Character[];
   usedPortraits: string[];
-  worldSummary?: any;
+  worldSummary?: WorldSummary;
   initialGameIdea?: {
     backstory?: string;
+    backstory_translated?: string;
     characterIdeas?: CharacterIdea[];
     plotDirections?: string[];
+    plotDirections_translated?: string[];
     additionalNotes?: string;
+    additionalNotes_translated?: string;
   };
   deadCharacters?: DeadCharacterRecord[];
   previousChapterMusic?: string[][];
