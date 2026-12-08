@@ -5351,6 +5351,20 @@ import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 	},
 	{
 	  "gender": "male",
+	  "age": "mature adult",
+	  "species": "orc",
+	  "skinColor": "olive green",
+	  "hairColor": "bald",
+	  "eyeColor": "dark",
+	  "vibe": "brutal, fierce, aggressive",
+	  "clothing": "bare-chested, muscular torso",
+	  "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, muscular build",
+	  "originalName": "orc_portrait",
+	  "blinkingOffset": [28, 12],
+	  "smilingOffset": [28, 25]
+	},
+	{
+	  "gender": "male",
 	  "age": "young adult",
 	  "species": "goblin",
 	  "skinColor": "green",

@@ -21,30 +21,76 @@ const SPECIES_KEYWORDS: Record<string, string[]> = {
   troll: ["troll", "trolls", "large brute"],
 };
 
-function extractKeywords(text: string | undefined): string {
-  return (text || "").toLowerCase();
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function detectSpecies(keywords: string): string | null {
-  for (const [species, terms] of Object.entries(SPECIES_KEYWORDS)) {
-    for (const term of terms) {
-      if (keywords.includes(term)) {
-        return species;
-      }
-    }
+/**
+ * Поиск слова ТОЛЬКО по границам слова.
+ * Старый `text.includes(term)` давал ложные срабатывания:
+ *   "sorcerer"/"forceful"/"enforcer"/"torchbearer" → orc
+ *   "himself"/"myself"/"shelf"                     → elf
+ *   "controlling"                                  → troll
+ * из-за чего монстры попадали в топ людям, а при отказе LLM
+ * fallback (candidates[0]) отдавал человеку портрет орка.
+ */
+const wordRegexCache = new Map<string, RegExp>();
+function containsWord(text: string, word: string): boolean {
+  if (!text || !word) return false;
+  const key = word.toLowerCase();
+  let re = wordRegexCache.get(key);
+  if (!re) {
+    re = new RegExp(`\\b${escapeRegExp(key)}\\b`, "i");
+    wordRegexCache.set(key, re);
+  }
+  return re.test(text);
+}
+
+// Порядок видов сохранён (orc первым) — как в исходной реализации.
+const SPECIES_PATTERNS: { species: string; pattern: RegExp }[] = Object.entries(
+  SPECIES_KEYWORDS
+).map(([species, terms]) => ({
+  species,
+  pattern: new RegExp(`\\b(?:${terms.map(escapeRegExp).join("|")})\\b`, "i"),
+}));
+
+export function detectSpecies(keywords: string): string | null {
+  for (const { species, pattern } of SPECIES_PATTERNS) {
+    if (pattern.test(keywords)) return species;
   }
   return null;
 }
 
+/** "olive green" → ["olive", "green"]; "grey-blue" → ["grey", "blue"] */
+function colorTokens(color: string): string[] {
+  return color.toLowerCase().split(/[\s,\-]+/).filter((w) => w.length > 2);
+}
+
+// "long black hair" → "black"; "dark eyes" → "dark".
+// Если явного паттерна нет ("bald head"), падаем на всё описание.
+const HAIR_PATTERN = /\b([a-z]+(?:-[a-z]+)?)\s+hair\b/i;
+const EYE_PATTERN = /\b([a-z]+(?:-[a-z]+)?)\s+eyes?\b/i;
+
+function extractColorBefore(
+  description: string,
+  pattern: RegExp
+): string | null {
+  const match = description.match(pattern);
+  return match ? match[1].toLowerCase() : null;
+}
+
 function scoreColorMatch(
-  queryColor: string | undefined,
+  query: string | undefined,
   portraitColor: string | undefined
 ): number {
-  if (!queryColor || !portraitColor) return 0;
-  const q = queryColor.toLowerCase();
-  const p = portraitColor.toLowerCase();
+  if (!query || !portraitColor) return 0;
+  const q = query.toLowerCase().trim();
+  const p = portraitColor.toLowerCase().trim();
+  if (!q || !p) return 0;
   if (q === p) return 2.0;
-  if (q.includes(p) || p.includes(q)) return 1.5;
+  // Совпадение по любому значимому тону цвета, но по границам слова:
+  // "blue" ↔ "light blue", "bald" ↔ "bald head" — да; "tan" ↔ "important" — нет.
+  if (colorTokens(p).some((w) => containsWord(q, w))) return 1.5;
   return 0;
 }
 
@@ -58,6 +104,7 @@ function scoreVibeMatch(
   let score = 0;
   for (const qw of qWords) {
     for (const pw of pWords) {
+      if (!qw || !pw) continue;
       if (qw === pw) score += 1.5;
       else if (qw.includes(pw) || pw.includes(qw)) score += 0.75;
     }
@@ -70,10 +117,18 @@ export function prefilterPortraits(
   usedPortraits: string[],
   topN: number = 25
 ): ScoredPortrait[] {
-  const keywords = extractKeywords(
-    `${characterIdea.physicalDescription} ${characterIdea.personality} ${characterIdea.classDirection}`
-  );
+  const physicalDescription = characterIdea.physicalDescription ?? "";
+  const keywords = `${physicalDescription} ${characterIdea.personality ?? ""} ${
+    characterIdea.classDirection ?? ""
+  }`.toLowerCase();
   const detectedSpecies = detectSpecies(keywords);
+
+  // Цвет волос/глаз ищем в профильном фрагменте описания, а не во всём тексте:
+  // иначе hairColor "red" матчился на "red eyes" и наоборот.
+  const hairQuery =
+    extractColorBefore(physicalDescription, HAIR_PATTERN) ?? physicalDescription;
+  const eyeQuery =
+    extractColorBefore(physicalDescription, EYE_PATTERN) ?? physicalDescription;
 
   const scored: ScoredPortrait[] = [];
 
@@ -92,7 +147,7 @@ export function prefilterPortraits(
         reasons.push(`species: ${detectedSpecies}`);
       } else if (portraitSpecies && portraitSpecies !== "human") {
         score -= 8;
-        reasons.push(`penalty: monster portrait for human character`);
+        reasons.push(`penalty: monster portrait for another species`);
       }
     } else {
       if (portraitSpecies && portraitSpecies !== "human") {
@@ -108,36 +163,40 @@ export function prefilterPortraits(
     }
 
     // Hair color
-    const hairScore = scoreColorMatch(
-      characterIdea.physicalDescription,
-      portrait.hairColor
-    );
+    const hairScore = scoreColorMatch(hairQuery, portrait.hairColor);
     if (hairScore > 0) {
       score += hairScore;
       reasons.push(`hair: ${portrait.hairColor}`);
     }
 
     // Eye color
-    const eyeScore = scoreColorMatch(
-      characterIdea.physicalDescription,
-      portrait.eyeColor
-    );
+    const eyeScore = scoreColorMatch(eyeQuery, portrait.eyeColor);
     if (eyeScore > 0) {
       score += eyeScore;
       reasons.push(`eyes: ${portrait.eyeColor}`);
     }
 
-    // Skin color (for non-humans)
-    if (portrait.skinColor && keywords.includes(portrait.skinColor.toLowerCase())) {
-      score += 4;
-      reasons.push(`skin: ${portrait.skinColor}`);
+    // Skin color: точная фраза → +4, отдельный цветовой токен → +2.5.
+    // "olive green" теперь матчится на "green-skinned" (раньше — никогда).
+    if (portrait.skinColor) {
+      const skin = portrait.skinColor.toLowerCase();
+      if (containsWord(keywords, skin)) {
+        score += 4;
+        reasons.push(`skin: ${skin}`);
+      } else {
+        const matched = colorTokens(skin).find((w) => containsWord(keywords, w));
+        if (matched) {
+          score += 2.5;
+          reasons.push(`skin: ${skin} (~${matched})`);
+        }
+      }
     }
 
-    // Distinctive features
+    // Distinctive features (по границам слова: "ears" больше не матчит "years")
     if (portrait.distinctiveFeatures) {
       const features = portrait.distinctiveFeatures.toLowerCase().split(/[\s,]+/);
       for (const feat of features) {
-        if (keywords.includes(feat)) {
+        if (feat && containsWord(keywords, feat)) {
           score += 2;
           reasons.push(`feature: ${feat}`);
         }
@@ -155,7 +214,7 @@ export function prefilterPortraits(
     if (portrait.clothing) {
       const clothingWords = portrait.clothing.toLowerCase().split(/[\s,]+/);
       for (const word of clothingWords) {
-        if (keywords.includes(word) && word.length > 3) {
+        if (word.length > 3 && containsWord(keywords, word)) {
           score += 1;
           reasons.push(`clothing: ${word}`);
         }
