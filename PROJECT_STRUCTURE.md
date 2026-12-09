@@ -33,7 +33,7 @@ client/
 │   │           ├── NewGameModal.tsx             # Модалка прогресса создания игры (только мир/персонажи/музыка)
 │   │           ├── ChapterGenerationModal.tsx   # Модалка прогресса генерации главы + ошибка + Try Again (resume из per-call кэша)
 │   │           ├── ChapterPromptDialog.tsx      # Двухфазный редактор концепта: input → review + Re-draft + Back
-│   │           ├── WorldLorePanel.tsx           # 🆕 World & Lore: мир, предыстория, plot directions, заметки, музыка
+│   │           ├── WorldLorePanel.tsx           # World & Lore: мир, предыстория, plot directions, заметки, музыка
 │   │           ├── ConfirmDialogs.tsx           # Диалоги подтверждения (delete, regenerate)
 │   │           ├── FixGameBugsDialog.tsx        # Диалог автопочинки через AI
 │   │           ├── CharactersPanel.tsx          # Галерея персонажей с группировкой и резолвом портретов
@@ -71,7 +71,7 @@ client/
 | `games-grid.tsx` | Incomplete-игры с `opacity-60` + жёлтым "interrupted" или синим "awaiting first chapter" |
 | `GameDetailActions.tsx` | 2 incomplete-состояния: Resume Creation (amber) / Generate Prologue (blue) |
 | `GameDetailPage.tsx` | Порядок блоков: Header → Story Overview (`narrativeOverview`) → **World & Lore** → Actions + Characters |
-| `WorldLorePanel.tsx` | 🆕 Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
+| `WorldLorePanel.tsx` | Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
 | `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
 | `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (resume из pending-кэша **и** per-call LLM-кэша) |
 | `CharactersPanel.tsx` | 5 секций (Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀), резолв портретов через `unitData.portrait_nid` → `characterIdea.firstName` → `portraitMetadata.originalName` |
@@ -81,7 +81,7 @@ client/
 
 ---
 
-## 🆕 World & Lore Panel (`WorldLorePanel.tsx`)
+## World & Lore Panel (`WorldLorePanel.tsx`)
 
 Показывает **всё, что сгенерировалось на фазе 1** (создание игры, до пролога). Персонажи здесь не отображаются —
 они появляются в `CharactersPanel` после генерации главы.
@@ -145,15 +145,28 @@ server/
 │   ├── gen-villager-dialogue.ts
 │   ├── gen-villager-dialogues-batch.ts     # Batch диалогов (~75% экономии токенов)
 │   ├── translate-strings.ts                # Пакетный перевод строк (используется для событий главы)
-│   ├── translate-locale.ts                 # Перевод .pot файлов
+│   ├── translate-locale.ts                 # Перевод .pot → .po → .mo + событий в events.json
 │   ├── choose-top-level-music.ts
 │   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
 │   ├── repair-game.ts
 │   ├── test-monster-portraits.ts
 │   │
+│   ├── create-unit-data/                   # Дизайн юнитов и назначение классов
+│   │   ├── create-unit-data.ts             # Единичный юнит (klass → валидация через resolveKlassNid)
+│   │   ├── create-unit-datas.ts            # Batch юнитов (klass → валидация через resolveKlassNid)
+│   │   ├── batch-design-units.ts           # Batch: класс + boons в одном LLM-вызове
+│   │   ├── batch-decide-classes.ts         # Fallback: только классы
+│   │   ├── batch-gen-stat-boons.ts
+│   │   ├── decide-class-for-non-generic.ts
+│   │   ├── decide-level.ts / decide-stats.ts
+│   │   ├── gen-character-stat-boons.ts
+│   │   ├── get-weapon-exp.ts
+│   │   ├── unit-stats-lookup.ts
+│   │   └── resolve-klass.ts                # 🔑 Валидация klass против classes.json проекта + фоллбэк
+│   │
 │   ├── lib/
 │   │   ├── generate-structured-data.ts     # Единая точка structured-output вызовов (model: "strong" | ...) + per-call кэш
-│   │   ├── llm-call-cache.ts               # 🆕 Дисковый per-call кэш LLM-вызовов (AsyncLocalStorage контекст)
+│   │   ├── llm-call-cache.ts               # Дисковый per-call кэш LLM-вызовов (AsyncLocalStorage контекст)
 │   │   └── generator-checker.ts            # genAndCheck (валидация/ретраи)
 │   │
 │   ├── validators/
@@ -171,12 +184,13 @@ server/
 │   │
 │   ├── gen-chapter/
 │   │   ├── gen-chapter.ts                  # Оркестратор → GenChapterResult { chapter, usedPortraits, musicToCopy } (Promise.allSettled)
-│   │   ├── types.ts                        # GenChapterParams (chapterPrompt), GenChapterResult
-│   │   ├── build-level.ts                  # Определение protagonistNid
-│   │   └── build-new-characters.ts         # Сборка Character[] с portraitMetadata
+│   │   ├── types.ts                        # GenChapterParams (chapterPrompt, projectNameEndingInDotLtProj), GenChapterResult
+│   │   ├── build-level.ts                  # Определение protagonistNid (протягивает projectName)
+│   │   └── build-new-characters.ts         # Сборка Character[] с portraitMetadata (Civilian → resolveKlassNid)
 │   │
 │   ├── level/
 │   │   ├── assemble-level.ts
+│   │   ├── get-level-units.ts              # Generic-классы проходят через resolveKlassNid
 │   │   └── unit-placement/…
 │   │
 │   └── events/
@@ -209,23 +223,36 @@ server/
 │
 ├── data/                                   # Runtime данные и checkpoint'ы
 │   ├── portrait-checkpoints/portrait-metadata.json (125 KB)
-│   ├── pending-chapters/                   # 🆕 <gameNid>.json — кэш готовой главы (post-genChapter)
-│   └── llm-cache/                          # 🆕 Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
+│   ├── pending-chapters/                   # <gameNid>.json — кэш готовой главы (post-genChapter)
+│   └── llm-cache/                          # Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
 │
 ├── game-engine-io/
 │   ├── initialize-project.ts               # Slug из originalTitle
 │   ├── save-default-title-image.ts
 │   ├── delete-suspend-save.ts
 │   ├── read-or-create-json.ts
-│   └── write-chapter/
-│       ├── write-chapter.ts
-│       ├── write-stub-chapter.ts           # Stub главы N+1 после пролога
-│       ├── remove-level.ts / remove-events.ts
-│       └── remove-stub-level.ts / remove-stub-event.ts
+│   ├── get-project-class-nids.ts           # 🔑 Читает classes.json проекта (кэширован)
+│   ├── repair-project.ts
+│   ├── create-new-project.ts
+│   ├── modify-constant.ts / modify-equation.ts / modify-item.ts
+│   ├── write-chapter/
+│   │   ├── write-chapter.ts                # Протягивает targetLanguage до appendEvents
+│   │   ├── append-events.ts                # 🔑 Применяет перевод к _source файла events.json
+│   │   ├── append-level.ts
+│   │   ├── append-translations.ts          # UI-строки в game_data/translations.json
+│   │   ├── write-stub-chapter.ts           # Stub главы N+1 после пролога
+│   │   ├── remove-level.ts / remove-events.ts
+│   │   └── remove-stub-level.ts / remove-stub-event.ts
+│   └── write-character/
+│       ├── write-character.ts              # 🔑 Предохранитель: resolveKlassNid перед записью в units.json
+│       ├── write-characters.ts
+│       ├── append-portraits-json.ts
+│       └── append-units.ts
 │
 ├── types/
 │   ├── game.ts / chapter.ts / dead-character-record.ts
-│   ├── events/event.ts
+│   ├── fe8-class.ts                        # FE8ClassSchema + FE8ClassToLTNidMap
+│   ├── events/event.ts                     # _source + _source_original + _translations
 │   ├── character/character.ts
 │   └── portraits/portrait-metadata.ts
 │
@@ -234,12 +261,138 @@ server/
 ├── lib/
 │   ├── short-uuid.ts / sluggify.ts
 │   ├── current-logger.ts                   # setCurrentLogger({ projectName, chapterNumber })
-│   ├── friendly-error.ts                   # 🆕 toFriendlyError → { title, description } для UI
+│   ├── friendly-error.ts                   # toFriendlyError → { title, description } для UI
 │   ├── remove-existing-game.ts
 │   └── formatting/replace-bad-characters.ts
 │
 └── assets/                                 # portraits, generic-portraits, maps, music, items, tilesets, …
 ```
+
+---
+
+## 🌐 Переводы событий: `_source` как источник правды для движка
+
+Движок Lex Talionis исполняет команды из `event._source` (через `EventPrefab.source`). Поле `_translations` **движок не
+читает**. Поэтому чтобы игра реально показывала переведённый текст, перевод должен быть записан **в сам `_source`
+файла `events.json`**. Английский канон сохраняется параллельно.
+
+### Как это работает
+
+```text
+1. genChapter → события в памяти: _source = английский канон
+2. createNextChapter → translateStrings → массив переводов
+3. appendEvents:
+   ├─ Если targetLanguage задан:
+   │   event._source_original = event._source   (английский канон)
+   │   event._source          = перевод          (движок исполнит это)
+   └─ В БД (game.chapters[i].events) сохраняется английский _source (канон)
+```
+
+### `append-events.ts` — ключевая функция
+
+Принимает `targetLanguage` через `writeChapter`. Для каждого события, у которого есть перевод, переставляет `_source` на
+переведённые строки и сохраняет оригинал в `_source_original`.
+
+### Кнопка Translate для существующих игр
+
+`translate-locale.ts::translateGameEvents` читает уже записанный `events.json` проекта:
+
+- Берёт **канон** из `_source_original` (если есть) или из текущего `_source` при первом переводе.
+- Переводит speak/message/choice (displayText + опции в правильном порядке).
+- Перезаписывает `_source` файла и кладёт перевод в `_translations[lang]` (для повторного перевода).
+- Также компилирует `.po` → `.mo` через Babel (`%Y-%m-%d %H:%M` — Babel-совместимый формат даты) или fallback `msgfmt`.
+- UI-строки пишутся в `game_data/translations.json` через `appendTranslations`.
+
+### Правила перевода событий
+
+- `speak;<speaker>;<text>` — переводится только `<text>`.
+- `message;<text>` — переводится.
+- `choice;<nid>;<displayText>;<opt1,opt2,...>` — переводятся `displayText` и **все** опции, в том же порядке.
+- Функция `take()` безопасна: если перевод пустой или его не хватает — подставляется оригинал.
+- Сбой перевода **не фатален**: пайплайн продолжается на английском, в логе
+  `Translation failed — continuing with English only`.
+
+---
+
+## 🎯 Валидация классов: `resolveKlassNid` + `getProjectClassNids`
+
+### Проблема (было)
+
+- `build-new-characters.ts` хардкодил `klass: "Civilian"` для небоевых персонажей — такого класса нет в `classes.json`,
+  игра падала при загрузке.
+- FE8ClassToLTNidMap + LLM могли выдавать имена, не присутствующие в реальном списке классов конкретного проекта (
+  кастомные `Wall25`, `Snag20` и т.п.).
+- Фоллбэки в `batch-design-units.ts` (`"Cavalier"`, `"Monk"`, `"Bishop"`) были FE8-именами без сверки с проектом.
+
+### Решение
+
+**Единый валидатор `resolveKlassNid(candidate, validNids, opts)`** в `server/ai/create-unit-data/resolve-klass.ts`:
+
+1. Точное совпадение с `validNids`.
+2. Нормализованное совпадение (игнор регистра, пробелов, подчёркиваний).
+3. Фоллбэк по роли из существующих классов:
+    - `civilian` → `Citizen → Recruit → Soldier → Fighter`
+    - `boss` → `General → Hero → Warrior → Berserker → ...`
+    - `combat` → `Fighter → Mercenary → Cavalier → Brigand → Archer → ...`
+4. Крайний случай: первый класс из `validNids`.
+5. Если `validNids` пуст (проект не передан / classes.json не читается) — best-effort, кандидат остаётся как есть.
+
+Каждый фоллбэк логируется (`[resolve-klass] Unknown class "X" -> fallback "Y"`).
+
+**`getProjectClassNids(projectNameEndingInDotLtProj)`** в `server/game-engine-io/get-project-class-nids.ts` читает
+`game_data/classes.json` проекта и кэширует список nid'ов (файл не меняется во время генерации).
+
+### Точки применения
+
+| Место | Что было | Что стало |
+|-------|----------|-----------|
+| `create-unit-data.ts` | `klass: FE8ClassToLTNidMap[klass]` | `resolveKlassNid(FE8ClassToLTNidMap[klass], validNids, {role, unitName})` |
+| `create-unit-datas.ts` | то же | то же |
+| `get-level-units.ts` (дженерики) | `klass: FE8ClassToLTNidMap[ge.class]` | `resolveKlassNid(...)` |
+| `build-new-characters.ts` (небоевые) | `klass: "Civilian"` | `resolveKlassNid("Civilian", validNids, { role: "civilian" })` → `Citizen` |
+| `write-character.ts` | без предохранителя | `resolveKlassNid` перед `appendUnit` (страховка от любых путей) |
+| `gen-chapter.ts`, `build-level.ts`, `build-new-characters.ts` | не принимали `projectName` | принимают `projectNameEndingInDotLtProj` и протягивают его через `genChapter` |
+
+---
+
+## 🔤 Кириллица и TTF-фоллбэк шрифта
+
+### Проблема
+
+Битмап-шрифты движка (`text.png`, `convo.png`, `bconvo.png` и т.д.) содержат только ASCII-глифы. При рендере кириллицы
+`BmpFont` падал в ветку `unknown char` и рисовал ромбик с «?».
+
+### Решение — авто-фоллбэк через TTF
+
+`lt-maker-fork/app/engine/bmpfont.py` теперь сам находит bundled `.ttf` рядом с листами шрифта (предпочитая
+`CyrillicFont.ttf`, который уже лежит в `resources/fonts/` каждого проекта) и использует его для глифов, отсутствующих в
+битмап-атласе.
+
+```text
+При инициализации BmpFont:
+1. Попытка загрузить явно настроенный fallback_ttf ресурса (font_info.ttf_path()).
+2. Если его нет — _discover_fallback_ttf(directory) ищет .ttf рядом с .idx/.png.
+3. Приоритет: файлы с "cyrillic" в имени → любой .ttf.
+4. Кэш _TTF_FALLBACK_CACHE по (absPath, size) — TTF грузится один раз на (шрифт, размер).
+
+При рендере (_get_char_from_surf / _get_stacked_char_from_surf):
+1. Если char в chartable → обычный blit из атласа.
+2. Иначе если fallback_font есть → render через pygame.font.Font:
+   - для outline-шрифтов: default_render_with_outline (контур + внутренность)
+   - для обычных: default_render (один цвет)
+   - для stacked: один и тот же TTF-глиф идёт и в верхний, и в нижний слой
+3. Иначе — fallback-глиф (cx=0, cy=0) + print("unknown char: ...")
+```
+
+Размер TTF берётся как `font_info.fallback_size` (если задан) или `max(8, height - 4)`, что примерно совпадает с высотой
+битмап-символа.
+
+### Преимущества подхода
+
+- **Никаких правок `fonts.json`** — работает для всех существующих и будущих проектов автоматически.
+- **Никаких новых ассетов** — `CyrillicFont.ttf` уже копируется в каждый проект при `initializeProject`.
+- **Единый кэш** — цветовой вариант шрифта (`text-white`, `text-yellow` и т.д.) переиспользует тот же TTF-объект.
+- **`stacked`-шрифты тоже покрыты** — ранее `_get_stacked_char_from_surf` вообще не умел в fallback.
 
 ---
 
@@ -343,24 +496,34 @@ landing/
 
 ```text
 lt-maker-fork/
-├── app/editor/main_editor.py                  # 🔑 Главное окно редактора (изменён: поддержка проектов без глав)
+├── app/
+│   ├── editor/main_editor.py                  # 🔑 Главное окно редактора (поддержка проектов без глав)
+│   └── engine/bmpfont.py                      # 🔑 Битмап-шрифт + авто-TTF-фоллбэк (кириллица)
+├── locale/                                    # gettext-переводы UI движка
+│   ├── base.pot                                # Канон (английский)
+│   └── <lang>/LC_MESSAGES/messages.{po,mo}     # Сгенерированные переводы
 ├── default.ltproj/                            # Шаблон проекта по умолчанию
 ├── testing_proj.ltproj/                       # Тестовый проект
 ├── autosave_-.ltproj/                         # Автосохранения
 ├── _-.ltproj/                                 # Активный проект (основной источник портретов)
 ├── *.ltproj/                                  # Сгенерированные игровые проекты
 │   ├── game_data/
-│   │   ├── units.json                         # 🔑 portrait_nid — источник правды для резолва
+│   │   ├── units.json                         # 🔑 portrait_nid + klass (валидируется resolveKlassNid)
+│   │   ├── classes.json                       # 🔑 Источник правды для resolveKlassNid
+│   │   ├── events.json                        # 🔑 _source (движок исполняет), _source_original, _translations
 │   │   ├── levels.json
-│   │   └── events.json
-│   └── resources/portraits/
+│   │   ├── translations.json                  # UI-строки для text_funcs.translate
+│   │   └── ...
+│   └── resources/
+│       ├── portraits/
+│       └── fonts/CyrillicFont.ttf             # 🔑 TTF-фоллбэк для кириллицы
 └── ...
 ```
 
 **Важно:** когда пользователь переназначает портрет юниту в LT Maker, меняется `portrait_nid` в `units.json` — игра и
 сайт после этого используют новое имя файла.
 
-### 🆕 Проекты без глав (pre-prologue) — `app/editor/main_editor.py`
+### Проекты без глав (pre-prologue) — `app/editor/main_editor.py`
 
 С Вариантом B сервер создаёт проект **без единого уровня** до генерации пролога. Редактор теперь это переживает:
 
@@ -386,8 +549,8 @@ lt-maker-fork/
 | `GET` | `/games/:nid` | Детали игры (+ `creationError`, если создание упало) |
 | `POST` | `/create-game` | Создание игры: `title`, `originalTitle`, `description`, `narrativeOverview`, `tone`, `targetLanguage` |
 | `POST` | `/resume-game` | Возобновление incomplete игры по `gameNid` (пропуск сохранённых checkpoint'ов) |
-| `POST` | `/generate-next-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage }` |
-| `POST` | `/regenerate-current-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage }` |
+| `POST` | `/generate-next-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage, nonlinear? }` |
+| `POST` | `/regenerate-current-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage, nonlinear? }` |
 | `POST` | `/draft-chapter-idea` | `{ gameNid, mode: "next"\|"regenerate", chapterPrompt?, targetLanguage?, feedback? }` → `{ draftText, draftTextOriginal, chapterNumber }` |
 | `POST` | `/test-chapter-generation` | `{ gameNid }` — тестовая генерация (используется `handleTestGeneration`) |
 | `POST` | `/delete-game` | Удаление игры |
@@ -399,7 +562,7 @@ lt-maker-fork/
 | `POST` | `/run-game` | Запуск Lex Talionis (fire-and-forget) |
 | `POST` | `/run-editor` | Открытие LT Maker (fire-and-forget, работает и для проекта без глав) |
 | `POST` | `/repair-game` | AI-автопочинка багов |
-| `POST` | `/translate-locale` | Перевод всех строк |
+| `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json |
 | `GET` | `/portraits/:name?unitNid=X&v=T` | Кроп атласа 128×112 → 96×80 с резолвом через units.json |
 
 ### Progress
@@ -465,7 +628,7 @@ lt-maker-fork/
 
 9. POST /generate-next-chapter → createNextChapter
    └─ runWithLlmCacheContext → genChapter (каждый LLM-вызов пишется на диск)
-   └─ pending-кэш → перевод событий → writeChapter + writeStubChapter(1)
+   └─ pending-кэш → перевод событий → writeChapter (с targetLanguage) + writeStubChapter(1)
    └─ clearLlmCacheNamespace (успех) / сохранение кэша (ошибка)
    └─ runGame(project) ← автозапуск только для пролога
 ```
@@ -516,7 +679,7 @@ lt-maker-fork/
 ┌──────────────────────────────────────────────────────────────────┐
 │ Шаг 4: Generate → resolveChapterBlueprint() → POST               │
 │         /generate-next-chapter или /regenerate-current-chapter   │
-│   → genChapter() → writeChapter → run-game                       │
+│   → genChapter() → writeChapter(targetLanguage) → run-game       │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -565,7 +728,7 @@ lt-maker-fork/
 | Мир | `gen-world-summary.ts` | `worldName_translated`, `description_translated` |
 | Начальная идея | `gen-initial-game-idea.ts` | `backstory_translated`, `plotDirections_translated` (тот же порядок/длина), `additionalNotes_translated`; `characterIdeas` **не переводятся** |
 | Концепт главы | `gen-chapter-idea.ts` + `ChapterIdeaWithTranslationSchema` | объект `displayTranslation` |
-| События главы (движок) | `create-next-chapter.ts` + `translateStrings` | `event._translations[lang]`, `_source` остаётся английским |
+| События главы (движок) | `create-next-chapter.ts` + `appendEvents` | перевод в `_source` файла events.json; английский канон в `_source_original` и в БД |
 
 `shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
 
@@ -597,7 +760,7 @@ lt-maker-fork/
 
 Пайплайн генерации главы защищён **двумя независимыми уровнями** кэширования.
 
-### Уровень 1: Per-call LLM-кэш (`llm-call-cache.ts`) — 🆕
+### Уровень 1: Per-call LLM-кэш (`llm-call-cache.ts`)
 
 Кэширует **каждый отдельный** LLM-вызов `generateStructuredData` сразу после его успеха. Падение на любом батче
 (портреты / классы / нарратив / музыка) не теряет уже сделанную работу соседних веток — повторный запуск мгновенно
@@ -661,7 +824,7 @@ interface PendingChapter {
    сразу `16` («Resuming saved chapter — writing to game engine»).
 3. Иначе `runWithLlmCacheContext(cacheContext, () => genChapter(...))` — каждый внутренний LLM-вызов пишется на диск.
 4. Результат сохраняется на диск **до** перевода и записи в движок.
-5. Перевод (`translateStrings`) и запись (`writeChapter`/`writeStubChapter`).
+5. Перевод (`translateStrings` + `applyTranslationsToEvents`) и запись (`writeChapter`/`writeStubChapter`).
 6. `insertGame` + `clearPendingChapter` + `clearLlmCacheNamespace` (оба кэша чистятся только при успехе).
 7. При ошибке **оба кэша сохраняются**, в прогресс пишется `{ step: -1, message: "Error: …", error: true }`.
 
@@ -789,7 +952,7 @@ interface ChapterIdea {
   newNonBattleCharacters?: CharacterIdea[];
   enemyFaction: EnemyFaction;                // nid, name, desc, icon_nid
   endOfChapterChoice: { displayText: string; options: string[] };  // 2–5 опций
-  displayTranslation?: ChapterDisplayTranslation;   // 🆕 display-only, тот же ответ LLM
+  displayTranslation?: ChapterDisplayTranslation;   // display-only, тот же ответ LLM
 }
 
 // ChapterIdeaWithTranslationSchema = ChapterIdeaSchema.extend({ displayTranslation: ...optional() })
@@ -809,21 +972,24 @@ genChapterIdea({
   choiceQuestion?, playerChoice?,
   chapterPrompt?,      // PRIMARY BLUEPRINT от пользователя
   targetLanguage?,     // включает displayTranslation
-  feedback?,           // 🆕 правки для re-draft
+  feedback?,           // правки для re-draft
+  nonlinear?,          // 🆕 линейность главы
 }): Promise<ChapterIdea>
 
 // server/ai/gen-chapter/types.ts
 interface GenChapterParams {
+  projectNameEndingInDotLtProj?: string;  // 🆕 для resolveKlassNid
   worldSummary; initialGameIdea; tone; chapterNumber;
   usedPortraitsSoFar?; existingCharacters?; existingChapters?;
   allDeadCharacters?; newlyDeadThisChapter?;
   choiceQuestion?; playerChoice?;
   onProgress?; previousChapterMusic?;
   chapterPrompt?;
+  nonlinear?: boolean;                    // 🆕 линейность главы
 }
 interface GenChapterResult { chapter: Chapter; usedPortraits: string[]; musicToCopy: string[] }
 
-// server/ai/lib/llm-call-cache.ts — 🆕
+// server/ai/lib/llm-call-cache.ts
 interface LlmCacheContext {
   gameNid: string;
   chapterNumber: number;
@@ -844,7 +1010,7 @@ interface PortraitMetadata {
 // Character (финальный)
 interface Character {
   characterIdea: CharacterIdea;
-  unitData: UnitData;                 // portrait_nid — источник правды
+  unitData: UnitData;                 // portrait_nid — источник правды; klass валиден
   portraitMetadata: PortraitMetadata;
   introducedInChapter?: number;
 }
@@ -860,10 +1026,19 @@ interface Game {
   deadCharacters?: DeadCharacterRecord[];
   previousChapterMusic?: string[][];
 }
+
+// server/types/events/event.ts
 interface Event {
-  name; trigger; level_nid; condition; commands; only_once; priority;
-  _source: string[];                  // английский канон
-  _translations?: Record<string, string[]>;   // пишется сервером при переводе
+  name: string;
+  trigger: TriggerEnum;
+  level_nid: string | null;
+  condition: string;
+  commands: [];
+  only_once: boolean;
+  priority: number;
+  _source: string[];                  // 🔑 движок исполняет именно это; после перевода = перевод
+  _source_original?: string[];        // 🆕 английский канон (источник для повторного перевода)
+  _translations?: Record<string, string[]>;   // display-only, для кнопки Translate
 }
 ```
 
@@ -965,14 +1140,18 @@ python main.py
 python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 30
 ```
 
-**Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`
+**Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`
 
 Полезные сообщения пайплайна: `Checkpoint saved: …`, `Resuming: skipping …`,
 `Resuming from saved generated chapter — skipping LLM generation`, `Resumed from cache — skipping LLM call`,
 `[generateStructuredData: <fn>] Resumed from cache — skipping LLM call`,
 `Batch phase failed — completed branches are cached and will be reused on retry`,
 `Translation failed — continuing with English only`,
-`displayTranslation missing in LLM response — showing English draft`.
+`displayTranslation missing in LLM response — showing English draft`,
+`[append-events] Applied "<lang>" translation to _source for N event(s)`,
+`[resolve-klass] Unknown class "X" for <unit> -> fallback "Y" (role=...)`,
+`[translate-locale] Compiled <po> -> <mo> using Python`,
+`[classes] Loaded N class nids from <project>`.
 
 ---
 
@@ -1007,7 +1186,12 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
-| **Granular per-call LLM кэш** | `server/ai/lib/llm-call-cache.ts` (новый), `generate-structured-data.ts`, `create-next-chapter.ts` | Каждый успешный LLM-вызов сразу пишется на диск; падение на любом батче не теряет уже сделанную работу соседних веток; resume мгновенно отматывает всё посчитанное |
+| **Перевод в `_source` файла events.json** | `append-events.ts`, `write-chapter.ts`, `create-next-chapter.ts`, `translate-locale.ts` | Движок исполняет именно `_source` (через `EventPrefab.source`); раньше перевод писался только в `_translations`, который движок игнорировал → ромбики. Теперь перевод идёт прямо в `_source`, английский канон сохраняется в `_source_original` и в БД |
+| **Кнопка Translate для существующих игр** | `translate-locale.ts` (`translateGameEvents`) | Можно перевести уже созданную главу без перегенерации — переводит `events.json`, `translations.json`, компилирует `.po` → `.mo` |
+| **Babel-совместимый формат даты в `.po`** | `translate-locale.ts` | `%Y-%m-%d %H:%M` вместо `toISOString()` — раньше `read_po` падал с `ValueError: time data does not match format` |
+| **Валидация `klass` против `classes.json`** | `resolve-klass.ts`, `get-project-class-nids.ts`, `create-unit-data{s}.ts`, `get-level-units.ts`, `build-new-characters.ts`, `write-character.ts` | Каждый назначенный класс теперь гарантированно существует в проекте. Убран хардкод `"Civilian"` (которого нет в `classes.json`, есть `Citizen`). Фоллбэк по ролям (civilian/boss/combat) из существующих классов |
+| **Кириллица через TTF-фоллбэк** | `lt-maker-fork/app/engine/bmpfont.py` | Авто-обнаружение `CyrillicFont.ttf` рядом с листами шрифта; глифов нет в битмапе → рендер через pygame TTF. Работает для всех цветовых вариантов и для stacked-шрифтов |
+| **Granular per-call LLM кэш** | `server/ai/lib/llm-call-cache.ts`, `generate-structured-data.ts`, `create-next-chapter.ts` | Каждый успешный LLM-вызов сразу пишется на диск; падение на любом батче не теряет уже сделанную работу соседних веток; resume мгновенно отматывает всё посчитанное |
 | **`Promise.allSettled` в gen-chapter** | `server/ai/gen-chapter/gen-chapter.ts` | Batch-фаза (портреты/unit design/map+music/narrative): падение одной ветки не прерывает соседние — они успевают записаться в per-call кэш |
 | **Resume-индикатор в UI** | `ChapterGenerationModal.tsx`, `create-next-chapter.ts`, `useGameDetail.ts` | Шаг 2 прогресса показывает «Resuming — N AI step(s) already completed»; текст модалки объясняет, что «Try Again» переиспользует completed steps |
 | **Атомарная запись кэша** | `llm-call-cache.ts` (`writeCachedValue`) | `tmp` + `rename` — никогда не оставляет битый JSON; ошибки записи логируются, но не роняют пайплайн |
@@ -1022,7 +1206,6 @@ const localClient = new OpenAI({
 | **Pending-кэш главы** | `server/data/pending-chapters/`, `create-next-chapter.ts` | Падение после `genChapter` не теряет главу: повтор продолжает с сохранённого результата |
 | **Try Again + прогресс с ошибкой** | `ChapterGenerationModal.tsx`, `use-generation-progress.ts`, `useGameDetail.ts`, `friendly-error.ts` | `step: -1` / `error: true` immediately показывает ошибку в модалке; retry продолжает из кэша |
 | **Heartbeat-прогресс** | `create-next-chapter.ts` (`GEN_STEP_TO_UI`, `GEN_HEARTBEAT`) | UI «живёт» на длинных фазах; индексы клампятся в лоадере |
-| **Перевод событий движка** | `create-next-chapter.ts` (`_translations`, `translateStrings`) | Display-only перевод `speak/message/choice`, `_source` остаётся каноном; сбой перевода не фатален |
 | **Вариант B: двухфазное создание игры** | `create-game.ts`, `create-next-chapter.ts`, `useGameDetail.ts` | Игра создаётся БЕЗ пролога; пролог — отдельный клик через тот же механизм, что и следующие главы |
 | **Два типа incomplete** | `games-grid.tsx`, `GameDetailActions.tsx` | «Создание прервано» (amber) vs «ожидание пролога» (blue) |
 | **`narrativeOverview`** | `Game`, `create-game.ts`, `create-story.tsx`, `GameDetailPage.tsx` | Полный концепт в БД как источник правды для мира и начальной идеи |
