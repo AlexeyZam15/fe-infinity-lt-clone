@@ -28,6 +28,7 @@ export default async function genChapter(
 ): Promise<GenChapterResult> {
   const logger = getCurrentLogger();
   const {
+    projectNameEndingInDotLtProj,
     worldSummary,
     initialGameIdea,
     tone,
@@ -82,7 +83,6 @@ export default async function genChapter(
 
   const originalUsedPortraits = [...(usedPortraitsSoFar ?? [])];
   const portraitScratch = [...originalUsedPortraits];
-
   logger.debug("Used portraits so far", { originalUsedPortraits });
 
   const livingCandidates = [
@@ -114,13 +114,11 @@ export default async function genChapter(
   });
 
   const allPreviousNonBattleChars = new Set<string>();
-
   for (const ch of existingChapters) {
     for (const nb of ch.idea.newNonBattleCharacters ?? []) {
       allPreviousNonBattleChars.add(nb.firstName);
     }
   }
-
   for (const nb of chapterIdea.newNonBattleCharacters ?? []) {
     allPreviousNonBattleChars.add(nb.firstName);
   }
@@ -158,6 +156,7 @@ export default async function genChapter(
     createUnitDatas({
       characterIdeas: newCharacterIdeas,
       chapterNumber,
+      projectNameEndingInDotLtProj,
     }),
     chooseMapAndMusic({
       chapterIdea,
@@ -204,15 +203,15 @@ export default async function genChapter(
   const mapAndMusic = fulfilled(settled[2]);
   const narrative = fulfilled(settled[3]);
 
-  const { newCharacters } = buildNewCharacters({
+  const { newCharacters } = await buildNewCharacters({
     newCharacterIdeas,
     newCharacterUnitDatas,
     portraitMap,
     chapterIdea,
+    projectNameEndingInDotLtProj,
   });
 
   reportProgress(3, "Building the map layout from prechosen map");
-
   const {
     level,
     tilemap,
@@ -229,10 +228,10 @@ export default async function genChapter(
     allLivingPlayerCharacterIdeas,
     playerPhaseMusic: mapAndMusic.playerPhaseMusic,
     enemyPhaseMusic: mapAndMusic.enemyPhaseMusic,
+    projectNameEndingInDotLtProj,
   });
 
   reportProgress(4, "Building events from batched narrative");
-
   const {
     introEvent,
     outroEvent,
@@ -268,7 +267,6 @@ export default async function genChapter(
   }
 
   reportProgress(5, "Finalizing and reviewing the chapter");
-
   const newChapter: Chapter = {
     title: chapterIdea.title,
     number: chapterNumber,
@@ -304,7 +302,6 @@ export default async function genChapter(
   ];
 
   reportProgress(6, "Chapter generation complete!");
-
   return {
     chapter: newChapter,
     usedPortraits: updatedUsedPortraits,

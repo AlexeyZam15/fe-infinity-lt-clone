@@ -26,6 +26,7 @@ export interface BuildLevelParams {
   allLivingPlayerCharacterIdeas: CharacterIdea[];
   playerPhaseMusic: string;
   enemyPhaseMusic: string;
+  projectNameEndingInDotLtProj?: string;
 }
 
 export interface BuildLevelResult {
@@ -54,6 +55,7 @@ export default async function buildLevel(
     allLivingPlayerCharacterIdeas,
     playerPhaseMusic,
     enemyPhaseMusic,
+    projectNameEndingInDotLtProj,
   } = params;
 
   const existingPlayerUnitDatas = existingCharacters
@@ -76,7 +78,6 @@ export default async function buildLevel(
   const bossUnitData = newCharacterUnitDatas.find(
     (c) => c.nid === chapterIdea.boss.firstName
   );
-
   if (!bossUnitData) {
     throw new Error(`No unit data found for boss ${chapterIdea.boss.firstName}`);
   }
@@ -87,6 +88,7 @@ export default async function buildLevel(
     chapterNumber,
     existingPlayerUnitDatas,
     bossUnitData,
+    projectNameEndingInDotLtProj,
   });
 
   const chestEventsAndRegions = getChestEventsAndRegions({
@@ -136,13 +138,13 @@ export default async function buildLevel(
   const snagUnits = snagEventsAndUnits.map(({ unit }) => unit);
 
   // ============================================================
-  // 🎯 ОПРЕДЕЛЯЕМ ПРОТАГОНИСТА
+  // ОПРЕДЕЛЯЕМ ПРОТАГОНИСТА
   // ============================================================
   // Приоритет:
-  // 1. Первый "ally" среди всех живых player-персонажей (играющие в этой и будущих главах)
+  // 1. Первый "ally" среди всех живых player-персонажей
   // 2. Первый "ally" среди новых персонажей этой главы
   // 3. Первый персонаж вообще (крайний fallback)
-  // 4. "Eirika" (на случай если вообще ничего нет)
+  // 4. "Eirika" (если вообще ничего нет)
   const protagonistIdea =
     allLivingPlayerCharacterIdeas.find(
       (c) => c.firstSeenAs === "ally"

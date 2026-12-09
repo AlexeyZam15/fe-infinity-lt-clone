@@ -15,6 +15,8 @@ export type ChapterGenerationProgressEvent = {
 export type ProgressCallback = (progress: ChapterGenerationProgressEvent) => void;
 
 export interface GenChapterParams {
+  // Имя проекта нужно для валидации классов против classes.json проекта.
+  projectNameEndingInDotLtProj?: string;
   worldSummary: WorldSummary;
   initialGameIdea: InitialGameIdea;
   tone: string;

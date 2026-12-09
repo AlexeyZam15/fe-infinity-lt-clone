@@ -14,10 +14,12 @@ export default async function writeChapter({
   projectNameEndingInDotLtProj,
   chapter,
   music,
+  targetLanguage,
 }: {
   projectNameEndingInDotLtProj: string;
   chapter: Chapter;
   music: string[];
+  targetLanguage?: string;
 }): Promise<void> {
   const logger = getCurrentLogger();
 
@@ -33,23 +35,29 @@ export default async function writeChapter({
     projectNameEndingInDotLtProj,
     newLevel: chapter.level,
   });
+
   await appendEvents({
     projectNameEndingInDotLtProj,
     newEvents: chapter.events,
+    targetLanguage,
   });
+
   await appendTilemap({
     projectNameEndingInDotLtProj,
     chapterNumber: chapter.number,
     tilemap: chapter.tilemap,
   });
+
   await appendTilesetData({
     projectNameEndingInDotLtProj,
     mapNid: chapter.tilemap.nid,
   });
+
   await writeCharacters({
     characters: chapter.newCharacters,
     projectNameEndingInDotLtProj,
   });
+
   await copyMusicAndUpdateJson({ projectNameEndingInDotLtProj, music });
 
   // Copy any scene backgrounds and update panoramas.json

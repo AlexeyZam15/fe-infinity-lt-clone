@@ -20,13 +20,17 @@ import { CharacterIdea } from "@/ai/types/character-idea.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import { UnitData } from "@/types/character/unit-data.ts";
 import { FE8Class, FE8ClassToLTNidMap } from "@/types/fe8-class.ts";
+import { resolveKlassNid } from "@/ai/create-unit-data/resolve-klass.ts";
+import { getProjectClassNids } from "@/game-engine-io/get-project-class-nids.ts";
 
 export default async function createUnitDatas({
   characterIdeas,
   chapterNumber,
+  projectNameEndingInDotLtProj,
 }: {
   characterIdeas: CharacterIdea[];
   chapterNumber: number;
+  projectNameEndingInDotLtProj?: string;
 }): Promise<UnitData[]> {
   const logger = getCurrentLogger();
   const start = Date.now();
@@ -39,6 +43,11 @@ export default async function createUnitDatas({
     logger.info("createUnitDatas: no playable characters, returning empty");
     return [];
   }
+
+  // Валидные классы проекта — источник правды для итогового klass.
+  const validClassNids = projectNameEndingInDotLtProj
+    ? await getProjectClassNids(projectNameEndingInDotLtProj)
+    : [];
 
   const levelInfo = new Map<
     string,
@@ -63,25 +72,20 @@ export default async function createUnitDatas({
   }));
 
   let designs: Map<string, CharacterDesignResult>;
-
   try {
     designs = await batchDesignUnits(designRequests);
   } catch (err) {
     logger.warn("batchDesignUnits failed, falling back to separate class/boon calls", {
       error: err,
     });
-
     const classResults = await batchDecideClasses(designRequests);
-
     const boonResults = await batchGenStatBoons(
       playableIdeas.map((idea) => ({
         character: idea,
         fe8Class: classResults.get(idea.firstName) ?? "Cavalier",
       }))
     );
-
     designs = new Map<string, CharacterDesignResult>();
-
     for (const idea of playableIdeas) {
       const klass = classResults.get(idea.firstName) ?? "Cavalier";
       const boons = boonResults.get(idea.firstName) ?? makeFallbackStatBoon(klass);
@@ -90,7 +94,6 @@ export default async function createUnitDatas({
   }
 
   const datas: UnitData[] = [];
-
   for (const idea of playableIdeas) {
     const { isPromoted, level } = levelInfo.get(idea.firstName)!;
     const design = designs.get(idea.firstName);
@@ -152,7 +155,10 @@ export default async function createUnitDatas({
       desc: replaceBadCharacters(idea.inGameDescription),
       variant: idea.gender === "female" ? "Female" : null,
       level,
-      klass: FE8ClassToLTNidMap[klass],
+      klass: resolveKlassNid(FE8ClassToLTNidMap[klass], validClassNids, {
+        role: idea.firstSeenAs === "boss" ? "boss" : "combat",
+        unitName: idea.firstName,
+      }),
       tags: idea.firstSeenAs === "boss" ? ["Boss"] : [],
       bases: baseStats,
       growths: growthRates,
@@ -173,7 +179,6 @@ export default async function createUnitDatas({
     duration,
     count: datas.length,
   });
-
   return datas;
 }
 

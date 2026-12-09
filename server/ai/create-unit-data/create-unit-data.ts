@@ -11,15 +11,20 @@ import decideUnitWeapons from "../../item-options/decide-unit-weapons.ts";
 import decideStartingNonWeaponItems from "../../item-options/decide-starting-non-weapon-items.ts";
 import hasLockpick from "@/item-options/has-lockpick.ts";
 import replaceBadCharacters from "@/lib/formatting/replace-bad-characters.ts";
+import { resolveKlassNid } from "@/ai/create-unit-data/resolve-klass.ts";
+import { getProjectClassNids } from "@/game-engine-io/get-project-class-nids.ts";
 
 export default async function createUnitData({
   characterIdea,
   chapterNumber,
+  projectNameEndingInDotLtProj,
 }: {
   characterIdea: CharacterIdea;
   chapterNumber: number;
+  projectNameEndingInDotLtProj?: string;
 }): Promise<UnitData> {
   let { isPromoted, level } = decideLevel(chapterNumber);
+
   if (
     characterIdea.firstSeenAs === "ally" ||
     characterIdea.firstSeenAs === "allied NPC"
@@ -31,6 +36,7 @@ export default async function createUnitData({
       level = 20;
     }
   }
+
   const klass = await decideClassForNonGeneric({ isPromoted, level, characterIdea });
 
   // Generate stat boons based on character concept and class
@@ -46,6 +52,7 @@ export default async function createUnitData({
     isPromoted,
     statBoons,
   });
+
   // Combine all starting items
   const startingItems = [
     ...decideUnitWeapons({
@@ -78,14 +85,12 @@ export default async function createUnitData({
   else {
     // First, find if there's any droppable item
     const droppableIndex = startingItems.findIndex(item => item[1]);
-
     // If there's a droppable item
     if (droppableIndex !== -1) {
       // Make all items non-droppable
       for (let i = 0; i < startingItems.length; i++) {
         startingItems[i] = [startingItems[i][0], false];
       }
-
       // Make only the last item droppable
       if (startingItems.length > 0) {
         const lastIndex = startingItems.length - 1;
@@ -102,13 +107,20 @@ export default async function createUnitData({
     startingItems.push(["Lockpick", false]);
   }
 
+  const validClassNids = projectNameEndingInDotLtProj
+    ? await getProjectClassNids(projectNameEndingInDotLtProj)
+    : [];
+
   return {
     nid: characterIdea.firstName,
     name: characterIdea.firstName,
     desc: replaceBadCharacters(characterIdea.inGameDescription),
     variant: characterIdea.gender === "female" ? "Female" : null,
     level,
-    klass: FE8ClassToLTNidMap[klass],
+    klass: resolveKlassNid(FE8ClassToLTNidMap[klass], validClassNids, {
+      role: characterIdea.firstSeenAs === "boss" ? "boss" : "combat",
+      unitName: characterIdea.firstName,
+    }),
     tags: characterIdea.firstSeenAs === "boss" ? ["Boss"] : [],
     bases: baseStats,
     growths: growthRates,

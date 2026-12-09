@@ -4,6 +4,7 @@ import { translateStrings } from "@/ai/translate-strings.ts";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getGameByNid } from "@/db/games.ts";
+import { appendTranslations } from "@/game-engine-io/write-chapter/append-translations.ts";
 
 interface PotEntry {
   comments: string[];
@@ -20,6 +21,13 @@ export interface TranslateLocaleResult {
   poFilePath: string | null;
   moFilePath: string | null;
   eventsTranslated: number;
+}
+
+// Babel ждёт формат '%Y-%m-%d %H:%M' (без 'T', секунд и 'Z').
+function poDate(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
 function parsePot(content: string): PotEntry[] {
@@ -55,12 +63,10 @@ function parsePot(content: string): PotEntry[] {
 
   for (const line of lines) {
     const trimmed = line.trim();
-
     if (trimmed === "") {
       pushCurrent();
       continue;
     }
-
     if (trimmed.startsWith("#:")) {
       currentReferences.push(trimmed.slice(2).trim());
     } else if (trimmed.startsWith("#,")) {
@@ -82,7 +88,6 @@ function parsePot(content: string): PotEntry[] {
     }
   }
   pushCurrent();
-
   return entries;
 }
 
@@ -130,7 +135,6 @@ function chunkByCharLimit(entries: PotEntry[], maxChars: number): PotEntry[][] {
   const chunks: PotEntry[][] = [];
   let currentChunk: PotEntry[] = [];
   let currentChars = 0;
-
   for (const entry of entries) {
     const len = entry.msgid.length + 10;
     if (currentChars + len > maxChars && currentChunk.length > 0) {
@@ -151,7 +155,6 @@ async function translateBatch(
   startIndex: number,
 ): Promise<string[]> {
   const logger = getCurrentLogger();
-
   const systemMessage = `Pro game localizer. Translate EN UI strings to ${targetLanguage}.
 Rules:
 - Natural tone, keep style.
@@ -184,17 +187,14 @@ Rules:
       }
     }
   }
-
   for (let i = 0; i < parsed.length; i++) {
     if (parsed[i] === "") parsed[i] = entries[i].msgid;
   }
-
   return parsed;
 }
 
 async function compilePoToMo(poPath: string, moPath: string): Promise<boolean> {
   const logger = getCurrentLogger();
-
   try {
     const pythonScript = `
 from babel.messages.mofile import write_mo
@@ -245,69 +245,63 @@ print('Compiled successfully')
   return false;
 }
 
+/**
+ * Переводит события проекта и применяет перевод к _source файла events.json.
+ * Движок исполняет именно _source (EventPrefab.source), а _translations
+ * игнорирует, поэтому перевод должен попасть в _source. Английский канон
+ * сохраняется в _source_original, чтобы повторный перевод шёл от оригинала.
+ */
 async function translateGameEvents(
   directory: string,
   targetLanguage: string,
 ): Promise<number> {
   const logger = getCurrentLogger();
-
-  const __filename = fileURLToPath(import.meta.url);
-  const __dirname = dirname(__filename);
+  const __dirname = dirname(fileURLToPath(import.meta.url));
   const projectRoot = join(__dirname, "..", "..", "lt-maker-fork");
   const eventsPath = join(projectRoot, directory, "game_data", "events.json");
 
-  let eventsContent: string;
-  try {
-    eventsContent = await Deno.readTextFile(eventsPath);
-  } catch (err) {
-    logger.warn(`[translate-locale] Cannot read ${eventsPath}: ${String(err)}`);
-    return 0;
-  }
-
   let events: any[];
   try {
-    events = JSON.parse(eventsContent);
+    events = JSON.parse(await Deno.readTextFile(eventsPath));
   } catch (err) {
-    logger.error(`[translate-locale] Cannot parse ${eventsPath}: ${String(err)}`);
+    logger.warn(`[translate-locale] Cannot read/parse ${eventsPath}: ${String(err)}`);
     return 0;
   }
 
+  interface CmdRef {
+    eventIdx: number;
+    cmdIdx: number;
+    kind: "speak" | "message" | "choice";
+    parts: string[];
+    stringStart: number;
+    optionCount: number;
+  }
+
+  const refs: CmdRef[] = [];
   const stringsToTranslate: string[] = [];
-  const stringIndices: { eventIdx: number; sourceIdx: number; commandType: string }[] = [];
 
   for (let i = 0; i < events.length; i++) {
     const event = events[i];
-    if (!event._source || !Array.isArray(event._source)) continue;
+    // Канон для перевода: английский оригинал, если он уже сохранён.
+    const canon: string[] = event._source_original ?? event._source;
+    if (!Array.isArray(canon)) continue;
 
-    for (let j = 0; j < event._source.length; j++) {
-      const cmd = event._source[j];
+    for (let j = 0; j < canon.length; j++) {
+      const cmd = canon[j];
       if (typeof cmd !== "string") continue;
+      const parts = cmd.split(";");
 
-      if (cmd.startsWith("speak;")) {
-        const parts = cmd.split(";");
-        if (parts.length >= 3) {
-          stringsToTranslate.push(parts[2]);
-          stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "speak" });
-        }
-      } else if (cmd.startsWith("message;")) {
-        const parts = cmd.split(";");
-        if (parts.length >= 2) {
-          stringsToTranslate.push(parts[1]);
-          stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "message" });
-        }
-      } else if (cmd.startsWith("choice;")) {
-        const parts = cmd.split(";");
-        if (parts.length >= 3) {
-          stringsToTranslate.push(parts[2]);
-          stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "choice_display" });
-          if (parts.length >= 4) {
-            const options = parts[3].split(",");
-            for (const opt of options) {
-              stringsToTranslate.push(opt);
-              stringIndices.push({ eventIdx: i, sourceIdx: j, commandType: "choice_option" });
-            }
-          }
-        }
+      if (cmd.startsWith("speak;") && parts.length >= 3) {
+        refs.push({ eventIdx: i, cmdIdx: j, kind: "speak", parts, stringStart: stringsToTranslate.length, optionCount: 0 });
+        stringsToTranslate.push(parts[2]);
+      } else if (cmd.startsWith("message;") && parts.length >= 2) {
+        refs.push({ eventIdx: i, cmdIdx: j, kind: "message", parts, stringStart: stringsToTranslate.length, optionCount: 0 });
+        stringsToTranslate.push(parts[1]);
+      } else if (cmd.startsWith("choice;") && parts.length >= 3) {
+        const options = parts.length >= 4 ? parts[3].split(",") : [];
+        refs.push({ eventIdx: i, cmdIdx: j, kind: "choice", parts, stringStart: stringsToTranslate.length, optionCount: options.length });
+        stringsToTranslate.push(parts[2]);
+        stringsToTranslate.push(...options);
       }
     }
   }
@@ -318,58 +312,70 @@ async function translateGameEvents(
   }
 
   logger.info(`[translate-locale] Found ${stringsToTranslate.length} strings to translate in events.json`);
-
   const translations = await translateStrings(stringsToTranslate, targetLanguage);
 
-  let translatedCount = 0;
-  for (let k = 0; k < stringIndices.length; k++) {
-    const { eventIdx, sourceIdx, commandType } = stringIndices[k];
-    const translated = translations[k];
-    if (!translated || translated === stringsToTranslate[k]) continue;
-
-    const event = events[eventIdx];
-    if (!event._translations) event._translations = {};
-    if (!event._translations[targetLanguage]) {
-      event._translations[targetLanguage] = [...event._source];
+  // Строим переведённые _source по событиям от английского канона.
+  const translatedSources = new Map<number, string[]>();
+  const getArr = (i: number): string[] => {
+    if (!translatedSources.has(i)) {
+      const canon = events[i]._source_original ?? events[i]._source;
+      translatedSources.set(i, [...canon]);
     }
+    return translatedSources.get(i)!;
+  };
 
-    const originalCmd = event._source[sourceIdx];
-    const parts = originalCmd.split(";");
+  let translatedCount = 0;
+  for (const ref of refs) {
+    const arr = getArr(ref.eventIdx);
 
-    if (commandType === "speak" && parts.length >= 3) {
-      parts[2] = translated;
-      event._translations[targetLanguage][sourceIdx] = parts.join(";");
-      translatedCount++;
-    } else if (commandType === "message" && parts.length >= 2) {
-      parts[1] = translated;
-      event._translations[targetLanguage][sourceIdx] = parts.join(";");
-      translatedCount++;
-    } else if (commandType === "choice_display" && parts.length >= 3) {
-      parts[2] = translated;
-      event._translations[targetLanguage][sourceIdx] = parts.join(";");
-      translatedCount++;
-    } else if (commandType === "choice_option" && parts.length >= 4) {
-      const options = parts[3].split(",");
-      const optionIdx = k - stringIndices.findIndex((idx) => idx.eventIdx === eventIdx && idx.sourceIdx === sourceIdx) - 1;
-      if (optionIdx >= 0 && optionIdx < options.length) {
-        options[optionIdx] = translated;
-        parts[3] = options.join(",");
-        event._translations[targetLanguage][sourceIdx] = parts.join(";");
+    if (ref.kind === "speak") {
+      const t = translations[ref.stringStart];
+      if (t && t !== ref.parts[2]) {
+        arr[ref.cmdIdx] = `speak;${ref.parts[1]};${t}`;
+        translatedCount++;
+      }
+    } else if (ref.kind === "message") {
+      const t = translations[ref.stringStart];
+      if (t && t !== ref.parts[1]) {
+        arr[ref.cmdIdx] = `message;${t}`;
+        translatedCount++;
+      }
+    } else {
+      const tDisplay = translations[ref.stringStart];
+      const display = tDisplay || ref.parts[2];
+      let changed = !!tDisplay && tDisplay !== ref.parts[2];
+      const origOptions = ref.optionCount > 0 ? ref.parts[3].split(",") : [];
+      const opts: string[] = [];
+      for (let o = 0; o < ref.optionCount; o++) {
+        const t = translations[ref.stringStart + 1 + o];
+        if (t && t !== origOptions[o]) changed = true;
+        opts.push(t || origOptions[o]);
+      }
+      if (changed) {
+        arr[ref.cmdIdx] = ref.optionCount > 0
+          ? `choice;${ref.parts[1]};${display};${opts.join(",")}`
+          : `choice;${ref.parts[1]};${display}`;
         translatedCount++;
       }
     }
   }
 
-  if (translatedCount > 0) {
-    try {
-      await Deno.writeTextFile(eventsPath, JSON.stringify(events, null, 2));
-      logger.info(`[translate-locale] Wrote ${eventsPath} with ${translatedCount} translated strings`);
-    } catch (err) {
-      logger.error(`[translate-locale] Failed to write ${eventsPath}: ${String(err)}`);
-      return 0;
-    }
+  if (translatedCount === 0) return 0;
+
+  for (const [i, arr] of translatedSources) {
+    const event = events[i];
+    event._source_original = event._source_original ?? event._source;
+    event._source = arr;
+    event._translations = { ...(event._translations ?? {}), [targetLanguage]: arr };
   }
 
+  try {
+    await Deno.writeTextFile(eventsPath, JSON.stringify(events, null, 2));
+    logger.info(`[translate-locale] Wrote ${eventsPath} with ${translatedCount} translated strings (applied to _source)`);
+  } catch (err) {
+    logger.error(`[translate-locale] Failed to write ${eventsPath}: ${String(err)}`);
+    return 0;
+  }
   return translatedCount;
 }
 
@@ -397,10 +403,8 @@ export default async function translateLocale({
     };
   }
 
-  const __filename = fileURLToPath(import.meta.url);
-  const __dirname = dirname(__filename);
+  const __dirname = dirname(fileURLToPath(import.meta.url));
   const projectRoot = join(__dirname, "..", "..", "lt-maker-fork");
-
   const potPath = join(projectRoot, "locale", "base.pot");
   const localeDir = join(projectRoot, "locale", targetLocale, "LC_MESSAGES");
   const poPath = join(localeDir, "messages.po");
@@ -427,9 +431,9 @@ export default async function translateLocale({
 
   const toTranslate = allEntries.filter((e) => e.msgid !== "" && (!e.msgstr || e.msgstr.trim() === ""));
   const alreadyTranslated = allEntries.filter((e) => e.msgid !== "" && e.msgstr && e.msgstr.trim() !== "");
-
   logger.info(`[translate-locale] ${toTranslate.length} entries need translation, ${alreadyTranslated.length} already translated`);
 
+  const translations = new Map<string, string>();
   let poTranslatedCount = 0;
   let compiled = false;
 
@@ -439,9 +443,7 @@ export default async function translateLocale({
     const batches = chunkByCharLimit(toTranslate, maxBatchChars);
     logger.info(`[translate-locale] Split into ${batches.length} batches (max ${maxBatchChars} chars/batch)`);
 
-    const translations: Map<string, string> = new Map();
     let processedCount = 0;
-
     for (let i = 0; i < batches.length; i++) {
       const batch = batches[i];
       let translated: string[];
@@ -480,8 +482,8 @@ export default async function translateLocale({
       `msgstr ""`,
       `"Project-Id-Version: Lex Talionis\\n"`,
       `"Report-Msgid-Bugs-To: \\n"`,
-      `"POT-Creation-Date: ${new Date().toISOString()}\\n"`,
-      `"PO-Revision-Date: ${new Date().toISOString()}\\n"`,
+      `"POT-Creation-Date: ${poDate()}\\n"`,
+      `"PO-Revision-Date: ${poDate()}\\n"`,
       `"Last-Translator: Auto-Translator <auto@localhost>\\n"`,
       `"Language-Team: ${targetLocale}\\n"`,
       `"Language: ${targetLocale}\\n"`,
@@ -490,7 +492,6 @@ export default async function translateLocale({
       `"Content-Transfer-Encoding: 8bit\\n"`,
     ];
     const header = headerLines.join("\n");
-
     const poContent = serializePo(header, finalEntries);
 
     try {
@@ -509,8 +510,28 @@ export default async function translateLocale({
 
     poTranslatedCount = translations.size;
     logger.info(`[translate-locale] Wrote ${poPath} with ${poTranslatedCount} new translations`);
-
     compiled = await compilePoToMo(poPath, moPath);
+  }
+
+  // Best-effort: UI-строки движок берёт из game_data/translations.json
+  // (text_funcs.translate -> DB.translations). Кладём переведённые UI-строки
+  // туда же, чтобы меню/подсказки тоже были на целевом языке.
+  const projectDir = directory ?? (gameNid ? getGameByNid(gameNid)?.directory : undefined);
+  if (projectDir && translations.size > 0) {
+    try {
+      const uiTranslations = [...translations.entries()]
+        .filter(([nid, text]) => nid && text && text !== nid)
+        .map(([nid, text]) => ({ nid, text }));
+      if (uiTranslations.length > 0) {
+        await appendTranslations({
+          projectNameEndingInDotLtProj: projectDir,
+          newTranslations: uiTranslations,
+        });
+        logger.info(`[translate-locale] Wrote ${uiTranslations.length} UI strings into ${projectDir}/game_data/translations.json`);
+      }
+    } catch (err) {
+      logger.warn(`[translate-locale] Failed to update translations.json: ${String(err)}`);
+    }
   }
 
   let eventsTranslated = 0;
@@ -524,7 +545,6 @@ export default async function translateLocale({
   }
 
   const totalTranslated = poTranslatedCount + eventsTranslated;
-
   return {
     success: true,
     message: compiled

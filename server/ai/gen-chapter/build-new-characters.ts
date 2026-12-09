@@ -3,6 +3,8 @@ import { allPortraitOptions } from "@/portrait-processing/all-portrait-options.t
 import { Character } from "@/types/character/character.ts";
 import { UnitData } from "@/types/character/unit-data.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
+import { resolveKlassNid } from "@/ai/create-unit-data/resolve-klass.ts";
+import { getProjectClassNids } from "@/game-engine-io/get-project-class-nids.ts";
 
 export interface BuildNewCharactersResult {
   newCharacters: Character[];
@@ -12,17 +14,19 @@ export interface BuildNewCharactersResult {
  * Assembles Character[] from portrait map + unit datas.
  * Includes non-battle characters with minimal dummy UnitData.
  */
-export default function buildNewCharacters({
+export default async function buildNewCharacters({
   newCharacterIdeas,
   newCharacterUnitDatas,
   portraitMap,
   chapterIdea,
+  projectNameEndingInDotLtProj,
 }: {
   newCharacterIdeas: CharacterIdea[];
   newCharacterUnitDatas: UnitData[];
   portraitMap: Record<string, string>;
   chapterIdea: { newNonBattleCharacters?: CharacterIdea[] };
-}): BuildNewCharactersResult {
+  projectNameEndingInDotLtProj?: string;
+}): Promise<BuildNewCharactersResult> {
   const logger = getCurrentLogger();
 
   const newCharacters: Character[] = newCharacterUnitDatas.map((ud) => {
@@ -42,6 +46,12 @@ export default function buildNewCharacters({
     };
   });
 
+  // Валидные классы проекта для небоевых персонажей (раньше был хардкод
+  // "Civilian", которого нет в classes.json — это ломало загрузку).
+  const validClassNids = projectNameEndingInDotLtProj
+    ? await getProjectClassNids(projectNameEndingInDotLtProj)
+    : [];
+
   // Add non-battle characters that don't have unit data
   const nonBattleChars = (chapterIdea.newNonBattleCharacters ?? []).filter(
     (nbChar) => !newCharacterUnitDatas.some((ud) => ud.nid === nbChar.firstName)
@@ -55,7 +65,6 @@ export default function buildNewCharacters({
       });
       continue;
     }
-
     const pm = allPortraitOptions.find((p) => p.originalName === portraitNid);
     if (!pm) {
       logger.warn("Could not find portrait metadata for non-battle character", {
@@ -71,7 +80,10 @@ export default function buildNewCharacters({
       desc: nbChar.personality || "",
       variant: nbChar.gender === "female" ? "Female" : null,
       level: 1,
-      klass: "Civilian",
+      klass: resolveKlassNid("Civilian", validClassNids, {
+        role: "civilian",
+        unitName: nbChar.firstName,
+      }),
       tags: [],
       bases: {
         HP: 1, STR: 0, MAG: 0, SKL: 0, SPD: 0,
@@ -107,7 +119,6 @@ export default function buildNewCharacters({
       unitData: dummyUnitData,
       portraitMetadata: pm,
     });
-
     logger.info("Added non-battle character to newCharacters", {
       characterName: nbChar.firstName,
     });

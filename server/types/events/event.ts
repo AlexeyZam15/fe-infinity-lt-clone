@@ -9,5 +9,8 @@ export interface Event {
   only_once: boolean;
   priority: number;
   _source: string[];
+  // Английский канон, сохраняемый в events.json рядом с переведённым _source.
+  // Движок исполняет _source; _source_original нужен для повторного перевода.
+  _source_original?: string[];
   _translations?: Record<string, string[]>;
 }

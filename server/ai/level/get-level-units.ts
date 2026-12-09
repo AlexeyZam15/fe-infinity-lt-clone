@@ -10,6 +10,8 @@ import { UnitData } from "@/types/character/unit-data.ts";
 import { FE8ClassToLTNidMap } from "@/types/fe8-class.ts";
 import { Level } from "@/types/level.ts";
 import decideUnitWeapons from "../../item-options/decide-unit-weapons.ts";
+import { resolveKlassNid } from "@/ai/create-unit-data/resolve-klass.ts";
+import { getProjectClassNids } from "@/game-engine-io/get-project-class-nids.ts";
 
 export default async function getLevelUnits({
   chosenMapName,
@@ -17,26 +19,31 @@ export default async function getLevelUnits({
   chapterNumber,
   existingPlayerUnitDatas,
   bossUnitData,
+  projectNameEndingInDotLtProj,
 }: {
   chosenMapName: string;
   chapterIdea: ChapterIdea;
   chapterNumber: number;
   existingPlayerUnitDatas: UnitData[];
   bossUnitData: UnitData;
+  projectNameEndingInDotLtProj?: string;
 }): Promise<{ units: Level["units"]; formationRegions: Level["regions"] }> {
   const logger = getCurrentLogger();
   const start = Date.now();
+
   logger.debug("getLevelUnits", {
     chapterNumber,
     existingPlayerUnitDatas,
     bossUnitData,
   });
+
   const mapMetadata = allMapOptions.find(
     (m) => m.originalName === chosenMapName
   );
   if (!mapMetadata) {
     throw new Error(`No metadata found for map ${chosenMapName}`);
   }
+
   const { bossCoords, genericEnemies, playerUnitCoords, recruitableUnits } =
     await assembleUnitPlacement({
       terrainGrid: getTerrainGridFromMapName(chosenMapName),
@@ -44,6 +51,12 @@ export default async function getLevelUnits({
       mapMetadata,
       chapterNumber,
     });
+
+  // Валидные классы проекта для дженериков.
+  const validClassNids = projectNameEndingInDotLtProj
+    ? await getProjectClassNids(projectNameEndingInDotLtProj)
+    : [];
+
   const units: Level["units"] = [];
 
   // Add player units
@@ -105,6 +118,7 @@ export default async function getLevelUnits({
       chapter: chapterNumber,
       fe8Class: ge.class,
     });
+
     // For now just hard code items
     ge.startingItems = ge.startingItems ?? [];
     // insert items at beginning of array before special items
@@ -116,13 +130,16 @@ export default async function getLevelUnits({
         isBoss: false,
       })
     );
+
     units.push({
       nid: shortUuid(),
       team: "enemy",
       ai: ge.aiGroup,
       level,
       faction: chapterIdea.enemyFaction.nid,
-      klass: FE8ClassToLTNidMap[ge.class],
+      klass: resolveKlassNid(FE8ClassToLTNidMap[ge.class], validClassNids, {
+        role: "combat",
+      }),
       roam_ai: null,
       ai_group: "",
       starting_position: [ge.x, ge.y],
@@ -155,6 +172,6 @@ export default async function getLevelUnits({
     unitCount: units.length,
     formationRegions: formationRegions.length,
   });
+
   return { units, formationRegions };
 }
-
