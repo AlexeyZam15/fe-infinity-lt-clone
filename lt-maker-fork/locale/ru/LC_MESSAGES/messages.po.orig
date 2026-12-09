@@ -1,0 +1,446 @@
+# ru translations for Lex Talionis
+# Auto-generated from locale/base.pot
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Lex Talionis\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-04T17:20:51.423Z\n"
+"PO-Revision-Date: 2026-12-04T17:20:51.423Z\n"
+"Last-Translator: Auto-Translator <auto@localhost>\n"
+"Language-Team: ru\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: app/editor/base_database_gui.py:59
+msgid "Import Legacy data file..."
+msgstr "Импорт файла данных Legacy..."
+
+#: app/editor/base_database_gui.py:64
+msgid "Import from csv data file..."
+msgstr "Импорт из CSV-файла данных..."
+
+#: app/editor/base_database_gui.py:69
+msgid "Copy to clipboard"
+msgstr "Копировать в буфер обмена"
+
+#: app/editor/base_database_gui.py:72
+msgid "Paste from clipboard"
+msgstr "Вставить из буфера обмена"
+
+#: app/editor/base_database_gui.py:159
+#, python-format
+msgid "%s Editor"
+msgstr "Редактор %s"
+
+#: app/editor/class_editor/class_properties.py:56
+#: app/editor/component_properties.py:45
+#: app/editor/party_editor/party_properties.py:21
+#: app/editor/stat_editor/stat_properties.py:21
+#: app/editor/terrain_editor/terrain_properties.py:38
+#: app/editor/unit_editor/unit_properties.py:143
+#: app/editor/weapon_editor/weapon_properties.py:35
+msgid "Unique ID"
+msgstr "Уникальный ID"
+
+#: app/editor/class_editor/class_properties.py:61
+#: app/editor/component_properties.py:50
+#: app/editor/party_editor/party_properties.py:26
+#: app/editor/stat_editor/stat_properties.py:26
+#: app/editor/terrain_editor/terrain_properties.py:43
+#: app/editor/unit_editor/unit_properties.py:148
+#: app/editor/weapon_editor/weapon_properties.py:40
+msgid "Display Name"
+msgstr "Отображаемое имя"
+
+#: app/editor/class_editor/class_properties.py:66
+#: app/editor/component_properties.py:59
+#: app/editor/stat_editor/stat_properties.py:37
+#: app/editor/unit_editor/unit_properties.py:160
+msgid "Description"
+msgstr "Описание"
+
+#: app/editor/constant_tab.py:63
+msgid "Combat Experience Equation:"
+msgstr "Формула боевого опыта:"
+
+#: app/editor/constant_tab.py:68
+msgid "Exp Formula Type"
+msgstr "Тип формулы опыта"
+
+#: app/editor/constant_tab.py:125
+msgid " * (<b>Level Difference</b> + "
+msgstr " * (<b>Разница уровней</b> +"
+
+#: app/editor/constant_tab.py:175
+msgid "Minimum exp from hit: <b>(MinExp)</b>"
+msgstr "Минимальный опыт за попадание: <b>(MinExp)</b>"
+
+#: app/editor/constant_tab.py:176
+msgid "Maximum exp from hit: <b>(MaxExp)</b>"
+msgstr "Максимальный опыт за попадание: <b>(MaxExp)</b>"
+
+#: app/editor/constant_tab.py:177
+msgid "How quickly exp rises or drops off from par: <b>(Slope)</b>"
+msgstr "Скорость роста или снижения опыта относительно нормы: <b>(Slope)</b>"
+
+#: app/editor/constant_tab.py:178
+msgid "Par exp earned in combat between same level units: <b>(Intercept)</b>"
+msgstr "Норма опыта, получаемого в бою между юнитами одного уровня: <b>(Intercept)</b>"
+
+#: app/editor/constant_tab.py:181
+msgid "<b>Magnitude</b> = <b>MaxExp</b> - <b>MinExp</b>"
+msgstr "<b>Magnitude</b> = <b>MaxExp</b> - <b>MinExp</b>"
+
+#: app/editor/constant_tab.py:182
+msgid "<b>Offset</b> = log(-log((<b>Intercept</b> - <b>MinExp</b>) / <b>Magnitude</b>)) / <b>Slope</b>"
+msgstr "<b>Offset</b> = log(-log((<b>Intercept</b> - <b>MinExp</b>) / <b>Magnitude</b>)) / <b>Slope</b>"
+
+#: app/editor/constant_tab.py:183
+msgid "<b>Exp</b> = <b>MinExp</b> + <b>Magnitude</b> * e ^ (-e ^ (<b>-Slope</b> * (<b>Level Diff</b> - <b>Offset</b>)))"
+msgstr "<b>Exp</b> = <b>MinExp</b> + <b>Magnitude</b> * e ^ (-e ^ (<b>-Slope</b> * (<b>Level Diff</b> - <b>Offset</b>)))"
+
+#: app/editor/constant_tab.py:200
+msgid "A level "
+msgstr "Юнит уровня"
+
+#: app/editor/constant_tab.py:200
+msgid " unit fights a level "
+msgstr " сражается с юнитом уровня"
+
+#: app/editor/constant_tab.py:200
+msgid " unit"
+msgstr " unit"
+
+#: app/editor/constant_tab.py:226
+msgid "Experience Gained: "
+msgstr "Полученный опыт:"
+
+#: app/editor/main_editor.py:81
+msgid "LT Maker"
+msgstr "LT Maker"
+
+#: app/editor/global_editor/global_editor.py:132 app/editor/main_editor.py:125
+#: app/editor/main_editor.py:297
+msgid "Edit"
+msgstr "Изменить"
+
+#: app/editor/main_editor.py:191
+msgid "&New Project..."
+msgstr "&Новый проект..."
+
+#: app/editor/main_editor.py:193
+msgid "&Open Project..."
+msgstr "&Открыть проект..."
+
+#: app/editor/main_editor.py:195
+msgid "&Save Project"
+msgstr "&Сохранить проект"
+
+#: app/editor/main_editor.py:198
+msgid "Save Project As..."
+msgstr "Сохранить проект как..."
+
+#: app/editor/main_editor.py:201
+msgid "&Quit"
+msgstr "&Выход"
+
+#: app/editor/main_editor.py:209
+msgid "&Preferences..."
+msgstr "&Настройки..."
+
+#: app/editor/main_editor.py:210
+msgid "&About"
+msgstr "&О программе"
+
+#: app/editor/main_editor.py:212
+msgid "Remove Unused Resources"
+msgstr "Удалить неиспользуемые ресурсы"
+
+#: app/editor/main_editor.py:214
+msgid "Check for updates..."
+msgstr "Проверить обновления..."
+
+#: app/editor/main_editor.py:229
+msgid "Units"
+msgstr "Юниты"
+
+#: app/editor/main_editor.py:230
+msgid "Factions"
+msgstr "Фракции"
+
+#: app/editor/main_editor.py:231
+msgid "Parties"
+msgstr "Группы"
+
+#: app/editor/main_editor.py:232
+msgid "Classes"
+msgstr "Классы"
+
+#: app/editor/class_editor/class_properties.py:102
+#: app/editor/main_editor.py:233
+msgid "Tags"
+msgstr "Теги"
+
+#: app/editor/main_editor.py:234
+msgid "Game Vars"
+msgstr "Переменные игры"
+
+#: app/editor/main_editor.py:235
+msgid "Weapon Types"
+msgstr "Типы оружия"
+
+#: app/editor/main_editor.py:236
+msgid "Items"
+msgstr "Предметы"
+
+#: app/editor/main_editor.py:237
+msgid "Skills"
+msgstr "Умения"
+
+#: app/editor/main_editor.py:239 app/editor/terrain_editor/terrain_tab.py:18
+msgid "Terrain"
+msgstr "Местность"
+
+#: app/editor/main_editor.py:240
+msgid "Movement Costs"
+msgstr "Стоимость передвижения"
+
+#: app/editor/class_editor/class_properties.py:114
+#: app/editor/main_editor.py:241 app/editor/unit_editor/unit_properties.py:190
+msgid "Stats"
+msgstr "Характеристики"
+
+#: app/editor/main_editor.py:242
+msgid "Equations"
+msgstr "Уравнения"
+
+#: app/editor/main_editor.py:243
+msgid "Constants"
+msgstr "Константы"
+
+#: app/editor/main_editor.py:244
+msgid "Difficulty Modes"
+msgstr "Режимы сложности"
+
+#: app/editor/main_editor.py:245
+msgid "Supports"
+msgstr "Поддержка"
+
+#: app/editor/main_editor.py:246
+msgid "Lore"
+msgstr "Лор"
+
+#: app/editor/main_editor.py:247
+msgid "Raw Data"
+msgstr "Необработанные данные"
+
+#: app/editor/main_editor.py:248
+msgid "Translations"
+msgstr "Переводы"
+
+#: app/editor/main_editor.py:286
+msgid "File"
+msgstr "Файл"
+
+#: app/editor/main_editor.py:304 app/editor/main_editor.py:347
+msgid "Test"
+msgstr "Тест"
+
+#: app/editor/main_editor.py:309
+msgid "Extra"
+msgstr "Дополнительно"
+
+#: app/editor/main_editor.py:329
+msgid "Database"
+msgstr "База данных"
+
+#: app/editor/main_editor.py:338
+msgid "Resource"
+msgstr "Ресурс"
+
+#: app/editor/class_editor/class_properties.py:72
+msgid "Movement Type"
+msgstr "Тип передвижения"
+
+#: app/editor/class_editor/class_properties.py:77
+msgid "Tier"
+msgstr "Ранг"
+
+#: app/editor/class_editor/class_properties.py:83
+msgid "Promotes From"
+msgstr "Продвигается из"
+
+#: app/editor/class_editor/class_properties.py:84
+#: app/editor/terrain_editor/terrain_properties.py:86
+msgid "None"
+msgstr "Нет"
+
+#: app/editor/class_editor/class_properties.py:88
+msgid "Max Level"
+msgstr "Макс. уровень"
+
+#: app/editor/class_editor/class_properties.py:96
+msgid "Turns Into"
+msgstr "Превращается в"
+
+#: app/editor/class_editor/class_properties.py:97
+msgid "Promotion Options..."
+msgstr "Опции продвижения..."
+
+#: app/editor/class_editor/class_properties.py:103
+#: app/editor/unit_editor/unit_properties.py:179
+msgid "No tag"
+msgstr "Без тега"
+
+#: app/editor/class_editor/class_properties.py:125
+msgid "Weapon Experience"
+msgstr "Опыт оружия"
+
+#: app/editor/class_editor/class_properties.py:131
+#: app/editor/unit_editor/unit_properties.py:199
+msgid "level"
+msgstr "уровень"
+
+#: app/editor/class_editor/class_properties.py:131
+#: app/editor/unit_editor/unit_properties.py:199
+msgid "skill_nid"
+msgstr "skill_nid"
+
+#: app/editor/class_editor/class_properties.py:132
+msgid "Class Skills"
+msgstr "Умения класса"
+
+#: app/editor/class_editor/class_properties.py:142
+msgid "Choose Map Sprite..."
+msgstr "Выбрать спрайт карты..."
+
+#: app/editor/class_editor/class_properties.py:148
+msgid "Auto-assign map sprite with the same unique ID"
+msgstr "Автоназначение спрайта карты с тем же уникальным ID"
+
+#: app/editor/class_editor/class_properties.py:153
+msgid "Choose Combat Animation..."
+msgstr "Выбрать анимацию боя..."
+
+#: app/editor/class_editor/class_properties.py:160
+msgid "Auto-assign combat animation with the same unique ID"
+msgstr "Автоназначение анимации боя с тем же уникальным ID"
+
+#: app/editor/class_editor/class_tab.py:19
+msgid "Class"
+msgstr "Класс"
+
+#: app/editor/class_editor/class_tab.py:35
+msgid "Import classes from class_info.xml"
+msgstr "Импорт классов из class_info.xml"
+
+#: app/editor/item_editor/item_tab.py:40
+msgid "Import items from items.xml"
+msgstr "Импорт предметов из items.xml"
+
+#: app/editor/item_editor/item_tab.py:52
+msgid "Import items from csv"
+msgstr "Импорт предметов из csv"
+
+#: app/editor/party_editor/party_properties.py:31
+msgid "Leader Unit"
+msgstr "Командирский юнит"
+
+#: app/editor/party_editor/party_tab.py:12
+msgid "Party"
+msgstr "Группа"
+
+#: app/editor/skill_editor/skill_tab.py:39
+msgid "Import skills from status.xml"
+msgstr "Импорт умений из status.xml"
+
+#: app/editor/stat_editor/stat_properties.py:31
+msgid "Maximum"
+msgstr "Максимум"
+
+#: app/editor/stat_editor/stat_properties.py:41
+msgid "Position"
+msgstr "Позиция"
+
+#: app/editor/stat_editor/stat_properties.py:42
+msgid "hidden"
+msgstr "скрыт"
+
+#: app/editor/stat_editor/stat_properties.py:42
+msgid "left"
+msgstr "слева"
+
+#: app/editor/stat_editor/stat_properties.py:42
+msgid "right"
+msgstr "справа"
+
+#: app/editor/terrain_editor/terrain_properties.py:52
+msgid "Minimap Type"
+msgstr "Тип миникарты"
+
+#: app/editor/terrain_editor/terrain_properties.py:61
+msgid "Combat Platform Type"
+msgstr "Тип платформы боя"
+
+#: app/editor/terrain_editor/terrain_properties.py:68
+msgid "Combat Background"
+msgstr "Фон боя"
+
+#: app/editor/terrain_editor/terrain_properties.py:85
+msgid "Status"
+msgstr "Статус"
+
+#: app/editor/terrain_editor/terrain_tab.py:31
+msgid "Import terrain from terrain.xml"
+msgstr "Импорт местности из terrain.xml"
+
+#: app/editor/unit_editor/unit_properties.py:166
+msgid "Level"
+msgstr "Уровень"
+
+#: app/editor/unit_editor/unit_properties.py:178
+msgid "Personal Tags"
+msgstr "Личные теги"
+
+#: app/editor/unit_editor/unit_properties.py:200
+msgid "Personal Skills"
+msgstr "Личные умения"
+
+#: app/editor/unit_editor/unit_properties.py:222
+msgid "Starting Items"
+msgstr "Начальные предметы"
+
+#: app/editor/unit_editor/unit_tab.py:19
+msgid "Unit"
+msgstr "Юнит"
+
+#: app/editor/unit_editor/unit_tab.py:29
+msgid "Import units from units.xml"
+msgstr "Импорт юнитов из units.xml"
+
+#: app/editor/unit_editor/unit_tab.py:41
+msgid "Import units from csv"
+msgstr "Импорт юнитов из csv"
+
+#: app/editor/weapon_editor/weapon_properties.py:47
+msgid "Force Melee Anim"
+msgstr "Принудительная ближняя атака"
+
+#: app/editor/weapon_editor/weapon_properties.py:49
+msgid "Force this weapontype to use the melee animation at melee range, even with a ranged weapon. Ex. Javelins in GBA"
+msgstr "Заставляет этот тип оружия использовать анимацию ближнего боя на дистанции ближнего боя, даже если оружие дальнобойное. Пример: копья в GBA"
+
+#: app/editor/weapon_editor/weapon_properties.py:53
+msgid "Rank Bonus"
+msgstr "Бонус ранга"
+
+#: app/editor/weapon_editor/weapon_properties.py:55
+msgid "Advantage versus"
+msgstr "Преимущество против"
+
+#: app/editor/weapon_editor/weapon_properties.py:56
+msgid "Disadvantage versus"
+msgstr "Недостаток против"
