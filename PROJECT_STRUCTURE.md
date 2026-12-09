@@ -6,11 +6,15 @@
 C:\fe-infinity-lt-clone\fe-infinity-lt\
 ├── client/                  # Frontend: React + Vite + TypeScript
 ├── server/                  # Backend: Deno + TypeScript
-├── electron/                # Electron-обёртка для десктопа
+├── electron/                # Electron-обёртка для десктопа + embedded Python движка
 ├── landing/                 # Landing page (Next.js)
 ├── lt-maker-fork/           # Fork of LT Maker editor (Lex Talionis) — отдельный git-репозиторий
 └── README.md
 ```
+
+Шрифтовая тулза и логи-ридер лежат **на уровень выше**, в `C:\fe-infinity-lt-clone\`
+(`install-cyr-font.ps1`, `font_mixer.py`, `read-logs.py`, `font_preview.png`, `font-diag.txt`) — см. раздел
+«🛠️ Шрифтовая тулза».
 
 ---
 
@@ -116,8 +120,8 @@ server/
 ├── server.ts                               # Роутер
 ├── deno.json                               # Tasks: server, test
 ├── create-next-chapter.ts                  # 🔑 Пайплайн главы: per-call LLM-кэш → gen → pending-кэш → перевод → запись → БД → runGame
-├── run-game.ts                             # Запуск движка (fire-and-forget)
-├── run-editor.ts                           # Запуск LT Maker (fire-and-forget)
+├── run-game.ts                             # Запуск движка (fire-and-forget; Windows: electron\python_embed\python.exe + run_with_embedded_python.py)
+├── run-editor.ts                           # Запуск LT Maker (fire-and-forget; тот же embedded Python + run_editor_with_embedded_python.py)
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
 │
 ├── routes/
@@ -229,13 +233,13 @@ server/
 │   └── llm-cache/                          # Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
 │
 ├── game-engine-io/
-│   ├── initialize-project.ts               # Slug из originalTitle
+│   ├── initialize-project.ts               # Slug из originalTitle; ⚠️ font-логики НЕТ — шрифт наследуется из шаблона default.ltproj
 │   ├── save-default-title-image.ts
 │   ├── delete-suspend-save.ts
 │   ├── read-or-create-json.ts
 │   ├── get-project-class-nids.ts           # 🔑 Читает classes.json проекта (кэширован)
 │   ├── repair-project.ts
-│   ├── create-new-project.ts
+│   ├── create-new-project.ts               # Копирует шаблон default.ltproj (включая resources/fonts/CyrillicFont.ttf)
 │   ├── modify-constant.ts / modify-equation.ts / modify-item.ts
 │   ├── write-chapter/
 │   │   ├── write-chapter.ts                # Протягивает targetLanguage до appendEvents
@@ -268,6 +272,7 @@ server/
 │   └── formatting/replace-bad-characters.ts
 │
 └── assets/                                 # portraits, generic-portraits, maps, music, items, tilesets, …
+                                            # ⚠️ кириллического TTF здесь НЕТ — единственный источник шрифта: *.ltproj/resources/fonts/
 ```
 
 ---
@@ -416,7 +421,7 @@ server/
 ### Решение — авто-фоллбэк через TTF
 
 `lt-maker-fork/app/engine/bmpfont.py` теперь сам находит bundled `.ttf` рядом с листами шрифта (предпочитая
-`CyrillicFont.ttf`, который уже лежит в `resources/fonts/` каждого проекта) и использует его для глифов, отсутствующих в
+`CyrillicFont.ttf`, который лежит в `resources/fonts/` каждого проекта) и использует его для глифов, отсутствующих в
 битмап-атласе.
 
 ```text
@@ -428,7 +433,7 @@ server/
 
 При рендере (_get_char_from_surf / _get_stacked_char_from_surf):
 1. Если char в chartable → обычный blit из атласа.
-2. Иначе если fallback_font есть → render через pygame.font.Font:
+2. Иначе если fallback_font есть → render через pygame.font.Font (antialias=False):
    - для outline-шрифтов: 1 px ring в secondary colour (4-offset blit)
    - для обычных: один цвет
    - для stacked: highlight = primary only, shadow = secondary baked at (+1,+1)
@@ -437,9 +442,9 @@ server/
 
 ### Размер TTF: калибровка по cap-height атласа
 
-Размер TTF подбирается через `_calibrate_ttf_size`: берётся такой `size`, при котором высота `Н`/`H`/`О` рендеренной
-через TTF
-совпадает (±1 px) с cap-height эталонного глифа атласа (после снятия 1-px контура). Это гарантирует, что кириллица:
+Размер TTF подбирается через `_calibrate_ttf_size`: берётся такой `size`, при котором высота `Н`/`H`/`О`, рендеренной
+через TTF, совпадает (±1 px) с cap-height эталонного глифа атласа (после снятия 1-px контура). Это гарантирует, что
+кириллица:
 
 - визуально совпадает по размеру с латиницей в том же шрифте;
 - вписывается в высоту ячейки (обычно 16 px);
@@ -453,13 +458,44 @@ server/
 Использование `get_ascent()` даёт стабильную baseline для всех глифов независимо от наличия нижних выносных
 элементов.
 
+### Как шрифт попадает в проекты (исправлено в документации)
+
+- **`initialize-project.ts` НЕ содержит font-логики**, в `server/assets` кириллического TTF нет.
+- Новые проекты получают `CyrillicFont.ttf` **копированием шаблона `default.ltproj`** (`create-new-project.ts`).
+- Поэтому при смене шрифта обязательно обновлять **и `default.ltproj` тоже** — иначе каждая новая игра родится со
+  старым шрифтом. Это делает `install-cyr-font.ps1` (см. «🛠️ Шрифтовая тулза»).
+
+### Текущий установленный шрифт
+
+- **IBM Plex Sans, статический Regular** — инстанснут из variable `IBMPlexSans[wdth,wght].ttf` через
+  `fontTools.varLib.instancer` (все оси pinned к дефолту, `wght=400`). Установлен во все 5 проектов одинаковым файлом
+  (MD5-верифицировано).
+- Цепочка бэкапов рядом с каждым `CyrillicFont.ttf`:
+  - `.bak` — 79160 B, md5 `BC65CE966114D46D9861C623B9F7FD59` (самый ранний шрифт, не затирается);
+  - `.bak2` — предыдущий установленный (118204 B, md5 `CCB1DFCE06AD3883F8E3B5AE011AA795` = Press Start 2P, либо Play —
+    зависит от истории прогонов).
+- История отбора и отсеянные семейства — в разделе «🛠️ Шрифтовая тулза».
+
 ### Преимущества подхода
 
 - **Никаких правок `fonts.json`** — работает для всех существующих и будущих проектов автоматически.
-- **Никаких новых ассетов** — `CyrillicFont.ttf` уже копируется в каждый проект при `initializeProject`.
+- **Никаких новых ассетов** — `CyrillicFont.ttf` наследуется новыми проектами из шаблона `default.ltproj`.
 - **Единый кэш** — цветовой вариант шрифта (`text-white`, `text-yellow` и т.д.) переиспользует тот же TTF-объект.
 - **`stacked`-шрифты тоже покрыты** — ранее `_get_stacked_char_from_surf` вообще не умел в fallback.
 - **Стабильная baseline** — `_render_matrix` и `_ttf_glyph` используют одинаковое выравнивание по `self._ref_base`.
+
+### ⚠️ Физические ограничения рендера (выводы шрифтовых экспериментов)
+
+- На ~10 px **без antialias** и с **1-px контуром** просветы (counters) шириной 1 px физически не выживают: контур
+  заполняет их → `ж щ ы ю в з е о а б ф д ё` могут сливаться. 1-px просвет + 1-px контур с двух сторон невозможны —
+  выбор шрифта это не лечит, нужны открытые просветы ≥2 px, больший кегль или отказ от контура для кириллицы.
+- **Превью в браузере (с AA) ≠ рендер в игре.** Любые сравнения шрифтов делать только движковым
+  `pygame-ce` c `antialias=False` (идеально — через реальный `BmpFont` с outline/stacked), иначе выбор будет по
+  неверной картинке.
+- Копирование глифов между шрифтами через `fontTools`-пены **теряет хинтинг** — на 10 px без AA это заметно.
+  Лечение: `ttfautohint` после сборки или перевод кириллицы в битмап-атлас.
+- Variable-шрифт pygame рендерит в **default-инстансе**, который не всегда Regular → перед установкой инстансить в
+  статический Regular (`ensure_regular.py`).
 
 ---
 
@@ -491,6 +527,87 @@ def _has_cyrillic(s: str) -> bool:
 - `ChapterSelectOption` чинится автоматически, так как наследует `TitleOption.draw_text`.
 
 Результат: кириллица в главном меню того же веса, что и в диалогах, без слипшихся «блобов», с нормальной baseline.
+
+---
+
+## 🛠️ Шрифтовая тулза (вне репозитория, `C:\fe-infinity-lt-clone\`)
+
+### Python-окружения — важно не путать
+
+| Интерпретатор | Содержимое | Назначение |
+|---------------|-----------|------------|
+| `fe-infinity-lt\electron\python_embed\python.exe` | **pygame-ce==2.3.2** | 🔑 Движок и редактор на Windows (`run-game.ts` / `run-editor.ts` → cwd `lt-maker-fork` → `run_with_embedded_python.py` / `run_editor_with_embedded_python.py`). Этим же питоном делать превью шрифтов |
+| `fe-infinity-lt\electron\bin\python\python_embed\python.exe` | то же | Запасной путь (fallback в run-game.ts / run-editor.ts) |
+| `C:\fe-infinity-lt-clone\.venv` (Python 3.11.9) | **fonttools есть, pygame НЕТ** | Инстансинг variable-шрифтов, font_mixer. Для превью не годится |
+| macOS/Linux ветка run-game.ts | системный `python` | `run_engine_for_project.py` / `run_editor_for_project.py` (dev) |
+
+### `install-cyr-font.ps1` — установщик кириллического шрифта
+
+Идемпотентный PowerShell-скрипт (текущая конфигурация: `$Chosen = 'ibmplexsans'`). Шаги:
+
+```text
+1. Скачивание: google/fonts GitHub API (перебор лицензий ofl → ufl → apache),
+   приоритет: static Regular → static upright (не Italic) → variable upright.
+   Кэш %TEMP%\cyrfonts переиспользуется (повторный запуск = 0 API-запросов).
+   Опциональный $env:GITHUB_TOKEN против лимита 60 запросов/час.
+1b. Variable → статический Regular: ensure_regular.py (fontTools.varLib.instancer,
+   все оси pinned к дефолту, wght=400) → <family>.reg.ttf.
+   Если fonttools недоступен — ставится как есть (default-инстанс) с предупреждением.
+2. Установка (если $Chosen задан; '' = только превью):
+   цели = resources/fonts/CyrillicFont.ttf во ВСЕХ *.ltproj (включая default.ltproj — шаблон!)
+          + рекурсивные сканы server/ и electron/ на мастер-копии.
+   Каталоги-бэкапы *.ltproj.bak.* НЕ трогаются.
+   Бэкап: .bak не затирается никогда; если .bak уже есть → текущий уходит в .bak2.
+   После копирования — MD5-верификация каждого целевого файла.
+3. Превью: движковый python (python_embed → bin-вариант → .venv → PATH; если pygame нигде нет —
+   pip install pygame-ce==2.3.2 в .venv), sizes=[10], antialias=False,
+   sample «ЖЩжщ Жужелица Щука Ещё Загрузить 0123456789», апскейл ×5 nearest,
+   bg (24,32,40) / fg (248,248,248) → C:\fe-infinity-lt-clone\font_preview.png (Invoke-Item).
+```
+
+**Перед запуском закрыть игру и редактор** — pygame держит TTF открытым, залоченный файл не перезапишется.
+Смена шрифта = поменять `$Chosen` и запустить снова (скачивание пропустится).
+
+### Кэш шрифтов `%TEMP%\cyrfonts`
+
+`<family>.ttf` (скачанный), `<family>.var.ttf` (сырой variable), `<family>.reg.ttf` (инстанснутый Regular),
+`ensure_regular.py`, `preview.py`. Сырые `.var` и дубли при наличии `.reg` в списки не попадают.
+
+### История отбора шрифта (вкус пользователя)
+
+- Понравилось: **Play на 10 px**. Финалисты: `play`, `ubuntu`, `ptsanscaption`, `ibmplexsans` → **выбран IBM Plex Sans**.
+- **Отсеяны (не предлагать снова без новых аргументов):** ptsans, ptsansnarrow, pressstart2p, tiny5, russoone,
+  ubuntucondensed, firasans, didactgothic, philosopher, ubuntumono, jetbrainsmono, golostext, roboto.
+- **Не оценивались:** inter, lato, opensans, notosans, sourcesans3, manrope, onest, commissioner, rubik, exo2, cuprum,
+  jura, arimo, cantarell.
+- Факты о `google/fonts`: IBM Plex Sans, Roboto, Open Sans, JetBrains Mono, Golos Text, Tiny5 — **только variable**;
+  статические Regular есть у Play, PT Sans (Caption), Ubuntu (Condensed/Mono), Fira Sans, Russo One, Press Start 2P,
+  Didact Gothic, Philosopher. У всех перечисленных семейств кириллица подтверждена по METADATA.pb.
+- Загадка дампа: файл 118204 B (md5 CCB1…) = **Press Start 2P** — его ставил ранний прогон до Play/IBM Plex.
+
+### `font_mixer.py` — эксперимент, ⚠️ ОТЛОЖЕН
+
+Локальный веб-инструмент (`http.server` + `fontTools`, запуск `.venv`-питоном, порт 8765): весь алфавит клетками,
+стрелки ▲▼ по ховеру листают шрифт **для отдельной буквы**, живая строка-пример сочетания, «Готово» собирает микс-TTF
+(база = самый частый шрифт; глифы копируются `RecordingPen → TransformPen → TTGlyphPen` с нормализацией UPM и
+пересчётом `hmtx`), «Установить» раскладывает по проектам с бэкапами и MD5.
+
+**Почему отложен:** браузерное превью рендерит с antialiasing и не воспроизводит движковый mono-рендер с 1-px
+контуром/stacked — выбор по такой картинке не соответствует игре. Плюс копирование глифов теряет хинтинг, а замена
+базового глифа (напр. `И`) тянется в композиты (`Й`). Если возвращаться — сначала harness через реальный `BmpFont`,
+потом `ttfautohint` или битмап-атлас. Артефакт сборки: `C:\fe-infinity-lt-clone\mixed_font.ttf`.
+
+### PowerShell-грабли (проверено на практике)
+
+- **Переменные регистронезависимы:** `$Pick` и `$pick` — одна переменная; цикл, пишущий `$pick`, затирал выбор `$Pick`
+  → `unknown Pick: @{name=…}` и `Copy-Item : Path = NULL`.
+- `$ErrorActionPreference = 'Stop'` + редирект stderr нативных команд (`2>&1`) даёт ложные ошибки → нативные команды
+  проверять по **`$LASTEXITCODE`**; `try/catch` падение нативной команды НЕ ловит.
+- При paste в консоль каждый блок выполняется отдельно: `throw` убивает только текущий блок, следующие продолжают
+  выполняться (полу-выполненный скрипт).
+- `Copy-Item` **сохраняет LastWriteTime источника** — mtime файла ≠ время установки (археология по датам врёт).
+- GitHub API без токена: 60 запросов/час на IP; `skip … (API limit?)` → подождать час или задать `$env:GITHUB_TOKEN`.
+- Диагностика — одним блоком PowerShell с выводом в один txt (`font-diag.txt`) и `Invoke-Item`.
 
 ---
 
@@ -567,8 +684,13 @@ function getPortraitUrl(character: Character): string {
 electron/
 ├── main.js                                    # Electron main process
 ├── preload.js
-└── api-key-manager.js                         # Менеджер API-ключей (localStorage)
+├── api-key-manager.js                         # Менеджер API-ключей (localStorage)
+└── python_embed/                              # 🔑 Embedded Python + pygame-ce 2.3.2 — им запускаются движок и редактор на Windows
+    └── python.exe                             # fallback-путь: electron/bin/python/python_embed/python.exe
 ```
+
+`run-game.ts` / `run-editor.ts` делают `Deno.chdir(ltMakerPath)` и спавнят `..\electron\python_embed\python.exe`
+с обёрткой `run_with_embedded_python.py` / `run_editor_with_embedded_python.py` (fire-and-forget). **Не `.venv`!**
 
 ---
 
@@ -594,6 +716,10 @@ landing/
 
 ```text
 lt-maker-fork/
+├── run_with_embedded_python.py               # Windows-обёртка запуска движка (embedded Python)
+├── run_editor_with_embedded_python.py        # Windows-обёртка запуска редактора
+├── run_engine_for_project.py / run_editor_for_project.py / run_editor.py   # dev-запуск (macOS/Linux)
+├── requirements_engine.txt / requirements_editor.txt / requirements_dev.txt  # pygame-ce==2.3.2, PyQt5, pyinstaller, …
 ├── app/
 │   ├── editor/main_editor.py                  # 🔑 Главное окно редактора (поддержка проектов без глав)
 │   ├── engine/
@@ -612,10 +738,12 @@ lt-maker-fork/
 ├── locale/                                    # gettext-переводы UI движка
 │   ├── base.pot                                # Канон (английский)
 │   └── <lang>/LC_MESSAGES/messages.{po,mo}     # Сгенерированные переводы
-├── default.ltproj/                            # Шаблон проекта по умолчанию
+├── default.ltproj/                            # 🔑 Шаблон новых проектов — источник CyrillicFont.ttf для будущих игр
 ├── testing_proj.ltproj/                       # Тестовый проект
-├── autosave_-.ltproj/                         # Автосохранения
-├── _-.ltproj/                                 # Активный проект (основной источник портретов)
+├── _spore-to-warlord.ltproj/                  # Сгенерированные игровые проекты
+├── _sporeborn-legacy.ltproj/
+├── autosave_spore-to-warlord.ltproj/          # Автосохранение (тоже *.ltproj — шрифт обновляется и в нём)
+├── autosave_-.ltproj.bak.20261207-112016/     # Каталог-бэкап — установщик шрифта его НЕ трогает
 ├── *.ltproj/                                  # Сгенерированные игровые проекты
 │   ├── game_data/
 │   │   ├── units.json                         # 🔑 portrait_nid + klass (валидируется resolveKlassNid)
@@ -626,7 +754,10 @@ lt-maker-fork/
 │   │   └── ...
 │   └── resources/
 │       ├── portraits/
-│       └── fonts/CyrillicFont.ttf             # 🔑 TTF-фоллбэк для кириллицы
+│       └── fonts/
+│           ├── CyrillicFont.ttf               # 🔑 TTF-фоллбэк для кириллицы (сейчас: IBM Plex Sans Regular, static)
+│           ├── CyrillicFont.ttf.bak           # Самый ранний бэкап (79160 B) — никогда не затирается
+│           └── CyrillicFont.ttf.bak2          # Предыдущий установленный шрифт
 └── ...
 ```
 
@@ -714,7 +845,7 @@ lt-maker-fork/
 4. **Кэш:** `ETag` (mtime + размер), `Cache-Control: no-cache, must-revalidate, max-age=0`, 304 при `If-None-Match`.
 
 ```text
-[get-portrait] 🎯 Snirk → orc_portrait_gba (from _-.ltproj)
+[get-portrait] 🎯 Snirk → orc_portrait_gba (from _spore-to-warlord.ltproj)
 [get-portrait] ✂️  Cropped 128x112 → 96x80 (from 0,0)
 [get-portrait] ✓ Serving: orc_portrait_gba.png (3421 bytes)
 ```
@@ -968,8 +1099,7 @@ interface PendingChapter {
 nothing starts over from scratch."*
 
 `handleRetryGeneration` всегда бьёт в `/generate-next-chapter` с тем же blueprint (при regenerate сервер уже удалил
-старую
-главу, и pending содержит именно её номер).
+старую главу, и pending содержит именно её номер).
 
 `regenerate-current-chapter.ts` перед перезапуском: `removeLastLevel` → `removeEventsByLevelNid` →
 `chapters.pop()` + `insertGame` → `removeStubLevel` / `removeStubEvent` → `deleteSuspendSave` → сброс прогресса.
@@ -1261,6 +1391,10 @@ python main.py
 # Flask на http://127.0.0.1:5000 (chat/completions + embeddings)
 ```
 
+> **Python-окружения:** движок и редактор на Windows запускаются embedded-питоном
+> `electron\python_embed\python.exe` (pygame-ce 2.3.2), **а не `.venv`**. В `.venv` (3.11.9) есть `fonttools`,
+> но нет `pygame` — он только для шрифтовой тулзы. Превью шрифтов делать движковым интерпретатором.
+
 ---
 
 ## 📝 Логи
@@ -1324,6 +1458,14 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
+| **IBM Plex Sans — текущий кириллический шрифт** | `resources/fonts/CyrillicFont.ttf` всех 5 проектов + `default.ltproj` | Статический Regular, инстанснутый из variable (все оси pinned, `wght=400`). Выбран после сравнения play / ubuntu / ptsanscaption / ibmplexsans на 10px; Play 10px — прежний фаворит |
+| **`install-cyr-font.ps1`** | `C:\fe-infinity-lt-clone\` | Идемпотентный установщик шрифта: кэш `%TEMP%\cyrfonts`, variable→static через fontTools, установка во все `*.ltproj` + шаблон `default.ltproj` + сканы server/electron, бэкапы `.bak`/`.bak2` (старый `.bak` не затирается), MD5-верификация, превью движковым pygame (10px, AA off, ×5) |
+| **Variable→static инстансинг** | `ensure_regular.py` (`%TEMP%\cyrfonts`) | В google/fonts многие семейства только variable (IBM Plex Sans, Roboto, Open Sans, JetBrains Mono, Golos Text, Tiny5); pygame рендерит default-инстанс, не гарантированно Regular → пин всех осей + `wght=400` |
+| **Доставка шрифта через шаблон (fix документации)** | `default.ltproj`, `create-new-project.ts` | `initialize-project.ts` не копирует шрифт сам, в `server/assets` TTF нет — новые проекты наследуют `CyrillicFont.ttf` копированием `default.ltproj`; при смене шрифта шаблон обновлять обязательно |
+| **Ограничения рендера задокументированы** | раздел «Кириллица и TTF-фоллбэк» | 1-px просвет + 1-px контур на 10px физически невозможны; браузерное AA-превью ≠ движковый mono-рендер; копирование глифов через fontTools теряет хинтинг |
+| **`font_mixer.py` (отложен)** | `C:\fe-infinity-lt-clone\` | Веб-пикер глифов по буквам (▲▼ на ховер) + сборка микс-TTF с нормализацией UPM; заброшен: превью в браузере не соответствует игровому рендеру, хинтинг теряется, замена базового глифа тянется в композиты |
+| **Движковый Python задокументирован** | `run-game.ts` / `run-editor.ts`, раздел Electron | Windows: `electron\python_embed\python.exe` (pygame-ce 2.3.2) + обёртки `run_*_with_embedded_python.py`; `.venv` — только тулза (fonttools, без pygame) |
+| **PowerShell-грабли задокументированы** | раздел «Шрифтовая тулза» | Регистронезависимость переменных (`$Pick`/`$pick`), EAP Stop + native stderr → `$LASTEXITCODE`, независимость paste-блоков, Copy-Item сохраняет mtime источника, pygame держит TTF открытым |
 | **Контент-aware перевод событий** | `translate-locale.ts`, `append-events.ts` | Канон (EN) и перевод (RU) определяются по содержимому (кириллица/латиница), а не по имени поля. Само-лечит инверсию полей `_source`/`_source_original`/`_translations[lang]`, из-за которой диалоги оставались английскими |
 | **Полный охват текстовых команд в переводе** | `translate-locale.ts` | Кроме `speak`/`message`/`choice` теперь переводятся `chapter_title`, `narrate`, `alert`, `banner`, `textbox` (таблица `GENERIC_TEXT_ARGS`). Хвостовые аргументы команд (позиция/стиль/флаги) сохраняются |
 | **Защита от reuse неверного языка** | `translate-locale.ts` | Готовый `_translations[lang]` переиспользуется без LLM **только** если он действительно на целевом языке и параллелен канону. Иначе английский массив не применяется как «перевод» |
