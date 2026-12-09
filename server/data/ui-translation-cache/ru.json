@@ -1,0 +1,1679 @@
+{
+  "byNid": {
+    "Unit_desc": {
+      "source": "Display a chart of all units on the field.",
+      "text": "Показать таблицу всех юнитов на поле."
+    },
+    "Objective_desc": {
+      "source": "Current objective and overall status.",
+      "text": "Текущая цель и общее состояние."
+    },
+    "Options_desc": {
+      "source": "Change settings and controls.",
+      "text": "Изменить настройки и управление."
+    },
+    "Suspend_desc": {
+      "source": "Save the game for later. On reload, save is deleted.",
+      "text": "Сохранить игру. При перезагрузке сохранение удаляется."
+    },
+    "Save_desc": {
+      "source": "Save the game for later.",
+      "text": "Сохранить игру."
+    },
+    "End_desc": {
+      "source": "Pass the turn.",
+      "text": "Завершить ход."
+    },
+    "Quit_Game_desc": {
+      "source": "Close the game.",
+      "text": "Закрыть игру."
+    },
+    "Turnwheel_desc": {
+      "source": "Can undo previous actions.",
+      "text": "Можно отменить предыдущие действия."
+    },
+    "Turnwheel_empty": {
+      "source": "No turnwheel uses remaining!",
+      "text": "Колесо времени больше не крутится!"
+    },
+    "Rescue_desc": {
+      "source": "Select a unit to rescue.",
+      "text": "Выберите юнита для спасения."
+    },
+    "Take_desc": {
+      "source": "Take the traveler from an adjacent unit.",
+      "text": "Забрать путника у соседнего юнита."
+    },
+    "Drop_desc": {
+      "source": "Select which tile to drop the unit into.",
+      "text": "Выберите клетку, куда поставить юнита."
+    },
+    "Give_desc": {
+      "source": "Give the traveler to an adjacent unit.",
+      "text": "Передать путника соседнему юниту."
+    },
+    "Trade_desc": {
+      "source": "Select which unit to trade with.",
+      "text": "Выберите юнита для торговли."
+    },
+    "Talk_desc": {
+      "source": "Select a unit to talk to.",
+      "text": "Выберите юнита для разговора."
+    },
+    "Config_desc": {
+      "source": "Change your settings.",
+      "text": "Изменить настройки."
+    },
+    "Controls_desc": {
+      "source": "Change key mappings.",
+      "text": "Изменить назначение клавиш."
+    },
+    "Get_Input_desc": {
+      "source": "Press a new key (or BACK to quit).",
+      "text": "Нажмите новую клавишу (или НАЗАД для выхода)."
+    },
+    "unit_speed_desc": {
+      "source": "Change unit movement speed.",
+      "text": "Изменить скорость перемещения юнитов."
+    },
+    "animation_desc": {
+      "source": "Show combat animations",
+      "text": "Показывать боевую анимацию"
+    },
+    "text_speed_desc": {
+      "source": "Change text speed.",
+      "text": "Изменить скорость текста."
+    },
+    "cursor_speed_desc": {
+      "source": "Change cursor speed.",
+      "text": "Изменить скорость курсора."
+    },
+    "show_terrain_desc": {
+      "source": "Show Terrain Info window.",
+      "text": "Показать окно информации о местности."
+    },
+    "show_objective_desc": {
+      "source": "Show Chapter Goal window.",
+      "text": "Показать окно цели главы."
+    },
+    "display_hints_desc": {
+      "source": "Show tutorial popups.",
+      "text": "Показывать обучающие подсказки."
+    },
+    "confirm_end_desc": {
+      "source": "Ask again before manually ending turn?",
+      "text": "Спрашивать подтверждение перед ручным завершением хода?"
+    },
+    "autoend_turn_desc": {
+      "source": "End turn when no moves are available.",
+      "text": "Завершать ход, если нет доступных действий."
+    },
+    "sound_volume_desc": {
+      "source": "Change sound effect volume.",
+      "text": "Изменить громкость звуковых эффектов."
+    },
+    "music_volume_desc": {
+      "source": "Change music volume.",
+      "text": "Изменить громкость музыки."
+    },
+    "hp_map_cull_desc": {
+      "source": "Change what kind of units should display HP.",
+      "text": "Выбрать, у каких юнитов отображать HP."
+    },
+    "hp_map_team_desc": {
+      "source": "Change which teams should display HP bars.",
+      "text": "Выбрать, у каких команд отображать полоски здоровья."
+    },
+    "autocursor_desc": {
+      "source": "Set cursor to start on main hero.",
+      "text": "Курсор по умолчанию на главном герое."
+    },
+    "screen_size_desc": {
+      "source": "Change the size of the screen.",
+      "text": "Изменить размер экрана."
+    },
+    "mouse_desc": {
+      "source": "Enable mouse controls.",
+      "text": "Включить управление мышью."
+    },
+    "talk_boop_desc": {
+      "source": "Whether text should make a sound.",
+      "text": "Озвучивать появление текста."
+    },
+    "show_bounds_desc": {
+      "source": "Display playable area bounds?",
+      "text": "Показывать границы игровой области?"
+    },
+    "grid_opacity_desc": {
+      "source": "Change grid opacity.",
+      "text": "Изменить прозрачность сетки."
+    },
+    "keymap_desc": {
+      "source": "Change keyboard bindings.",
+      "text": "Изменить назначение клавиш."
+    },
+    "get_input_desc": {
+      "source": "Press a new key (or BACK to quit)",
+      "text": "Нажмите новую клавишу (или НАЗАД для выхода)"
+    },
+    "STR_desc": {
+      "source": "Strength. The higher the number, the more damage you inflict.",
+      "text": "Сила. Чем выше значение, тем больше наносимый урон."
+    },
+    "MAG_desc": {
+      "source": "Magical power. Increases ward and spell damage.",
+      "text": "Магическая сила. Увеличивает защиту от магии и урон заклинаний."
+    },
+    "SKL_desc": {
+      "source": "Fighting skill. A higher number improves accuracy.",
+      "text": "Мастерство боя. Повышает точность атак."
+    },
+    "SPD_desc": {
+      "source": "This affects both evasion and attack speed.",
+      "text": "Влияет на уклонение и скорость атаки."
+    },
+    "DEF_desc": {
+      "source": "Reduces damage from weapons.",
+      "text": "Снижает урон от физического оружия."
+    },
+    "RES_desc": {
+      "source": "Reduces damage from magical attacks.",
+      "text": "Снижает урон от магических атак."
+    },
+    "LCK_desc": {
+      "source": "Luck affects accuracy and avoid.",
+      "text": "Удача влияет на точность и уклонение."
+    },
+    "MOV_desc": {
+      "source": "The distance you can cross in one turn.",
+      "text": "Расстояние, которое можно преодолеть за один ход."
+    },
+    "CON_desc": {
+      "source": "Constitution. Affects how well the unit can wield heavier weapons.",
+      "text": "Телосложение. Определяет способность юнита эффективно владеть тяжёлым оружием."
+    },
+    "Aid_desc": {
+      "source": "Max rescuing constitution. Units with greater Con cannot be rescued.",
+      "text": "Макс. телосложение для спасения. Юнитов с более высоким показателем нельзя спасти."
+    },
+    "Trv_desc": {
+      "source": "Who is this unit rescuing?",
+      "text": "Кого спасает этот юнит?"
+    },
+    "Affin_desc": {
+      "source": "Determines bonuses given to other units in supports.",
+      "text": "Определяет бонусы, получаемые другими юнитами при поддержке."
+    },
+    "NoAffin_desc": {
+      "source": "Determines bonuses given to other units in supports.",
+      "text": "Определяет бонусы, получаемые другими юнитами при поддержке."
+    },
+    "Rating_desc": {
+      "source": "Holistic combat rating.",
+      "text": "Общая боевая эффективность."
+    },
+    "Ftg_desc": {
+      "source": "Fatigue. A unit whose fatigue exceeds its limit cannot be deployed.",
+      "text": "Усталость. Юнит, чья усталость превышает предел, не может быть выставлен на поле."
+    },
+    "Atk_desc": {
+      "source": "Amount of damage this weapon causes. Affected by defenses.",
+      "text": "Урон, наносимый этим оружием. Зависит от защиты цели."
+    },
+    "Hit_desc": {
+      "source": "Chance that the attack will hit. Affected by terrain and enemies.",
+      "text": "Шанс попадания атаки. Зависит от местности и характеристик противника."
+    },
+    "Rng_desc": {
+      "source": "Weapon Range. A range of 1 can only hit adjacent spaces.",
+      "text": "Дальность оружия. Дальность 1 позволяет атаковать только соседние клетки."
+    },
+    "Avoid_desc": {
+      "source": "Ability to dodge enemy attacks. Affects enemy's accuracy.",
+      "text": "Способность уклоняться от вражеских атак. Снижает точность противника."
+    },
+    "AS_desc": {
+      "source": "Attack Speed. If a unit has 4 or more attack speed than its opponent, it attacks twice.",
+      "text": "Скорость атаки. Если скорость атаки юнита превышает показатель противника на 4 и более, он атакует дважды."
+    },
+    "Crit_desc": {
+      "source": "Chance the weapon will strike a critical blow, dealing extra damage.",
+      "text": "Шанс нанести критический удар, причиняющий дополнительный урон."
+    },
+    "Level_desc": {
+      "source": "Unit level. How experienced a unit is.",
+      "text": "Уровень юнита. Показатель его опыта."
+    },
+    "Exp_desc": {
+      "source": "Experience points gained. Gain 100 points to earn a new level.",
+      "text": "Полученные очки опыта. Наберите 100 очков, чтобы получить новый уровень."
+    },
+    "HP_desc": {
+      "source": "Hit points. The unit is removed from the battle if HP reaches 0.",
+      "text": "Очки здоровья. Юнит покидает поле боя, когда его HP падает до 0."
+    },
+    "armory_opener": {
+      "source": "This is an armory.{w}{clear}Buy something, would ya?",
+      "text": "Это оружейная.{w}{clear}Купишь чего-нибудь, а?"
+    },
+    "armory_buy": {
+      "source": "What do ya need?",
+      "text": "Чего тебе надобно?"
+    },
+    "armory_back": {
+      "source": "Anything else?",
+      "text": "Что-нибудь ещё?"
+    },
+    "armory_leave": {
+      "source": "Come back again.",
+      "text": "Заходи снова."
+    },
+    "vendor_opener": {
+      "source": "This is a general store. {w}{clear}How can I help you?",
+      "text": "Это обычная лавка.{w}{clear}Чем могу помочь?"
+    },
+    "vendor_buy": {
+      "source": "What can I get for you?",
+      "text": "Что вам подать?"
+    },
+    "vendor_back": {
+      "source": "Anything else I can do for you?",
+      "text": "Могу ли я сделать для вас что-то ещё?"
+    },
+    "vendor_leave": {
+      "source": "Drop in again.",
+      "text": "Заглядывайте ещё."
+    },
+    "shop_again": {
+      "source": "Do you need anything else?",
+      "text": "Вам нужно что-нибудь ещё?"
+    },
+    "shop_buy_again": {
+      "source": "Buying anything else?",
+      "text": "Купить что-нибудь ещё?"
+    },
+    "shop_sell_again": {
+      "source": "Selling anything else?",
+      "text": "Продать что-нибудь ещё?"
+    },
+    "shop_convoy": {
+      "source": "Send it to your convoy?",
+      "text": "Отправить в ваш обоз?"
+    },
+    "shop_max": {
+      "source": "Your hands are full. {w}{clear}If you had a convoy, I could send it there... {w}{clear}Anything else I can do for you?",
+      "text": "У вас полные руки.{w}{clear}Будь у вас обоз, я бы отправил товар туда...{w}{clear}Могу ли я сделать для вас что-то ещё?"
+    },
+    "shop_no_money": {
+      "source": "Sorry. You don't have enough money.",
+      "text": "Извините. У вас недостаточно денег."
+    },
+    "shop_check": {
+      "source": "Are you sure?",
+      "text": "Вы уверены?"
+    },
+    "shop_no_value": {
+      "source": "You can't sell that here.",
+      "text": "Здесь это продать нельзя."
+    },
+    "config_desc": {
+      "source": "Change settings.",
+      "text": "Изменить настройки."
+    },
+    "record_header": {
+      "source": "Chapter Name       Turn Count        MVP",
+      "text": "Название главы Кол-во ходов MVP"
+    },
+    "mvp_record_header": {
+      "source": "Rank    Name        Kills    Damage    Healing",
+      "text": "Ранг Имя Убийства Урон Лечение"
+    },
+    "unit_record_header": {
+      "source": "Chapter Name        Kills    Damage    Healing",
+      "text": "Название главы Убийства Урон Лечение"
+    },
+    "Item_desc": {
+      "source": "Check inventory and use items.",
+      "text": "Проверить инвентарь и использовать предметы."
+    },
+    "Wait_desc": {
+      "source": "Take no further action this phase.",
+      "text": "Больше не предпринимать действий в эту фазу."
+    },
+    "Visit_desc": {
+      "source": "Visit a location.",
+      "text": "Посетить локацию."
+    },
+    "Armory_desc": {
+      "source": "Enter a weapon shop.",
+      "text": "Войти в оружейную лавку."
+    },
+    "Vendor_desc": {
+      "source": "Enter a magic and item shop.",
+      "text": "Войти в лавку магии и предметов."
+    },
+    "Spells_desc": {
+      "source": "Use a spell from the inventory.",
+      "text": "Использовать заклинание из инвентаря."
+    },
+    "Attack_desc": {
+      "source": "Attack an enemy with a weapon in the inventory.",
+      "text": "Атаковать врага оружием из инвентаря."
+    },
+    "Steal_desc": {
+      "source": "Take an item from an adjacent enemy.",
+      "text": "Забрать предмет у соседнего врага."
+    },
+    "Shove_desc": {
+      "source": "Push adjacent unit 1 tile away.",
+      "text": "Оттолкнуть соседнего юнита на 1 клетку."
+    },
+    "Pair Up_desc": {
+      "source": "Combine with adjacent ally to support them.",
+      "text": "Объединиться с соседним союзником для оказания поддержки."
+    },
+    "Swap_desc": {
+      "source": "Exchange paired units with adjacent ally.",
+      "text": "Поменяться спаренными юнитами с соседним союзником."
+    },
+    "Separate_desc": {
+      "source": "Release paired unit onto adjacent tile.",
+      "text": "Высадить спаренного юнита на соседнюю клетку."
+    },
+    "Transfer_desc": {
+      "source": "Give paired unit to adjacent ally.",
+      "text": "Передать спаренного юнита соседнему союзнику."
+    },
+    "New Game": {
+      "source": "New Game",
+      "text": "Новая игра"
+    },
+    "Load Game": {
+      "source": "Load Game",
+      "text": "Загрузить"
+    },
+    "Restart Level": {
+      "source": "Restart Level",
+      "text": "Заново"
+    },
+    "Continue": {
+      "source": "Continue",
+      "text": "Продолжить"
+    },
+    "Extras": {
+      "source": "Extras",
+      "text": "Ещё"
+    },
+    "Options": {
+      "source": "Options",
+      "text": "Настройки"
+    },
+    "Credits": {
+      "source": "Credits",
+      "text": "Авторы"
+    },
+    "Sound Room": {
+      "source": "Sound Room",
+      "text": "Музыка"
+    },
+    "Achievements": {
+      "source": "Achievements",
+      "text": "Награды"
+    },
+    "All Saves": {
+      "source": "All Saves",
+      "text": "Сейвы"
+    },
+    "Overwrite": {
+      "source": "Overwrite",
+      "text": "Заменить"
+    },
+    "Back": {
+      "source": "Back",
+      "text": "Назад"
+    },
+    "Update": {
+      "source": "Update",
+      "text": "Обновить"
+    },
+    "press START": {
+      "source": "press START",
+      "text": "НАЖМИТЕ СТАРТ"
+    },
+    "Press START": {
+      "source": "Press START",
+      "text": "НАЖМИТЕ СТАРТ"
+    },
+    "Press Start": {
+      "source": "Press Start",
+      "text": "НАЖМИТЕ СТАРТ"
+    },
+    "Starting a new game will remove suspend!": {
+      "source": "Starting a new game will remove suspend!",
+      "text": "Начало новой игры удалит временное сохранение!"
+    },
+    "Loading a game will remove suspend!": {
+      "source": "Loading a game will remove suspend!",
+      "text": "Загрузка игры удалит временное сохранение!"
+    },
+    "Restarting a game will remove suspend!": {
+      "source": "Restarting a game will remove suspend!",
+      "text": "Перезапуск уровня удалит временное сохранение!"
+    },
+    "Press START to confirm targets.": {
+      "source": "Press START to confirm targets.",
+      "text": "Нажмите START для подтверждения целей."
+    },
+    "Normal": {
+      "source": "Normal",
+      "text": "Нормальный"
+    },
+    "Hard": {
+      "source": "Hard",
+      "text": "Сложный"
+    },
+    "Lunatic": {
+      "source": "Lunatic",
+      "text": "Безумный"
+    },
+    "Easy": {
+      "source": "Easy",
+      "text": "Лёгкий"
+    },
+    "Classic": {
+      "source": "Classic",
+      "text": "Классический"
+    },
+    "Casual": {
+      "source": "Casual",
+      "text": "Казуальный"
+    },
+    "Fixed": {
+      "source": "Fixed",
+      "text": "Фиксированный"
+    },
+    "Random": {
+      "source": "Random",
+      "text": "Случайный"
+    },
+    "Difficulty": {
+      "source": "Difficulty",
+      "text": "Сложность"
+    },
+    "Mode": {
+      "source": "Mode",
+      "text": "Режим"
+    },
+    "Permadeath": {
+      "source": "Permadeath",
+      "text": "Перманентная смерть"
+    },
+    "Growths": {
+      "source": "Growths",
+      "text": "Прирост характеристик"
+    },
+    "Unit": {
+      "source": "Unit",
+      "text": "Юнит"
+    },
+    "Objective": {
+      "source": "Objective",
+      "text": "Цель"
+    },
+    "Suspend": {
+      "source": "Suspend",
+      "text": "Пауза"
+    },
+    "Save": {
+      "source": "Save",
+      "text": "Запись"
+    },
+    "End": {
+      "source": "End",
+      "text": "Конец"
+    },
+    "Quit Game": {
+      "source": "Quit Game",
+      "text": "Выход"
+    },
+    "Turnwheel": {
+      "source": "Turnwheel",
+      "text": "Откат"
+    },
+    "Rescue": {
+      "source": "Rescue",
+      "text": "Спасти"
+    },
+    "Take": {
+      "source": "Take",
+      "text": "Взять"
+    },
+    "Drop": {
+      "source": "Drop",
+      "text": "Высадить"
+    },
+    "Give": {
+      "source": "Give",
+      "text": "Передать"
+    },
+    "Trade": {
+      "source": "Trade",
+      "text": "Обмен"
+    },
+    "Talk": {
+      "source": "Talk",
+      "text": "Говор"
+    },
+    "Config": {
+      "source": "Config",
+      "text": "Настройки"
+    },
+    "Controls": {
+      "source": "Controls",
+      "text": "Управление"
+    },
+    "Get Input": {
+      "source": "Get Input",
+      "text": "Назначить клавишу"
+    },
+    "Item": {
+      "source": "Item",
+      "text": "Вещи"
+    },
+    "Wait": {
+      "source": "Wait",
+      "text": "Ждать"
+    },
+    "Visit": {
+      "source": "Visit",
+      "text": "Посетить"
+    },
+    "Armory": {
+      "source": "Armory",
+      "text": "Оружейная"
+    },
+    "Vendor": {
+      "source": "Vendor",
+      "text": "Торговец"
+    },
+    "Spells": {
+      "source": "Spells",
+      "text": "Заклинания"
+    },
+    "Attack": {
+      "source": "Attack",
+      "text": "Атака"
+    },
+    "Steal": {
+      "source": "Steal",
+      "text": "Украсть"
+    },
+    "Shove": {
+      "source": "Shove",
+      "text": "Толкнуть"
+    },
+    "Pair Up": {
+      "source": "Pair Up",
+      "text": "Встать в пару"
+    },
+    "Swap": {
+      "source": "Swap",
+      "text": "Поменяться"
+    },
+    "Separate": {
+      "source": "Separate",
+      "text": "Разделиться"
+    },
+    "Transfer": {
+      "source": "Transfer",
+      "text": "Передать"
+    },
+    "Seize": {
+      "source": "Seize",
+      "text": "Захватить"
+    },
+    "Unlock": {
+      "source": "Unlock",
+      "text": "Открыть"
+    },
+    "Lockpick": {
+      "source": "Lockpick",
+      "text": "Взломать"
+    },
+    "Buy": {
+      "source": "Buy",
+      "text": "Купить"
+    },
+    "Sell": {
+      "source": "Sell",
+      "text": "Продать"
+    },
+    "Repair": {
+      "source": "Repair",
+      "text": "Починка"
+    },
+    "Convoy": {
+      "source": "Convoy",
+      "text": "Склад"
+    },
+    "Supply": {
+      "source": "Supply",
+      "text": "Склад"
+    },
+    "Manage Items": {
+      "source": "Manage Items",
+      "text": "Управление предметами"
+    },
+    "Optimize": {
+      "source": "Optimize",
+      "text": "Оптимизировать"
+    },
+    "Use": {
+      "source": "Use",
+      "text": "Использовать"
+    },
+    "Equip": {
+      "source": "Equip",
+      "text": "Экипировать"
+    },
+    "Discard": {
+      "source": "Discard",
+      "text": "Выбросить"
+    },
+    "Prep": {
+      "source": "Prep",
+      "text": "Подготовка"
+    },
+    "Base": {
+      "source": "Base",
+      "text": "База"
+    },
+    "Supports": {
+      "source": "Supports",
+      "text": "Поддержка"
+    },
+    "Lore": {
+      "source": "Lore",
+      "text": "Лор"
+    },
+    "Records": {
+      "source": "Records",
+      "text": "Статистика"
+    },
+    "Record Book": {
+      "source": "Record Book",
+      "text": "Журнал записей"
+    },
+    "Save Game": {
+      "source": "Save Game",
+      "text": "Сохранить игру"
+    },
+    "End Turn": {
+      "source": "End Turn",
+      "text": "Завершить ход"
+    },
+    "Yes": {
+      "source": "Yes",
+      "text": "Да"
+    },
+    "No": {
+      "source": "No",
+      "text": "Нет"
+    },
+    "Confirm": {
+      "source": "Confirm",
+      "text": "ОК"
+    },
+    "Cancel": {
+      "source": "Cancel",
+      "text": "Отмена"
+    },
+    "OK": {
+      "source": "OK",
+      "text": "ОК"
+    },
+    "Resume": {
+      "source": "Resume",
+      "text": "Продолжить"
+    },
+    "Restart": {
+      "source": "Restart",
+      "text": "Заново"
+    },
+    "Quit": {
+      "source": "Quit",
+      "text": "Выйти"
+    },
+    "Exit": {
+      "source": "Exit",
+      "text": "Выход"
+    },
+    "Return": {
+      "source": "Return",
+      "text": "Вернуться"
+    },
+    "Close": {
+      "source": "Close",
+      "text": "Закрыть"
+    },
+    "Delete": {
+      "source": "Delete",
+      "text": "Удалить"
+    },
+    "Copy": {
+      "source": "Copy",
+      "text": "Копировать"
+    },
+    "New": {
+      "source": "New",
+      "text": "Новый"
+    },
+    "Load": {
+      "source": "Load",
+      "text": "Загрузка"
+    },
+    "Player Phase": {
+      "source": "Player Phase",
+      "text": "Фаза игрока"
+    },
+    "Enemy Phase": {
+      "source": "Enemy Phase",
+      "text": "Фаза врага"
+    },
+    "Other Phase": {
+      "source": "Other Phase",
+      "text": "Фаза других"
+    },
+    "Ally Phase": {
+      "source": "Ally Phase",
+      "text": "Фаза союзников"
+    },
+    "Player": {
+      "source": "Player",
+      "text": "Игрок"
+    },
+    "Enemy": {
+      "source": "Enemy",
+      "text": "Враг"
+    },
+    "Other": {
+      "source": "Other",
+      "text": "Другие"
+    },
+    "Ally": {
+      "source": "Ally",
+      "text": "Союзник"
+    },
+    "Turn": {
+      "source": "Turn",
+      "text": "Ход"
+    },
+    "Game Over": {
+      "source": "Game Over",
+      "text": "Конец игры"
+    },
+    "Victory": {
+      "source": "Victory",
+      "text": "Победа"
+    },
+    "Defeat": {
+      "source": "Defeat",
+      "text": "Поражение"
+    },
+    "Chapter Complete": {
+      "source": "Chapter Complete",
+      "text": "Глава завершена"
+    },
+    "Level Up": {
+      "source": "Level Up",
+      "text": "Новый уровень"
+    },
+    "Promotion": {
+      "source": "Promotion",
+      "text": "Повышение класса"
+    },
+    "Promote": {
+      "source": "Promote",
+      "text": "Повысить класс"
+    },
+    "Class Change": {
+      "source": "Class Change",
+      "text": "Смена класса"
+    },
+    "Feat Choice": {
+      "source": "Feat Choice",
+      "text": "Выбор способности"
+    },
+    "Defeat boss": {
+      "source": "Defeat boss",
+      "text": "Победить босса"
+    },
+    "Party dies": {
+      "source": "Party dies",
+      "text": "Гибель отряда"
+    },
+    "Defeat all enemies": {
+      "source": "Defeat all enemies",
+      "text": "Победить всех врагов"
+    },
+    "Survive": {
+      "source": "Survive",
+      "text": "Выжить"
+    },
+    "Win": {
+      "source": "Win",
+      "text": "Победа"
+    },
+    "Loss": {
+      "source": "Loss",
+      "text": "Поражение"
+    },
+    "Str": {
+      "source": "Str",
+      "text": "Сил"
+    },
+    "Mag": {
+      "source": "Mag",
+      "text": "Маг"
+    },
+    "Skl": {
+      "source": "Skl",
+      "text": "Маст"
+    },
+    "Spd": {
+      "source": "Spd",
+      "text": "Скор"
+    },
+    "Lck": {
+      "source": "Lck",
+      "text": "Удч"
+    },
+    "Def": {
+      "source": "Def",
+      "text": "Защ"
+    },
+    "Res": {
+      "source": "Res",
+      "text": "Сопр"
+    },
+    "Con": {
+      "source": "Con",
+      "text": "Тел"
+    },
+    "Mov": {
+      "source": "Mov",
+      "text": "Пер"
+    },
+    "Atk": {
+      "source": "Atk",
+      "text": "Атк"
+    },
+    "Hit": {
+      "source": "Hit",
+      "text": "Точн"
+    },
+    "Crit": {
+      "source": "Crit",
+      "text": "Крит"
+    },
+    "Rng": {
+      "source": "Rng",
+      "text": "Дальн"
+    },
+    "Avoid": {
+      "source": "Avoid",
+      "text": "Уклон"
+    },
+    "AS": {
+      "source": "AS",
+      "text": "СА"
+    },
+    "Rating": {
+      "source": "Rating",
+      "text": "Рейтинг"
+    },
+    "Aid": {
+      "source": "Aid",
+      "text": "Подмога"
+    },
+    "Trv": {
+      "source": "Trv",
+      "text": "Путн"
+    },
+    "Affin": {
+      "source": "Affin",
+      "text": "Сродство"
+    },
+    "Ftg": {
+      "source": "Ftg",
+      "text": "Устал"
+    },
+    "Lead": {
+      "source": "Lead",
+      "text": "Лидер"
+    },
+    "Exp": {
+      "source": "Exp",
+      "text": "Опыт"
+    },
+    "Level": {
+      "source": "Level",
+      "text": "Уровень"
+    },
+    "MANA": {
+      "source": "MANA",
+      "text": "МАНА"
+    },
+    "GAUGE": {
+      "source": "GAUGE",
+      "text": "ШКАЛА"
+    },
+    "Turns": {
+      "source": "Turns",
+      "text": "Ходы"
+    },
+    "Total Turns": {
+      "source": "Total Turns",
+      "text": "Всего ходов"
+    },
+    "Overall MVP": {
+      "source": "Overall MVP",
+      "text": "Общий MVP"
+    },
+    "Uses": {
+      "source": "Uses",
+      "text": "Применений"
+    },
+    "Stock": {
+      "source": "Stock",
+      "text": "Запас"
+    },
+    "Price": {
+      "source": "Price",
+      "text": "Цена"
+    },
+    "K": {
+      "source": "K",
+      "text": "К"
+    },
+    "D": {
+      "source": "D",
+      "text": "У"
+    },
+    "H": {
+      "source": "H",
+      "text": "Л"
+    },
+    "ON": {
+      "source": "ON",
+      "text": "ВКЛ"
+    },
+    "OFF": {
+      "source": "OFF",
+      "text": "ВЫКЛ"
+    },
+    "Away": {
+      "source": "Away",
+      "text": "Вне"
+    },
+    "Fatigued": {
+      "source": "Fatigued",
+      "text": "Устал"
+    },
+    "Ready!": {
+      "source": "Ready!",
+      "text": "Готов!"
+    },
+    "Varies": {
+      "source": "Varies",
+      "text": "Разнится"
+    },
+    "Unlocked: ": {
+      "source": "Unlocked: ",
+      "text": "Разблокировано:"
+    },
+    "Sword": {
+      "source": "Sword",
+      "text": "Меч"
+    },
+    "Lance": {
+      "source": "Lance",
+      "text": "Копьё"
+    },
+    "Axe": {
+      "source": "Axe",
+      "text": "Топор"
+    },
+    "Bow": {
+      "source": "Bow",
+      "text": "Лук"
+    },
+    "Staff": {
+      "source": "Staff",
+      "text": "Посох"
+    },
+    "Light": {
+      "source": "Light",
+      "text": "Свет"
+    },
+    "Anima": {
+      "source": "Anima",
+      "text": "Стихия"
+    },
+    "Dark": {
+      "source": "Dark",
+      "text": "Тьма"
+    },
+    "Weapon": {
+      "source": "Weapon",
+      "text": "Оружие"
+    },
+    "Rank": {
+      "source": "Rank",
+      "text": "Ранг"
+    },
+    "Are you sure?": {
+      "source": "Are you sure?",
+      "text": "Вы уверены?"
+    },
+    "Loading...": {
+      "source": "Loading...",
+      "text": "Загрузка..."
+    },
+    "Saving...": {
+      "source": "Saving...",
+      "text": "Сохранение..."
+    },
+    "Saved.": {
+      "source": "Saved.",
+      "text": "Сохранено."
+    },
+    "No save data.": {
+      "source": "No save data.",
+      "text": "Нет данных сохранения."
+    },
+    "No suspend data.": {
+      "source": "No suspend data.",
+      "text": "Нет временного сохранения."
+    },
+    "Do you want to save?": {
+      "source": "Do you want to save?",
+      "text": "Хотите сохранить?"
+    },
+    "Do you want to quit?": {
+      "source": "Do you want to quit?",
+      "text": "Хотите выйти?"
+    },
+    "Advantage": {
+      "source": "Advantage",
+      "text": "Преимущество"
+    },
+    "Disadvantage": {
+      "source": "Disadvantage",
+      "text": "Недостаток"
+    },
+    "Effective": {
+      "source": "Effective",
+      "text": "Эффективно"
+    },
+    "Immune": {
+      "source": "Immune",
+      "text": "Иммунитет"
+    },
+    "Resist": {
+      "source": "Resist",
+      "text": "Сопротивление"
+    },
+    "Weak": {
+      "source": "Weak",
+      "text": "Уязвимость"
+    },
+    "Critical": {
+      "source": "Critical",
+      "text": "Критический удар"
+    },
+    "Miss": {
+      "source": "Miss",
+      "text": "Промах"
+    },
+    "Double": {
+      "source": "Double",
+      "text": "Двойная атака"
+    },
+    "Physical": {
+      "source": "Physical",
+      "text": "Физический"
+    },
+    "Magical": {
+      "source": "Magical",
+      "text": "Магический"
+    },
+    "Range": {
+      "source": "Range",
+      "text": "Дальность"
+    },
+    "Might": {
+      "source": "Might",
+      "text": "Мощь"
+    },
+    "Weight": {
+      "source": "Weight",
+      "text": "Вес"
+    },
+    "Durability": {
+      "source": "Durability",
+      "text": "Прочность"
+    },
+    "Value": {
+      "source": "Value",
+      "text": "Стоимость"
+    },
+    "Cost": {
+      "source": "Cost",
+      "text": "Цена"
+    },
+    "Equipped": {
+      "source": "Equipped",
+      "text": "Экипировано"
+    },
+    "Inventory": {
+      "source": "Inventory",
+      "text": "Инвентарь"
+    },
+    "Support": {
+      "source": "Support",
+      "text": "Поддержка"
+    },
+    "Bond": {
+      "source": "Bond",
+      "text": "Связь"
+    },
+    "Status": {
+      "source": "Status",
+      "text": "Статус"
+    },
+    "Skills": {
+      "source": "Skills",
+      "text": "Навыки"
+    },
+    "Items": {
+      "source": "Items",
+      "text": "Предметы"
+    },
+    "Equipment": {
+      "source": "Equipment",
+      "text": "Снаряжение"
+    },
+    "Shop": {
+      "source": "Shop",
+      "text": "Лавка"
+    },
+    "Secret Shop": {
+      "source": "Secret Shop",
+      "text": "Тайная лавка"
+    },
+    "Music Room": {
+      "source": "Music Room",
+      "text": "Музыкальная комната"
+    },
+    "Chapter": {
+      "source": "Chapter",
+      "text": "Глава"
+    },
+    "Prologue": {
+      "source": "Prologue",
+      "text": "Пролог"
+    },
+    "Recruit": {
+      "source": "Recruit",
+      "text": "Вербовка"
+    },
+    "Import": {
+      "source": "Import",
+      "text": "Импорт"
+    },
+    "Export": {
+      "source": "Export",
+      "text": "Экспорт"
+    },
+    "Undo": {
+      "source": "Undo",
+      "text": "Отменить"
+    },
+    "Goal": {
+      "source": "Goal",
+      "text": "Цель"
+    },
+    "Get_Input": {
+      "source": "Get_Input",
+      "text": "Ввод"
+    },
+    "unit_speed": {
+      "source": "unit_speed",
+      "text": "Скор. юнита"
+    },
+    "animation": {
+      "source": "animation",
+      "text": "Анимация"
+    },
+    "text_speed": {
+      "source": "text_speed",
+      "text": "Скор. текста"
+    },
+    "cursor_speed": {
+      "source": "cursor_speed",
+      "text": "Скор. курсора"
+    },
+    "show_terrain": {
+      "source": "show_terrain",
+      "text": "Инфо о местности"
+    },
+    "show_objective": {
+      "source": "show_objective",
+      "text": "Цель главы"
+    },
+    "display_hints": {
+      "source": "display_hints",
+      "text": "Подсказки"
+    },
+    "confirm_end": {
+      "source": "confirm_end",
+      "text": "Подтв. конца хода"
+    },
+    "autoend_turn": {
+      "source": "autoend_turn",
+      "text": "Автоконец хода"
+    },
+    "sound_volume": {
+      "source": "sound_volume",
+      "text": "Громкость SFX"
+    },
+    "music_volume": {
+      "source": "music_volume",
+      "text": "Громкость музыки"
+    },
+    "hp_map_cull": {
+      "source": "hp_map_cull",
+      "text": "HP на карте (фильтр)"
+    },
+    "hp_map_team": {
+      "source": "hp_map_team",
+      "text": "HP на карте (команда)"
+    },
+    "autocursor": {
+      "source": "autocursor",
+      "text": "Автокурсор"
+    },
+    "screen_size": {
+      "source": "screen_size",
+      "text": "Размер экрана"
+    },
+    "mouse": {
+      "source": "mouse",
+      "text": "Мышь"
+    },
+    "talk_boop": {
+      "source": "talk_boop",
+      "text": "Звук текста"
+    },
+    "show_bounds": {
+      "source": "show_bounds",
+      "text": "Границы поля"
+    },
+    "grid_opacity": {
+      "source": "grid_opacity",
+      "text": "Прозрачность сетки"
+    },
+    "keymap": {
+      "source": "keymap",
+      "text": "Клавиши"
+    },
+    "get_input": {
+      "source": "get_input",
+      "text": "Назначить клавишу"
+    },
+    "Quit_Game": {
+      "source": "Quit_Game",
+      "text": "Выход"
+    },
+    "HP": {
+      "source": "HP",
+      "text": "ОЗ"
+    }
+  },
+  "bySource": {
+    "Display a chart of all units on the field.": "Показать таблицу всех юнитов на поле.",
+    "Current objective and overall status.": "Текущая цель и общее состояние.",
+    "Change settings and controls.": "Изменить настройки и управление.",
+    "Save the game for later. On reload, save is deleted.": "Сохранить игру. При перезагрузке сохранение удаляется.",
+    "Save the game for later.": "Сохранить игру.",
+    "Pass the turn.": "Завершить ход.",
+    "Close the game.": "Закрыть игру.",
+    "Can undo previous actions.": "Можно отменить предыдущие действия.",
+    "No turnwheel uses remaining!": "Колесо времени больше не крутится!",
+    "Select a unit to rescue.": "Выберите юнита для спасения.",
+    "Take the traveler from an adjacent unit.": "Забрать путника у соседнего юнита.",
+    "Select which tile to drop the unit into.": "Выберите клетку, куда поставить юнита.",
+    "Give the traveler to an adjacent unit.": "Передать путника соседнему юниту.",
+    "Select which unit to trade with.": "Выберите юнита для торговли.",
+    "Select a unit to talk to.": "Выберите юнита для разговора.",
+    "Change your settings.": "Изменить настройки.",
+    "Change key mappings.": "Изменить назначение клавиш.",
+    "Press a new key (or BACK to quit).": "Нажмите новую клавишу (или НАЗАД для выхода).",
+    "Change unit movement speed.": "Изменить скорость перемещения юнитов.",
+    "Show combat animations": "Показывать боевую анимацию",
+    "Change text speed.": "Изменить скорость текста.",
+    "Change cursor speed.": "Изменить скорость курсора.",
+    "Show Terrain Info window.": "Показать окно информации о местности.",
+    "Show Chapter Goal window.": "Показать окно цели главы.",
+    "Show tutorial popups.": "Показывать обучающие подсказки.",
+    "Ask again before manually ending turn?": "Спрашивать подтверждение перед ручным завершением хода?",
+    "End turn when no moves are available.": "Завершать ход, если нет доступных действий.",
+    "Change sound effect volume.": "Изменить громкость звуковых эффектов.",
+    "Change music volume.": "Изменить громкость музыки.",
+    "Change what kind of units should display HP.": "Выбрать, у каких юнитов отображать HP.",
+    "Change which teams should display HP bars.": "Выбрать, у каких команд отображать полоски здоровья.",
+    "Set cursor to start on main hero.": "Курсор по умолчанию на главном герое.",
+    "Change the size of the screen.": "Изменить размер экрана.",
+    "Enable mouse controls.": "Включить управление мышью.",
+    "Whether text should make a sound.": "Озвучивать появление текста.",
+    "Display playable area bounds?": "Показывать границы игровой области?",
+    "Change grid opacity.": "Изменить прозрачность сетки.",
+    "Change keyboard bindings.": "Изменить назначение клавиш.",
+    "Press a new key (or BACK to quit)": "Нажмите новую клавишу (или НАЗАД для выхода)",
+    "Strength. The higher the number, the more damage you inflict.": "Сила. Чем выше значение, тем больше наносимый урон.",
+    "Magical power. Increases ward and spell damage.": "Магическая сила. Увеличивает защиту от магии и урон заклинаний.",
+    "Fighting skill. A higher number improves accuracy.": "Мастерство боя. Повышает точность атак.",
+    "This affects both evasion and attack speed.": "Влияет на уклонение и скорость атаки.",
+    "Reduces damage from weapons.": "Снижает урон от физического оружия.",
+    "Reduces damage from magical attacks.": "Снижает урон от магических атак.",
+    "Luck affects accuracy and avoid.": "Удача влияет на точность и уклонение.",
+    "The distance you can cross in one turn.": "Расстояние, которое можно преодолеть за один ход.",
+    "Constitution. Affects how well the unit can wield heavier weapons.": "Телосложение. Определяет способность юнита эффективно владеть тяжёлым оружием.",
+    "Max rescuing constitution. Units with greater Con cannot be rescued.": "Макс. телосложение для спасения. Юнитов с более высоким показателем нельзя спасти.",
+    "Who is this unit rescuing?": "Кого спасает этот юнит?",
+    "Determines bonuses given to other units in supports.": "Определяет бонусы, получаемые другими юнитами при поддержке.",
+    "Holistic combat rating.": "Общая боевая эффективность.",
+    "Fatigue. A unit whose fatigue exceeds its limit cannot be deployed.": "Усталость. Юнит, чья усталость превышает предел, не может быть выставлен на поле.",
+    "Amount of damage this weapon causes. Affected by defenses.": "Урон, наносимый этим оружием. Зависит от защиты цели.",
+    "Chance that the attack will hit. Affected by terrain and enemies.": "Шанс попадания атаки. Зависит от местности и характеристик противника.",
+    "Weapon Range. A range of 1 can only hit adjacent spaces.": "Дальность оружия. Дальность 1 позволяет атаковать только соседние клетки.",
+    "Ability to dodge enemy attacks. Affects enemy's accuracy.": "Способность уклоняться от вражеских атак. Снижает точность противника.",
+    "Attack Speed. If a unit has 4 or more attack speed than its opponent, it attacks twice.": "Скорость атаки. Если скорость атаки юнита превышает показатель противника на 4 и более, он атакует дважды.",
+    "Chance the weapon will strike a critical blow, dealing extra damage.": "Шанс нанести критический удар, причиняющий дополнительный урон.",
+    "Unit level. How experienced a unit is.": "Уровень юнита. Показатель его опыта.",
+    "Experience points gained. Gain 100 points to earn a new level.": "Полученные очки опыта. Наберите 100 очков, чтобы получить новый уровень.",
+    "Hit points. The unit is removed from the battle if HP reaches 0.": "Очки здоровья. Юнит покидает поле боя, когда его HP падает до 0.",
+    "This is an armory.{w}{clear}Buy something, would ya?": "Это оружейная.{w}{clear}Купишь чего-нибудь, а?",
+    "What do ya need?": "Чего тебе надобно?",
+    "Anything else?": "Что-нибудь ещё?",
+    "Come back again.": "Заходи снова.",
+    "This is a general store. {w}{clear}How can I help you?": "Это обычная лавка.{w}{clear}Чем могу помочь?",
+    "What can I get for you?": "Что вам подать?",
+    "Anything else I can do for you?": "Могу ли я сделать для вас что-то ещё?",
+    "Drop in again.": "Заглядывайте ещё.",
+    "Do you need anything else?": "Вам нужно что-нибудь ещё?",
+    "Buying anything else?": "Купить что-нибудь ещё?",
+    "Selling anything else?": "Продать что-нибудь ещё?",
+    "Send it to your convoy?": "Отправить в ваш обоз?",
+    "Your hands are full. {w}{clear}If you had a convoy, I could send it there... {w}{clear}Anything else I can do for you?": "У вас полные руки.{w}{clear}Будь у вас обоз, я бы отправил товар туда...{w}{clear}Могу ли я сделать для вас что-то ещё?",
+    "Sorry. You don't have enough money.": "Извините. У вас недостаточно денег.",
+    "Are you sure?": "Вы уверены?",
+    "You can't sell that here.": "Здесь это продать нельзя.",
+    "Change settings.": "Изменить настройки.",
+    "Chapter Name       Turn Count        MVP": "Название главы Кол-во ходов MVP",
+    "Rank    Name        Kills    Damage    Healing": "Ранг Имя Убийства Урон Лечение",
+    "Chapter Name        Kills    Damage    Healing": "Название главы Убийства Урон Лечение",
+    "Check inventory and use items.": "Проверить инвентарь и использовать предметы.",
+    "Take no further action this phase.": "Больше не предпринимать действий в эту фазу.",
+    "Visit a location.": "Посетить локацию.",
+    "Enter a weapon shop.": "Войти в оружейную лавку.",
+    "Enter a magic and item shop.": "Войти в лавку магии и предметов.",
+    "Use a spell from the inventory.": "Использовать заклинание из инвентаря.",
+    "Attack an enemy with a weapon in the inventory.": "Атаковать врага оружием из инвентаря.",
+    "Take an item from an adjacent enemy.": "Забрать предмет у соседнего врага.",
+    "Push adjacent unit 1 tile away.": "Оттолкнуть соседнего юнита на 1 клетку.",
+    "Combine with adjacent ally to support them.": "Объединиться с соседним союзником для оказания поддержки.",
+    "Exchange paired units with adjacent ally.": "Поменяться спаренными юнитами с соседним союзником.",
+    "Release paired unit onto adjacent tile.": "Высадить спаренного юнита на соседнюю клетку.",
+    "Give paired unit to adjacent ally.": "Передать спаренного юнита соседнему союзнику.",
+    "New Game": "Новая игра",
+    "Load Game": "Загрузить",
+    "Restart Level": "Заново",
+    "Continue": "Продолжить",
+    "Extras": "Ещё",
+    "Options": "Настройки",
+    "Credits": "Авторы",
+    "Sound Room": "Музыка",
+    "Achievements": "Награды",
+    "All Saves": "Сейвы",
+    "Overwrite": "Заменить",
+    "Back": "Назад",
+    "Update": "Обновить",
+    "press START": "НАЖМИТЕ СТАРТ",
+    "Press START": "НАЖМИТЕ СТАРТ",
+    "Press Start": "НАЖМИТЕ СТАРТ",
+    "Starting a new game will remove suspend!": "Начало новой игры удалит временное сохранение!",
+    "Loading a game will remove suspend!": "Загрузка игры удалит временное сохранение!",
+    "Restarting a game will remove suspend!": "Перезапуск уровня удалит временное сохранение!",
+    "Press START to confirm targets.": "Нажмите START для подтверждения целей.",
+    "Normal": "Нормальный",
+    "Hard": "Сложный",
+    "Lunatic": "Безумный",
+    "Easy": "Лёгкий",
+    "Classic": "Классический",
+    "Casual": "Казуальный",
+    "Fixed": "Фиксированный",
+    "Random": "Случайный",
+    "Difficulty": "Сложность",
+    "Mode": "Режим",
+    "Permadeath": "Перманентная смерть",
+    "Growths": "Прирост характеристик",
+    "Unit": "Юнит",
+    "Objective": "Цель",
+    "Suspend": "Пауза",
+    "Save": "Запись",
+    "End": "Конец",
+    "Quit Game": "Выход",
+    "Turnwheel": "Откат",
+    "Rescue": "Спасти",
+    "Take": "Взять",
+    "Drop": "Высадить",
+    "Give": "Передать",
+    "Trade": "Обмен",
+    "Talk": "Говор",
+    "Config": "Настройки",
+    "Controls": "Управление",
+    "Get Input": "Назначить клавишу",
+    "Item": "Вещи",
+    "Wait": "Ждать",
+    "Visit": "Посетить",
+    "Armory": "Оружейная",
+    "Vendor": "Торговец",
+    "Spells": "Заклинания",
+    "Attack": "Атака",
+    "Steal": "Украсть",
+    "Shove": "Толкнуть",
+    "Pair Up": "Встать в пару",
+    "Swap": "Поменяться",
+    "Separate": "Разделиться",
+    "Transfer": "Передать",
+    "Seize": "Захватить",
+    "Unlock": "Открыть",
+    "Lockpick": "Взломать",
+    "Buy": "Купить",
+    "Sell": "Продать",
+    "Repair": "Починка",
+    "Convoy": "Склад",
+    "Supply": "Склад",
+    "Manage Items": "Управление предметами",
+    "Optimize": "Оптимизировать",
+    "Use": "Использовать",
+    "Equip": "Экипировать",
+    "Discard": "Выбросить",
+    "Prep": "Подготовка",
+    "Base": "База",
+    "Supports": "Поддержка",
+    "Lore": "Лор",
+    "Records": "Статистика",
+    "Record Book": "Журнал записей",
+    "Save Game": "Сохранить игру",
+    "End Turn": "Завершить ход",
+    "Yes": "Да",
+    "No": "Нет",
+    "Confirm": "ОК",
+    "Cancel": "Отмена",
+    "OK": "ОК",
+    "Resume": "Продолжить",
+    "Restart": "Заново",
+    "Quit": "Выйти",
+    "Exit": "Выход",
+    "Return": "Вернуться",
+    "Close": "Закрыть",
+    "Delete": "Удалить",
+    "Copy": "Копировать",
+    "New": "Новый",
+    "Load": "Загрузка",
+    "Player Phase": "Фаза игрока",
+    "Enemy Phase": "Фаза врага",
+    "Other Phase": "Фаза других",
+    "Ally Phase": "Фаза союзников",
+    "Player": "Игрок",
+    "Enemy": "Враг",
+    "Other": "Другие",
+    "Ally": "Союзник",
+    "Turn": "Ход",
+    "Game Over": "Конец игры",
+    "Victory": "Победа",
+    "Defeat": "Поражение",
+    "Chapter Complete": "Глава завершена",
+    "Level Up": "Новый уровень",
+    "Promotion": "Повышение класса",
+    "Promote": "Повысить класс",
+    "Class Change": "Смена класса",
+    "Feat Choice": "Выбор способности",
+    "Defeat boss": "Победить босса",
+    "Party dies": "Гибель отряда",
+    "Defeat all enemies": "Победить всех врагов",
+    "Survive": "Выжить",
+    "Win": "Победа",
+    "Loss": "Поражение",
+    "Str": "Сил",
+    "Mag": "Маг",
+    "Skl": "Маст",
+    "Spd": "Скор",
+    "Lck": "Удч",
+    "Def": "Защ",
+    "Res": "Сопр",
+    "Con": "Тел",
+    "Mov": "Пер",
+    "Atk": "Атк",
+    "Hit": "Точн",
+    "Crit": "Крит",
+    "Rng": "Дальн",
+    "Avoid": "Уклон",
+    "AS": "СА",
+    "Rating": "Рейтинг",
+    "Aid": "Подмога",
+    "Trv": "Путн",
+    "Affin": "Сродство",
+    "Ftg": "Устал",
+    "Lead": "Лидер",
+    "Exp": "Опыт",
+    "Level": "Уровень",
+    "MANA": "МАНА",
+    "GAUGE": "ШКАЛА",
+    "Turns": "Ходы",
+    "Total Turns": "Всего ходов",
+    "Overall MVP": "Общий MVP",
+    "Uses": "Применений",
+    "Stock": "Запас",
+    "Price": "Цена",
+    "K": "К",
+    "D": "У",
+    "H": "Л",
+    "ON": "ВКЛ",
+    "OFF": "ВЫКЛ",
+    "Away": "Вне",
+    "Fatigued": "Устал",
+    "Ready!": "Готов!",
+    "Varies": "Разнится",
+    "Unlocked: ": "Разблокировано:",
+    "Sword": "Меч",
+    "Lance": "Копьё",
+    "Axe": "Топор",
+    "Bow": "Лук",
+    "Staff": "Посох",
+    "Light": "Свет",
+    "Anima": "Стихия",
+    "Dark": "Тьма",
+    "Weapon": "Оружие",
+    "Rank": "Ранг",
+    "Loading...": "Загрузка...",
+    "Saving...": "Сохранение...",
+    "Saved.": "Сохранено.",
+    "No save data.": "Нет данных сохранения.",
+    "No suspend data.": "Нет временного сохранения.",
+    "Do you want to save?": "Хотите сохранить?",
+    "Do you want to quit?": "Хотите выйти?",
+    "Advantage": "Преимущество",
+    "Disadvantage": "Недостаток",
+    "Effective": "Эффективно",
+    "Immune": "Иммунитет",
+    "Resist": "Сопротивление",
+    "Weak": "Уязвимость",
+    "Critical": "Критический удар",
+    "Miss": "Промах",
+    "Double": "Двойная атака",
+    "Physical": "Физический",
+    "Magical": "Магический",
+    "Range": "Дальность",
+    "Might": "Мощь",
+    "Weight": "Вес",
+    "Durability": "Прочность",
+    "Value": "Стоимость",
+    "Cost": "Цена",
+    "Equipped": "Экипировано",
+    "Inventory": "Инвентарь",
+    "Support": "Поддержка",
+    "Bond": "Связь",
+    "Status": "Статус",
+    "Skills": "Навыки",
+    "Items": "Предметы",
+    "Equipment": "Снаряжение",
+    "Shop": "Лавка",
+    "Secret Shop": "Тайная лавка",
+    "Music Room": "Музыкальная комната",
+    "Chapter": "Глава",
+    "Prologue": "Пролог",
+    "Recruit": "Вербовка",
+    "Import": "Импорт",
+    "Export": "Экспорт",
+    "Undo": "Отменить",
+    "Goal": "Цель",
+    "Get_Input": "Ввод",
+    "unit_speed": "Скор. юнита",
+    "animation": "Анимация",
+    "text_speed": "Скор. текста",
+    "cursor_speed": "Скор. курсора",
+    "show_terrain": "Инфо о местности",
+    "show_objective": "Цель главы",
+    "display_hints": "Подсказки",
+    "confirm_end": "Подтв. конца хода",
+    "autoend_turn": "Автоконец хода",
+    "sound_volume": "Громкость SFX",
+    "music_volume": "Громкость музыки",
+    "hp_map_cull": "HP на карте (фильтр)",
+    "hp_map_team": "HP на карте (команда)",
+    "autocursor": "Автокурсор",
+    "screen_size": "Размер экрана",
+    "mouse": "Мышь",
+    "talk_boop": "Звук текста",
+    "show_bounds": "Границы поля",
+    "grid_opacity": "Прозрачность сетки",
+    "keymap": "Клавиши",
+    "get_input": "Назначить клавишу",
+    "Quit_Game": "Выход",
+    "HP": "ОЗ"
+  }
+}

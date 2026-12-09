@@ -1,0 +1,5143 @@
+﻿
+========== MISSING: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\engine\menu_options.py ==========
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\engine\gui.py ==========
+import math
+from app import counters
+
+from app.constants import WINWIDTH, WINHEIGHT
+from app.utilities import utils
+from app.engine.sprites import SPRITES
+from app.engine.fonts import FONT
+from app.engine.input_manager import get_input_manager
+
+from app.engine import engine, image_mods, icons
+from app.engine.graphics.text.text_renderer import render_text, text_width
+
+class DamageNumber():
+    time_bounce = 400
+    time_pause = 600
+    time_total = 1200
+
+    def __init__(self, num, idx, length, left, color):
+        image = SPRITES.get('damage_numbers_' + color)
+        if color.startswith('small'):
+            self.small = True
+        else:
+            self.small = False
+
+        self.num = num
+        self.idx = idx
+        self.length = length
+        self.left = left
+        self.true_image = engine.subsurface(image, (num*16, 0, 16, 16))
+        self.image = None
+        self.done = False
+        self.start_time = engine.get_time()
+        self.top_pos = 0
+        self.state = -1
+        if self.small:
+            self.init_time = 50 * self.idx
+        else:
+            self.init_time = 50 * self.idx + 50
+
+    def update(self):
+        new_time = float(engine.get_time() - self.start_time)
+        # Totally transparent start_up
+        if self.state == -1:
+            if new_time > self.init_time:
+                self.state = 0
+        # Initial bouncing and fading in
+        if self.state == 0:
+            state_time = new_time - self.init_time
+            # Position
+            self.top_pos = 10 * math.exp(-state_time/250) * math.sin(state_time/25)
+            # Transparency
+            new_transparency = (200 - state_time)/200.  # First 200 milliseconds of transparency
+            self.image = image_mods.make_translucent(self.true_image, new_transparency)
+            if state_time > self.time_bounce:
+                self.state = 1
+                self.top_pos = 0
+        # Pause
+        if self.state == 1:
+            if new_time > self.init_time + self.time_bounce + self.time_pause:
+                self.state = 2
+        # Fade out and up
+        if self.state == 2:
+            state_time = new_time - self.init_time - self.time_bounce - self.time_pause
+            # Position
+            self.top_pos = state_time/10
+            # Transparency
+            new_transparency = state_time/150
+            self.image = image_mods.make_translucent(self.true_image, new_transparency)
+            if new_time > self.time_total:
+                self.done = True
+
+    def draw(self, surf, pos):
+        if self.image:
+            if self.small:
+                true_pos = pos[0] - 4*self.length + 8*self.idx, pos[1] - self.top_pos
+            else:
+                true_pos = pos[0] - 7*self.length + 14*self.idx, pos[1] - self.top_pos
+            surf.blit(self.image, true_pos)
+
+class SkillIcon():
+    def __init__(self, skill, right, small=False, center=False):
+        # small doesn't seem to be ever used
+        self.skill = skill
+        self.right = right
+        self.center = center
+        self.small = small
+        self.font = 'text'
+        self.text = self.skill.name
+        self.text_width = text_width(self.font, self.text)
+        icon = icons.get_icon(self.skill)
+        if icon:
+            if self.small:
+                self.surf = icon
+            else:
+                self.surf = engine.create_surface((self.text_width + 22, 32), transparent=True)
+                if self.center:
+                    render_text(self.surf, [self.font], [self.text], None, topleft=(10, 0))
+                    self.surf.blit(icon, (self.text_width//2 + 4, 16))
+                elif self.right:
+                    render_text(self.surf, [self.font], [self.text], None, topleft=(20, 0))
+                    self.surf.blit(icon, (0, 0))
+                else:
+                    render_text(self.surf, [self.font], [self.text], None, topleft=(0, 0))
+                    self.surf.blit(icon, (self.text_width + 4, 0))
+        else:
+            self.surf = engine.create_surface((self.text_width + 22, 16), transparent=True)
+            if self.center:
+                render_text(self.surf, [self.font], [self.text], None, topleft=(10, 0))
+            elif self.right:
+                render_text(self.surf, [self.font], [self.text], None, topleft=(20, 0))
+            else:
+                render_text(self.surf, [self.font], [self.text], None, topleft=(0, 0))
+
+        self.image = self.surf
+
+        self.start_time = engine.get_time()
+        self.done: bool = False
+        self.state = 'in'
+
+        self.fade_in_time = 300 if self.small else 400
+        self.hold_time = 500 if self.small else 700
+        self.fade_out_time = 100 if self.small else 150
+
+        self.left_pos = 0
+
+    def update(self):
+        current_time = engine.get_time() - self.start_time
+
+        if self.state == 'in':
+            self.left_pos = 10 * math.exp(-current_time/250) * math.sin(current_time/25)
+            transparency = 1 - utils.clamp(current_time/int(self.fade_in_time * .66), 0, 1)
+            self.image = image_mods.make_translucent(self.surf, transparency)
+            if current_time > self.fade_in_time:
+                self.state = 'hold'
+                self.left_pos = 0
+
+        elif self.state == 'hold':
+            state_time = current_time - self.fade_in_time
+            self.image = self.surf
+            if state_time > self.hold_time:
+                self.state = 'out'
+
+        elif self.state == 'out':
+            state_time = current_time - self.hold_time - self.fade_in_time
+            transparency = utils.clamp(state_time/self.fade_out_time, 0, 1)
+            self.image = image_mods.make_translucent(self.surf, transparency)
+            if state_time > self.fade_out_time:
+                self.done = True
+
+    def draw(self, surf, pos=None):
+        if self.small and pos:
+            pos = pos[0] + self.left_pos, pos[1]
+            surf.blit(self.image, pos)
+        elif pos:
+            pos = pos[0] + self.left_pos - self.text_width//2 - 8, pos[1]
+            surf.blit(self.image, pos)
+        else:
+            if self.center:
+                x_pos = (WINWIDTH - 26 - self.text_width + self.left_pos)//2
+            elif self.right:
+                x_pos = WINWIDTH - 26 - self.text_width + self.left_pos
+            else:
+                x_pos = self.left_pos + 4
+            surf.blit(self.image, (x_pos, 32))
+
+class ScrollArrow():
+    def __init__(self, direction, topleft, offset=0):
+        self.images = {'up': SPRITES.get('scroll_arrows'),
+                       'down': engine.flip_horiz(engine.flip_vert(SPRITES.get('scroll_arrows'))),
+                       'left': SPRITES.get('page_arrows'),
+                       'right': engine.flip_horiz(engine.flip_vert(SPRITES.get('page_arrows')))}
+
+        self.x, self.y = topleft
+        self.direction = direction
+        self.arrow_counter = counters.arrow_counter(offset)
+        self.offset = []
+
+    def pulse(self):
+        self.arrow_counter.pulse()
+        self.offset = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 3, 3, 3, 3, 2, 2, 2, 1, 1]
+
+    def draw(self, surf):
+        self.arrow_counter.update()
+        if self.direction == 'up':
+            pos = (self.x, self.y - (self.offset.pop(0) if self.offset else 0))
+            surf.blit(engine.subsurface(self.images['up'], (0, self.arrow_counter.get() * 8, 14, 8)), pos)
+        elif self.direction == 'down':
+            pos = (self.x, self.y + (self.offset.pop(0) if self.offset else 0))
+            surf.blit(engine.subsurface(self.images['down'], (0, self.arrow_counter.get() * 8, 14, 8)), pos)
+        elif self.direction == 'left':
+            pos = (self.x - (self.offset.pop(0) if self.offset else 0), self.y)
+            surf.blit(engine.subsurface(self.images['left'], (self.arrow_counter.get() * 8, 0, 8, 14)), pos)
+        elif self.direction == 'right':
+            pos = (self.x + (self.offset.pop(0) if self.offset else 0), self.y)
+            surf.blit(engine.subsurface(self.images['right'], (self.arrow_counter.get() * 8, 0, 8, 14)), pos)
+
+class ScrollBar():
+    def __init__(self):
+        self.top = engine.subsurface(SPRITES.get('scroll_bar'), (0, 0, 7, 1))
+        self.bottom = engine.subsurface(SPRITES.get('scroll_bar'), (0, 2, 7, 1))
+        self.middle = engine.subsurface(SPRITES.get('scroll_bar'), (0, 1, 7, 1))
+        self.fill = engine.subsurface(SPRITES.get('scroll_bar'), (0, 3, 7, 1))
+        self.arrow_counter = counters.arrow_counter()
+
+    def draw(self, surf, topright, scroll, limit, num_options, option_height=16):
+        """
+        surf -- Surface to draw the scroll bar on
+        topright -- Topright coordinate to display scroll bar
+        scroll -- How far down the menu has scrolled
+        limit -- How many options can be displayed at once
+        num_options -- Total number of options in menu
+        option_height -- height of each option
+        """
+        self.arrow_counter.update()
+
+        # Get properties
+        x = topright[0] - 9
+        y = topright[1] + 12
+        height = limit * option_height - 20
+        start_fraction = scroll / num_options
+        end_fraction = min(1, (scroll + limit) / num_options)
+
+        # Draw parts
+        surf.blit(self.top, (x, y))
+        surf.blit(self.bottom, (x, y + height + 2))
+        for num in range(1, height + 2):
+            surf.blit(self.middle, (x, y + num))
+
+        # Draw bar
+        start_pos = int(start_fraction * height)
+        end_pos = int(end_fraction * height)
+        for num in range(start_pos, end_pos + 1):
+            surf.blit(self.fill, (x, y + num + 1))
+
+        # Draw arrows
+        if start_pos > 0:
+            top_arrow = engine.subsurface(SPRITES.get('scroll_bar'), (8, 4 + self.arrow_counter.get() * 6, 8, 6))
+            surf.blit(top_arrow, (x - 1, y - 7))
+        if end_pos < height:
+            bottom_arrow = engine.subsurface(SPRITES.get('scroll_bar'), (0, 4 + self.arrow_counter.get() * 6, 8, 6))
+            surf.blit(bottom_arrow, (x - 1, y + height + 4))
+
+class Logo():
+    def __init__(self, texture, center, num_frames=8, speed=64):
+        self.texture = texture
+        self.center = center
+        self.num_frames = num_frames
+        self.speed = speed
+
+        self.height = self.texture.get_height()//self.num_frames
+        self.width = self.texture.get_width()
+
+        self.counter = 0
+        self.anim = [0, 0] + list(range(1, self.num_frames - 1)) + \
+            [self.num_frames - 1, self.num_frames - 1] + list(reversed(range(1, self.num_frames - 1)))
+        self.last_update = engine.get_time()
+        self.transition_counter = 0
+
+        self.image = self.get_image()
+        self.draw_image = self.image
+
+        self.state = "idle"
+
+    def get_image(self):
+        rect = (0, self.anim[self.counter] * self.height, self.width, self.height)
+        return engine.subsurface(self.texture, rect)
+
+    def update(self):
+        current_time = engine.get_time()
+        diff = current_time - self.last_update
+
+        if diff > self.speed:
+            self.counter += 1
+            self.counter %= len(self.anim)
+            self.image = self.get_image()
+            self.last_update = current_time - (diff - self.speed)
+
+        if self.state == 'idle':
+            self.draw_image = self.image
+
+        elif self.state == 'out':
+            self.transition_counter -= 1
+            self.draw_image = engine.subsurface(self.image, (0, self.height//2 - self.transition_counter, self.width, self.transition_counter * 2))
+
+            if self.transition_counter <= 0:
+                self.state = 'in'
+                self.texture = self.next_texture
+                self.height = self.texture.get_height()//self.num_frames
+                self.width = self.texture.get_width()
+                self.image = self.get_image()
+
+        elif self.state == 'in':
+            self.transition_counter += 1
+            if self.transition_counter >= self.height//2:
+                self.transition_counter = self.height//2
+                self.state = 'idle'
+
+            self.draw_image = engine.subsurface(self.image, (0, self.height//2 - self.transition_counter, self.width, self.transition_counter * 2))
+
+    def draw(self, surf):
+        engine.blit_center(surf, self.draw_image, self.center)
+
+    def switch_image(self, new_image):
+        self.next_texture = new_image
+        self.transition_counter = self.height//2
+        self.state = 'out'
+
+class PopUpDisplay():
+    def __init__(self, topright):
+        self.topright = topright
+        self.update_num = -200
+
+    def start(self, text):
+        self.update_num = 100
+        if isinstance(text, int):
+            money = text
+            if money >= 0:
+                font = FONT['text-green']
+            else:
+                font = FONT['text-red']
+            my_str = str(money)
+            if money >= 0:
+                my_str = '+' + my_str
+        else:
+            font = FONT['text-blue']
+            my_str = str(text)
+        self.width = font.width(my_str) + 8
+        self.surf = engine.create_surface((self.width, 16), transparent=True)
+        font.blit(my_str, self.surf, (0, 0))
+
+    def draw(self, surf):
+        if self.update_num > -200:
+            self.update_num -= 5
+            # Fade in and move up
+            if self.update_num > 0:
+                my_surf = image_mods.make_translucent(self.surf, self.update_num/100.)
+                surf.blit(my_surf, (self.topright[0] - self.width + 8, self.topright[1] + self.update_num//5))
+            # Fade out
+            else:
+                if self.update_num < -100:
+                    my_surf = image_mods.make_translucent(self.surf, (-self.update_num - 100)/100.)
+                else:
+                    my_surf = self.surf
+                surf.blit(my_surf, (self.topright[0] - self.width + 8, self.topright[1]))
+
+class MouseIndicator():
+    def __init__(self) -> None:
+        self.mouse_indicator_right = SPRITES.get('mouse_indicator_right')
+        self.mouse_indicator_left = engine.flip_horiz(SPRITES.get('mouse_indicator_right'))
+        self.mouse_indicator_top = SPRITES.get('mouse_indicator_top')
+        self.mouse_indicator_bottom = engine.flip_vert(SPRITES.get('mouse_indicator_top'))
+
+    def draw(self, surf):
+        mouse_position = get_input_manager().get_real_mouse_position()
+        if mouse_position:
+            mouse_x, mouse_y = mouse_position
+            if mouse_x <= 16:
+                surf.blit(self.mouse_indicator_left, (0, 0), None, engine.BLEND_RGB_ADD)
+            elif mouse_x >= WINWIDTH - 16:
+                surf.blit(self.mouse_indicator_right, (WINWIDTH - self.mouse_indicator_right.get_width(), 0), None, engine.BLEND_RGB_ADD)
+            elif mouse_y <= 16:
+                surf.blit(self.mouse_indicator_top, (0, 0), None, engine.BLEND_RGB_ADD)
+            elif mouse_y >= WINHEIGHT - 16:
+                surf.blit(self.mouse_indicator_bottom, (0, WINHEIGHT - self.mouse_indicator_bottom.get_height()), None, engine.BLEND_RGB_ADD)
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\engine\text_funcs.py ==========
+from typing import List
+
+from app.engine.graphics.text.text_renderer import text_width
+
+
+def translate(string):
+    from app.data.database.database import DB
+    if string in DB.translations:
+        return DB.translations.get(string).text
+    return string
+
+
+def text_evaluate(string, local_args=None):
+    import logging
+    from app.engine.game_state import game
+    from app.engine.text_evaluator import TextEvaluator
+    result = TextEvaluator(logging.getLogger(), game,
+                           local_args=local_args)._evaluate_all(string)
+    return result
+
+
+def translate_and_text_evaluate(string, unit=None, self=None, local_args=None):
+    local_args = {} if local_args is None else local_args
+    if unit is not None:
+        local_args['unit'] = unit
+    if self is not None:
+        local_args['self'] = self
+    # evaluate first in case translate includes anything evaluable
+    string = text_evaluate(string, local_args=local_args)
+    # try to fetch translation
+    string = translate(string)
+    # then evaluate again in case translation includes anything evaluable
+    return text_evaluate(string, local_args=local_args)
+
+
+def get_max_width(font_name, text_list):
+    return max(text_width(font_name, t) for t in text_list)
+
+
+def split(font_name, string, num_lines, max_width):
+    """
+    This takes a string of text and wraps it into multiple lines
+    In general, unlike the text_wrap function below, it tries
+    to make the lines roughly equal in length,
+    and no more than `max_width` pixels in length
+    No method to force a skip: (`\n`, {br}) are ignored
+    """
+    total_length = text_width(font_name, string)
+    lines = []
+    for line in range(num_lines):
+        lines.append([])
+    new_line = False
+    which_line = 0
+    for character in string:
+        if new_line and character == ' ':
+            which_line += 1
+            new_line = False
+            if which_line >= len(lines):
+                break
+            else:
+                continue
+
+        if which_line >= len(lines):
+            lines.append([])  # This shouldn't happen normally
+        lines[which_line].append(character)
+        length_so_far = text_width(font_name, ''.join(lines[which_line]))
+        if num_lines > 1 and length_so_far >= total_length // num_lines - 5:
+            new_line = True
+        elif length_so_far >= max_width:
+            new_line = True
+
+    return [''.join(line) for line in lines]
+
+
+def line_chunk(string: str) -> list:
+    chunks = string.strip().split(' ')
+    chunks = [x for x in chunks if x]  # Remove empty chunks
+    return chunks
+
+
+def line_wrap(font_name, string: str, width: int, pad=False) -> List[str]:
+    """
+    Adapted from text wrap module
+    This takes a string of text and wraps it into multiple lines
+    Each line cannot be more than `width` pixels wide
+    Splits on spaces.
+    No method to force a skip: (`\n`, {br}) are ignored
+    """
+    assert width > 0
+    chunks = line_chunk(string)
+    chunks.reverse()
+    space_length = text_width(font_name, ' ')
+
+    lines = []
+    while chunks:
+        # Start the list of chunks that will make up the current line
+        # cur_len is the length of all chunks in cur_line
+        cur_line = []
+        cur_len = 0
+
+        while chunks:
+            length = text_width(font_name, chunks[-1])
+
+            # Can at least squeeze this chunk on the current line
+            if cur_len + length <= width:
+                cur_line.append(chunks.pop())
+                cur_len += length
+                cur_len += space_length
+
+            # Nope, this line is full
+            else:
+                break
+
+        if cur_line:
+            line = ' '.join(cur_line)
+            if pad:
+                line += ' '
+            lines.append(line)
+        else:
+            # one chunk is TOO BIG
+            lines.append(chunks.pop())
+
+    return lines
+
+
+if __name__ == '__main__':
+    from app.engine.fonts import FONT
+    font = FONT['text-white']
+    text = 'Hello there, General Kenobi. A pleasure doing business with you'
+    lines = line_wrap('text-white', text, 220)
+    print(lines)
+    lines = split('text-white', text, 2, 220)
+    print(lines)
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\engine\image_mods.py ==========
+from app.constants import COLORKEY
+from app.utilities import utils
+from app.engine import engine
+
+def color_convert(image, conversion_dict):
+    image = image.convert()
+    px_array = engine.make_pixel_array(image)
+    for old_color, new_color in conversion_dict.items():
+        px_array.replace(old_color, new_color)
+    px_array.close()
+    return image
+
+def color_convert_alpha(image, conversion_dict):
+    px_array = engine.make_pixel_array(image)
+    for old_color, new_color in conversion_dict.items():
+        px_array.replace(old_color, new_color)
+    px_array.close()
+    return image
+
+def invert_surface(image):
+    # Using px_array is about 2x as fast as native
+    # Using Cython invert is about >200x faster than native
+    px_array = engine.make_pixel_array(image)
+    colorkey = image.map_rgb(COLORKEY)
+    for x in range(image.get_width()):
+        for y in range(image.get_height()):
+            if px_array[x, y] != colorkey:
+                color = image.unmap_rgb(px_array[x, y])
+                px_array[x, y] = (255 - color[0], 255 - color[1], 255 - color[2])
+    px_array.close()
+
+def make_gray(image):
+    for row in range(image.get_width()):
+        for col in range(image.get_height()):
+            color = image.get_at((row, col))
+            if color[3] != 0:
+                avg = int(color[0] * 0.298 + color[1] * 0.587 + color[2] * 0.114)
+                image.set_at((row, col), (avg, avg, avg, color[3]))
+    return image
+
+
+def make_gray_colorkey(image):
+    for row in range(image.get_width()):
+        for col in range(image.get_height()):
+            color = image.get_at((row, col))
+            if color[3] != 0 and color[:3] != COLORKEY:
+                avg = int(color[0] * 0.298 + color[1] * 0.587 + color[2] * 0.114)
+                image.set_at((row, col), (avg, avg, avg, color[3]))
+    return image
+
+def make_anim_gray(image):
+    # Different because animations have a small box of green around them
+    for row in range(image.get_width()):
+        for col in range(image.get_height()):
+            color = image.get_at((row, col))
+            if color[3] != 0 and (color[0], color[1], color[2]) != (128, 160, 128):
+                avg = int(color[0] * 0.298 + color[1] * 0.587 + color[2] * 0.114)
+                image.set_at((row, col), (avg, avg, avg, color[3]))
+    return image
+
+def make_translucent(image, t):
+    """
+    transparency measured from 0.0 to 1.0, where 0.0 is fully opaque
+    and 1.0 is fully transparent
+    """
+
+    alpha = 255 - int(255 * t)
+    alpha = utils.clamp(alpha, 0, 255)
+    image = engine.copy_surface(image)
+    engine.fill(image, (255, 255, 255, alpha), None, engine.BLEND_RGBA_MULT)
+
+    return image
+
+def make_translucent_blend(image, alpha):
+    """
+    alpha measured from 0 to 255, where 0 is fully opaque
+    and 255 is fully transparent
+    """
+    alpha = 255 - utils.clamp(alpha, 0, 255)
+    image = engine.copy_surface(image)
+    engine.fill(image, (alpha, alpha, alpha), None, engine.BLEND_RGB_MULT)
+
+    return image
+
+# Making a blended color translucent is the same as making it black
+def make_black_colorkey(image, black):
+    """
+    blackness measured from 0.0 to 1.0, where 0.0 is no change to color
+    """
+    black = 1 - black
+    black = int(255 * black)
+    black = utils.clamp(black, 0, 255)
+    temp = engine.create_surface((image.get_width(), image.get_height()), transparent=True)
+    temp.blit(image, (0, 0))
+    engine.fill(temp, (black, black, black), None, engine.BLEND_RGB_MULT)
+
+    return temp
+
+def make_white(image, white):
+    """
+    whiteness measured from 0.0 to 1.0, where 0.0 is no change to color
+    """
+    white = int(255 * white)
+    white = utils.clamp(white, 0, 255)
+    image = engine.copy_surface(image)
+    engine.fill(image, (white, white, white), None, engine.BLEND_RGB_ADD)
+
+    return image
+
+def change_color(image, color: tuple):
+    """
+    Additively blends a color with the image
+    """
+    image = engine.copy_surface(image)
+    for idx, band in enumerate(color):
+        blend_mode = engine.BLEND_RGB_ADD
+        if band < 0:
+            blend_mode = engine.BLEND_RGB_SUB
+            band = -band
+        if idx == 0:
+            new_color = (band, 0, 0)
+        elif idx == 1:
+            new_color = (0, band, 0)
+        else:
+            new_color = (0, 0, band)
+        engine.fill(image, new_color, None, blend_mode)
+    return image
+
+def change_color_alpha(image, color):
+    new_image = change_color(image, color)
+    engine.fill(new_image, (255, 255, 255, color[3]), None, engine.BLEND_RGBA_MULT)
+    image.blit(new_image, (0, 0))
+
+    return image
+
+def true_tint(image, color):
+    """
+    Assumes image has per-pixel alpha and that color is len == 4
+    If color[3] == 255, actually converts image to have the exact color
+    specified, no lighter or darker
+    """
+    if len(color) == 3:
+        color = (*color, 255)
+    new_image = image.copy()
+    engine.fill(new_image, (0, 0, 0, 255), None, engine.BLEND_RGBA_MULT)
+    engine.fill(new_image, (color[0], color[1], color[2], 0), None, engine.BLEND_RGBA_ADD)
+    transparency = 1 - utils.clamp(color[3] / 255., 0, 1)
+    new_image = make_translucent(new_image, transparency)
+    image.blit(new_image, (0, 0))
+    return image
+
+def add_tint(image, color):
+    """
+    Assumes image has per-pixel alpha and that color is len == 3
+    """
+    image = image.copy()
+    engine.fill(image, (color[0], color[1], color[2], 0), None, engine.BLEND_RGBA_ADD)
+    return image
+
+def sub_tint(image, color):
+    """
+    Assumes image has per-pixel alpha and that color is len == 3
+    """
+    image = image.copy()
+    engine.fill(image, (color[0], color[1], color[2], 0), None, engine.BLEND_RGBA_SUB)
+    return image
+
+def blend_colors(color1, color2, t):
+    """
+    gets a color between color1 and color2 depending on t
+    t is between 0 and 1
+    """
+    t = utils.clamp(t, 0, 1)
+    color_diff = (color2[0] - color1[0], color2[1] - color1[1], color2[2] - color1[2])
+    new_color = []
+    for idx, chroma in enumerate(color_diff):
+        new_color.append(int(chroma * t) + color1[idx])
+
+    return new_color
+
+def screen_dodge(image, color):
+    image = engine.copy_surface(image)
+    # Invert image
+    inv = engine.copy_surface(image)
+    engine.fill(inv, (255, 255, 255))
+    inv.blit(image, (0, 0), None, engine.BLEND_RGBA_SUB)
+    # Multiply with new color
+    inv_color = tuple([255 - c for c in color])
+    engine.fill(inv, inv_color, None, engine.BLEND_RGBA_MULT)
+    # Invert image again
+    new_inv = engine.copy_surface(inv)
+    engine.fill(new_inv, (255, 255, 255))
+    new_inv.blit(inv, (0, 0), None, engine.BLEND_RGBA_SUB)
+    return new_inv
+
+def resize(image, scale):
+    x_scale, y_scale = scale
+    new_scale = int(image.get_width() * x_scale), int(image.get_height() * y_scale)
+    return engine.transform_scale(image, new_scale)
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\data\resources\fonts.py ==========
+from dataclasses import asdict, dataclass, field
+import os
+from pathlib import Path
+from typing import Dict, List, Optional, Set
+from typing_extensions import override
+
+from app.data.resources.base_catalog import ManifestCatalog
+from app.data.resources.resource_prefab import WithResources
+from app.data.serialization.dataclass_serialization import dataclass_from_dict
+from app.utilities.data import Prefab
+from app.utilities.typing import Color4, NestedPrimitiveDict
+
+@dataclass
+class Font(WithResources, Prefab):
+    nid: str                                                                             #: NID of the font.
+    file_name: str = None                                                                #: Root path without file ending, e.g. `project.ltproj/resources/convo`.
+    fallback_ttf: str = None                                                             #: name of the .ttf file (in this directory) to be used as a fallback if the main font cannot render anything
+    fallback_size: int = 16                                                              #: what size the fallback font should be rendered at. This may well differ depending on the font, especially at these lower resolutions!
+    default_color: Optional[str] = None                                                  #: The key of the default color in the palette, if any.
+    outline_font: bool = False                                                           #: whether this font has an outline
+    palettes: Dict[str, List[Color4]] = field(default_factory=dict)                      #: A dictionary of color names to the palette of the font color.
+
+    def image_path(self):
+        return self.file_name + '.png'
+
+    def index_path(self):
+        return self.file_name + '.idx'
+
+    def ttf_path(self):
+        if self.fallback_ttf:
+            return str(Path(self.file_name).parent / self.fallback_ttf)
+
+    def primary_color(self, color):
+        palette = self.palettes.get(color)
+        if palette:
+            return palette[0]
+        return None
+
+    def secondary_color(self, color):
+        palette = self.palettes.get(color)
+        if palette:
+            if len(palette) > 1:
+                return palette[1]
+            return palette[0]
+        return None
+
+    @override
+    def set_full_path(self, path: str) -> None:
+        self.file_name = path
+
+    @override
+    def used_resources(self) -> List[Optional[Path]]:
+        paths = [Path(self.image_path()), Path(self.index_path())]
+        paths.append(Path(self.ttf_path()) if self.ttf_path() else None)
+        return paths
+
+    def save(self):
+        s_dict = asdict(self)
+        del s_dict["file_name"]
+        return s_dict
+
+    @classmethod
+    def restore(cls, s_dict):
+        return dataclass_from_dict(cls, s_dict)
+
+class FontCatalog(ManifestCatalog[Font]):
+    datatype = Font
+    manifest = 'fonts.json'
+    title = 'fonts'
+    filetype = ''
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\constants.py ==========
+TILEWIDTH, TILEHEIGHT = 16, 16
+TILEX, TILEY = 15, 10
+WINWIDTH, WINHEIGHT = int(TILEX * TILEWIDTH), int(TILEY * TILEHEIGHT)
+PORTRAIT_WIDTH, PORTRAIT_HEIGHT = 128, 112
+COLORKEY = 128, 160, 128
+FPS = 60
+FRAMERATE = 1000//FPS
+
+AUTOTILE_FRAMES = 16
+
+VERSION = "2024.12.09a"
+
+if __name__ == '__main__':
+    print(VERSION)
+
+APP_AUTHOR = "rainlash"
+APP_NAME = "Lex Talionis"
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\bconvo.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   7
+b   3   0   6
+c   4   0   6
+d   5   0   6
+e   6   0   6
+f   7   0   6
+g   8   0   8
+h   9   0   6
+i   10   0   3
+j   11   0   4
+k   12   0   6
+l   13   0   3
+m   14   0   9
+n   15   0   6
+o   16   0   6
+p   17   0   6
+q   18   0   6
+r   19   0   5
+s   20   0   6
+t   21   0   5
+u   22   0   6
+v   23   0   7
+w   24   0   9
+x   25   0   6
+y   26   0   6
+z   27   0   6
+A   2   1   7
+B   3   1   7
+C   4   1   8
+D   5   1   7
+E   6   1   7
+F   7   1   7
+G   8   1   8
+H   9   1   7
+I   10   1   5
+J   11   1   7
+K   12   1   7
+L   13   1   7
+M   14   1   9
+N   15   1   7
+O   16   1   8
+P   17   1   7
+Q   18   1   8
+R   19   1   7
+S   20   1   7
+T   21   1   7
+U   22   1   8
+V   23   1   7
+W   24   1   9
+X   25   1   8
+Y   26   1   7
+Z   27   1   7
+$   0   2   8
+0   1   2   7
+1   2   2   5
+2   3   2   7
+3   4   2   7
+4   5   2   8
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   9
+!   19   2   5
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   5
+]   3   3   5
+{   4   3   5
+}   5   3   5
+<   6   3   7
+>   7   3   7
+/   8   3   6
+\   9   3   6
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   7
+&   17   3   9
+¿   18   3   8
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   6
+Ø   23   3   7
+⁊   24   3   5
+Ƿ   25   3   6
+Æ   26   3   9
+Œ   27   3   9
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   6
+À   1   5   6
+Ã   2   5   6
+Â   3   5   6
+Ä   4   5   6
+Å   5   5   6
+É   6   5   6
+È   7   5   6
+Ê   8   5   6
+Ë   9   5   6
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   7
+Ò   15   5   7
+Õ   16   5   7
+Ô   17   5   7
+Ö   18   5   7
+Ú   19   5   7
+Ù   20   5   7
+Û   21   5   7
+Ü   22   5   7
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   6
+Ð   26   5   7
+Ñ   27   5   6
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\chapter.idx ==========
+stacked
+width       16
+height      16
+0   0   4   7
+1   1   4   5
+2   2   4   7
+3   3   4   7
+4   4   4   7
+5   5   4   7
+6   6   4   7
+7   7   4   7
+8   8   4   7
+9   9   4   7
+A   0   2   8
+B   1   2   8
+C   2   2   8
+D   3   2   8
+E   4   2   8
+F   5   2   8
+G   6   2   8
+H   7   2   9
+I   8   2   5
+J   9   2   7
+K   10   2   9
+L   11   2   7
+M   12   2   10
+N   13   2   8
+O   14   2   8
+P   15   2   8
+Q   16   2   9
+R   17   2   8
+S   18   2   8
+T   19   2   8
+U   20   2   9
+V   21   2   9
+W   22   2   11
+X   23   2   10
+Y   24   2   8
+Z   25   2   9
+a   0   0   6
+b   1   0   7
+c   2   0   7
+d   3   0   7
+e   4   0   6
+f   5   0   6
+g   6   0   8
+h   7   0   7
+i   8   0   5
+j   9   0   5
+k   10   0   7
+l   11   0   5
+m   12   0   8
+n   13   0   7
+o   14   0   6
+p   15   0   7
+q   16   0   7
+r   17   0   6
+s   18   0   5
+t   19   0   5
+u   20   0   6
+v   21   0   7
+w   22   0   8
+x   23   0   7
+y   24   0   7
+z   25   0   7
+-   16   4   8
+:   21   4   2
+'   25   4   3
+.   10   4   4
+,   11   4   4
+!   17   4   5
+?   18   4   8
+space 24 4   4
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\class.idx ==========
+space_offset -2
+width       27
+height      27
+transrgb    112  128  160
+A   0   0   26
+B   1   0   18
+C   2   0   19
+D   3   0   22
+E   4   0   18
+F   5   0   18
+G   6   0   20
+H   7   0   22
+I   8   0   16
+J   9   0   26
+K   10   0   22
+L   11   0   18
+M   12   0   23
+N   13   0   22
+O   14   0   21
+P   15   0   19
+Q   16   0   23
+R   17   0   22
+S   18   0   24
+T   19   0   19
+U   20   0   23
+V   21   0   23
+W   22   0   27
+X   23   0   21
+Y   24   0   21
+Z   25   0   24
+a   0   1   11
+b   1   1   11
+c   2   1   9
+d   3   1   11
+e   4   1   11
+f   5   1   10
+g   6   1   12
+h   7   1   10
+i   8   1   9
+j   9   1   8
+k   10   1   12
+l   11   1   8
+m   12   1   16
+n   13   1   12
+o   14   1   10
+p   15   1   10
+q   16   1   12
+r   17   1   9
+s   18   1   9
+t   19   1   9
+u   20   1   11
+v   21   1   11
+w   22   1   15
+x   23   1   11
+y   24   1   11
+z   25   1   10
+.   26   1   7
+space 26 0   4
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\convo.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   5
+g   8   0   7
+h   9   0   5
+i   10   0   2
+j   11   0   3
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   6
+B   3   1   6
+C   4   1   7
+D   5   1   6
+E   6   1   6
+F   7   1   6
+G   8   1   7
+H   9   1   6
+I   10   1   4
+J   11   1   6
+K   12   1   6
+L   13   1   6
+M   14   1   8
+N   15   1   6
+O   16   1   7
+P   17   1   6
+Q   18   1   7
+R   19   1   6
+S   20   1   7
+T   21   1   6
+U   22   1   7
+V   23   1   6
+W   24   1   8
+X   25   1   8
+Y   26   1   6
+Z   27   1   6
+$   0   2   8
+0   1   2   6
+1   2   2   4
+2   3   2   5
+3   4   2   6
+4   5   2   7
+5   6   2   6
+6   7   2   6
+7   8   2   6
+8   9   2   6
+9   10   2   6
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   8
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   5
+]   3   3   5
+{   4   3   5
+}   5   3   5
+<   6   3   7
+>   7   3   7
+/   8   3   6
+\   9   3   6
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   7
+&   17   3   8
+¿   18   3   8
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   6
+Ø   23   3   7
+⁊   24   3   5
+Ƿ   25   3   6
+Æ   26   3   9
+Œ   27   3   9
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   6
+À   1   5   6
+Ã   2   5   6
+Â   3   5   6
+Ä   4   5   6
+Å   5   5   6
+É   6   5   6
+È   7   5   6
+Ê   8   5   6
+Ë   9   5   6
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   7
+Ò   15   5   7
+Õ   16   5   7
+Ô   17   5   7
+Ö   18   5   7
+Ú   19   5   7
+Ù   20   5   7
+Û   21   5   7
+Ü   22   5   7
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   6
+Ð   26   5   7
+Ñ   27   5   6
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\credit.idx ==========
+alllowercase
+width       16
+height      16
+transrgb    0  0  0
+a   0   0   8
+b   1   0   8
+c   2   0   7
+d   3   0   8
+e   4   0   7
+f   5   0   7
+g   6   0   9
+h   7   0   9
+i   8   0   4
+j   9   0   8
+k   10   0   8
+l   11   0   5
+m   12   0   11
+n   13   0   9
+o   14   0   8
+p   15   0   9
+q   18   0   8
+r   17   0   6
+s   18   0   7
+t   19   0   6
+u   20   0   8
+v   21   0   7
+w   22   0   11
+x   23   0   8
+y   24   0   6
+z   25   0   8
+space 26 0   8
+'   26   1   3
+.   26   2   3
+,   24   2   5
+-   25   2   7
+0   0    2   10
+1   1    2   8
+2   2    2   9
+4   4    2   10
+5   5    2   9
+6   6    2   9
+7   7    2   10
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\credit_title.idx ==========
+alluppercase
+width       8
+height      8
+transrgb    0  0  0
+A   0   0   7
+B   1   0   7
+C   2   0   7
+D   3   0   7
+E   4   0   7
+F   5   0   6
+G   6   0   7
+H   7   0   8
+I   8   0   6
+J   9   0   8
+K   10   0   8
+L   11   0   7
+M   12   0   8
+N   13   0   8
+O   14   0   7
+P   15   0   7
+Q   16   0   8
+R   17   0   8
+S   18   0   8
+T   19   0   7
+U   20   0   8
+V   21   0   7
+W   22   0   8
+X   23   0   8
+Y   24   0   8
+Z   25   0   8
+space 26 0   4
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\iconvo.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   5
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   2
+g   8   0   6
+h   9   0   5
+i   10   0   2
+j   11   0   3
+k   12   0   4
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   3
+u   22   0   5
+v   23   0   5
+w   24   0   5
+x   25   0   5
+y   26   0   5
+z   27   0   5
+A   2   1   6
+B   3   1   7
+C   4   1   7
+D   5   1   6
+E   6   1   6
+F   7   1   4
+G   8   1   8
+H   9   1   6
+I   10   1   4
+J   11   1   6
+K   12   1   6
+L   13   1   5
+M   14   1   8
+N   15   1   6
+O   16   1   7
+P   17   1   6
+Q   18   1   6
+R   19   1   6
+S   20   1   7
+T   21   1   4
+U   22   1   8
+V   23   1   6
+W   24   1   7
+X   25   1   7
+Y   26   1   4
+Z   27   1   7
+$   0   2   8
+0   1   2   7
+1   2   2   3
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   6
+6   7   2   7
+7   8   2   6
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   8
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   5
+]   3   3   5
+{   4   3   5
+}   5   3   5
+<   6   3   7
+>   7   3   7
+/   8   3   6
+\   9   3   6
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   7
+&   17   3   8
+¿   18   3   8
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   6
+Ø   23   3   7
+⁊   24   3   5
+Ƿ   25   3   6
+Æ   26   3   9
+Œ   27   3   9
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   6
+À   1   5   6
+Ã   2   5   6
+Â   3   5   6
+Ä   4   5   6
+Å   5   5   6
+É   6   5   6
+È   7   5   6
+Ê   8   5   6
+Ë   9   5   6
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   7
+Ò   15   5   7
+Õ   16   5   7
+Ô   17   5   7
+Ö   18   5   7
+Ú   19   5   7
+Ù   20   5   7
+Û   21   5   7
+Ü   22   5   7
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   6
+Ð   26   5   7
+Ñ   27   5   6
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\info.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   6
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   5
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   2
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   2
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\label.idx ==========
+alluppercase
+stacked
+space_offset -4
+width       16
+height      16
+transrgb    0  0  0
+A   0   0   12
+B   1   0   7
+C   2   0   12
+D   3   0   15
+E   4   0   13
+F   5   0   13
+G   6   0   12
+H   7   0   13
+I   8   0   10
+J   9   0   10
+K   10   0   8
+L   11   0   13
+M   12   0   13
+N   13   0   14
+O   14   0   13
+P   15   0   7
+Q   18   0   8
+R   17   0   14
+S   18   0   12
+T   19   0   12
+U   20   0   15
+V   21   0   7
+W   22   0   8
+X   23   0   8
+Y   24   0   8
+Z   25   0   8
+space 25 0   8
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\narrow.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   4
+b   3   0   4
+c   4   0   4
+d   5   0   4
+e   6   0   4
+f   7   0   4
+g   8   0   4
+h   9   0   4
+i   10   0   2
+j   11   0   3
+k   12   0   4
+l   13   0   2
+m   14   0   6
+n   15   0   4
+o   16   0   4
+p   17   0   4
+q   18   0   4
+r   19   0   3
+s   20   0   4
+t   21   0   4
+u   22   0   4
+v   23   0   4
+w   24   0   6
+x   25   0   4
+y   26   0   4
+z   27   0   4
+A   2   1   4
+B   3   1   4
+C   4   1   4
+D   5   1   4
+E   6   1   4
+F   7   1   4
+G   8   1   4
+H   9   1   4
+I   10   1   4
+J   11   1   4
+K   12   1   4
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   4
+P   17   1   4
+Q   18   1   5
+R   19   1   4
+S   20   1   4
+T   21   1   6
+U   22   1   4
+V   23   1   4
+W   24   1   6
+X   25   1   4
+Y   26   1   4
+Z   27   1   4
+$   0   2   8
+0   1   2   5
+1   2   2   4
+2   3   2   5
+3   4   2   5
+4   5   2   6
+5   6   2   5
+6   7   2   5
+7   8   2   5
+8   9   2   5
+9   10   2   5
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   6
+*   16   2   6
+#   17   2   6
+?   18   2   5
+!   19   2   3
+ª   20   2   5
+ŋ   21   2   4
+þ   22   2   4
+ø   23   2   6
+ß   24   2   5
+ƿ   25   2   4
+æ   26   2   6
+œ   27   2   6
+(   0   3   2
+)   1   3   2
+[   2   3   2
+]   3   3   2
+{   4   3   4
+}   5   3   4
+<   6   3   5
+>   7   3   5
+/   8   3   4
+\   9   3   4
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   6
+&   17   3   5
+¿   18   3   5
+¡   19   3   2
+º   20   3   4
+°   21   3   5
+Þ   22   3   4
+Ø   23   3   6
+⁊   24   3   5
+Ƿ   25   3   4
+Æ   26   3   6
+Œ   27   3   6
+á   0   4   5
+à   1   4   5
+ã   2   4   5
+â   3   4   5
+å   4   4   5
+ä   5   4   5
+é   6   4   4
+è   7   4   4
+ê   8   4   4
+ë   9   4   4
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   4
+ò   15   4   4
+õ   16   4   4
+ô   17   4   4
+ö   18   4   4
+ú   19   4   4
+ù   20   4   4
+û   21   4   4
+ü   22   4   4
+ý   23   4   4
+ÿ   24   4   4
+ç   25   4   4
+ð   26   4   5
+ñ   27   4   4
+Á   0   5   4
+À   1   5   4
+Ã   2   5   4
+Â   3   5   4
+Ä   4   5   4
+Å   5   5   4
+É   6   5   4
+È   7   5   4
+Ê   8   5   4
+Ë   9   5   4
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   4
+Ò   15   5   4
+Õ   16   5   4
+Ô   17   5   4
+Ö   18   5   4
+Ú   19   5   4
+Ù   20   5   4
+Û   21   5   4
+Ü   22   5   4
+Ý   23   5   4
+Ÿ   24   5   4
+Ç   25   5   4
+Ð   26   5   5
+Ñ   27   5   4
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\nconvo.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   4
+b   3   0   4
+c   4   0   4
+d   5   0   4
+e   6   0   4
+f   7   0   4
+g   8   0   5
+h   9   0   4
+i   10   0   2
+j   11   0   3
+k   12   0   4
+l   13   0   2
+m   14   0   6
+n   15   0   4
+o   16   0   4
+p   17   0   4
+q   18   0   4
+r   19   0   4
+s   20   0   4
+t   21   0   4
+u   22   0   4
+v   23   0   4
+w   24   0   6
+x   25   0   4
+y   26   0   4
+z   27   0   4
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   5
+U   22   1   5
+V   23   1   4
+W   24   1   6
+X   25   1   4
+Y   26   1   4
+Z   27   1   5
+$   0   2   8
+0   1   2   5
+1   2   2   3
+2   3   2   5
+3   4   2   5
+4   5   2   6
+5   6   2   5
+6   7   2   5
+7   8   2   5
+8   9   2   5
+9   10   2   5
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   6
+*   16   2   6
+#   17   2   6
+?   18   2   5
+!   19   2   3
+ª   20   2   6
+ŋ   21   2   4
+þ   22   2   4
+ø   23   2   5
+ß   24   2   6
+ƿ   25   2   4
+æ   26   2   6
+œ   27   2   6
+(   0   3   3
+)   1   3   3
+[   2   3   3
+]   3   3   3
+{   4   3   4
+}   5   3   4
+<   6   3   6
+>   7   3   6
+/   8   3   4
+\   9   3   4
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   6
+&   17   3   7
+¿   18   3   5
+¡   19   3   3
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   6
+⁊   24   3   4
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   4
+à   1   4   4
+ã   2   4   4
+â   3   4   4
+å   4   4   4
+ä   5   4   4
+é   6   4   4
+è   7   4   4
+ê   8   4   4
+ë   9   4   4
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   4
+ò   15   4   4
+õ   16   4   4
+ô   17   4   4
+ö   18   4   4
+ú   19   4   4
+ù   20   4   4
+û   21   4   4
+ü   22   4   4
+ý   23   4   4
+ÿ   24   4   4
+ç   25   4   4
+ð   26   4   5
+ñ   27   4   4
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   4
+Ÿ   24   5   4
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\number_big.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\number_big2.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\number_big3.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\number_small.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\number_small2.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\number_small3.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\reel.idx ==========
+width       16
+height      32
+transrgb    255  255  255
+A   0   1   16
+B   1   1   16
+C   2   1   16
+D   3   1   16
+E   4   1   16
+F   5   1   16
+G   6   1   16
+H   7   1   16
+I   8   1   16
+J   9   1   16
+K   10   1   16
+L   11   1   16
+M   12   1   16
+N   13   1   16
+O   14   1   16
+P   15   1   16
+Q   16   1   16
+R   17   1   16
+S   18   1   16
+T   19   1   16
+U   20   1   16
+V   21   1   16
+W   22   1   16
+X   23   1   16
+Y   24   1   16
+Z   25   1   16
+a   0   0   16
+b   1   0   16
+c   2   0   16
+d   3   0   16
+e   4   0   16
+f   5   0   16
+g   6   0   16
+h   7   0   16
+i   8   0   16
+j   9   0   16
+k   10   0   16
+l   11   0   16
+m   12   0   16
+n   13   0   16
+o   14   0   16
+p   15   0   16
+q   16   0   16
+r   17   0   16
+s   18   0   16
+t   19   0   16
+u   20   0   16
+v   21   0   16
+w   22   0   16
+x   23   0   16
+y   24   0   16
+z   25   0   16
+space 26 0   16
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\small.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   4
+D   5   1   5
+E   6   1   4
+F   7   1   4
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   5
+R   19   1   5
+S   20   1   4
+T   21   1   4
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   4
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\stat.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   6
+1   1   0   6
+2   2   0   7
+3   3   0   6
+4   4   0   7
+5   5   0   6
+6   6   0   6
+7   7   0   6
+8   8   0   6
+9   9   0   6
+-   10   0   8
++   11   0   8
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\text.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   6
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   6
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   5
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   2
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\default.ltproj\resources\fonts\text_numbers.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   6
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   6
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   5
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   2
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\bconvo.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   7
+b   3   0   6
+c   4   0   6
+d   5   0   6
+e   6   0   6
+f   7   0   6
+g   8   0   8
+h   9   0   6
+i   10   0   3
+j   11   0   4
+k   12   0   6
+l   13   0   3
+m   14   0   9
+n   15   0   6
+o   16   0   6
+p   17   0   6
+q   18   0   6
+r   19   0   5
+s   20   0   6
+t   21   0   5
+u   22   0   6
+v   23   0   7
+w   24   0   9
+x   25   0   6
+y   26   0   6
+z   27   0   6
+A   2   1   7
+B   3   1   7
+C   4   1   8
+D   5   1   7
+E   6   1   7
+F   7   1   7
+G   8   1   8
+H   9   1   7
+I   10   1   5
+J   11   1   7
+K   12   1   7
+L   13   1   7
+M   14   1   9
+N   15   1   7
+O   16   1   8
+P   17   1   7
+Q   18   1   8
+R   19   1   7
+S   20   1   7
+T   21   1   7
+U   22   1   8
+V   23   1   7
+W   24   1   9
+X   25   1   8
+Y   26   1   7
+Z   27   1   7
+$   0   2   8
+0   1   2   7
+1   2   2   5
+2   3   2   7
+3   4   2   7
+4   5   2   8
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   9
+!   19   2   5
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   5
+]   3   3   5
+{   4   3   5
+}   5   3   5
+<   6   3   7
+>   7   3   7
+/   8   3   6
+\   9   3   6
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   7
+&   17   3   9
+¿   18   3   8
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   6
+Ø   23   3   7
+⁊   24   3   5
+Ƿ   25   3   6
+Æ   26   3   9
+Œ   27   3   9
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   6
+À   1   5   6
+Ã   2   5   6
+Â   3   5   6
+Ä   4   5   6
+Å   5   5   6
+É   6   5   6
+È   7   5   6
+Ê   8   5   6
+Ë   9   5   6
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   7
+Ò   15   5   7
+Õ   16   5   7
+Ô   17   5   7
+Ö   18   5   7
+Ú   19   5   7
+Ù   20   5   7
+Û   21   5   7
+Ü   22   5   7
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   6
+Ð   26   5   7
+Ñ   27   5   6
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\chapter.idx ==========
+stacked
+width       16
+height      16
+0   0   4   7
+1   1   4   5
+2   2   4   7
+3   3   4   7
+4   4   4   7
+5   5   4   7
+6   6   4   7
+7   7   4   7
+8   8   4   7
+9   9   4   7
+A   0   2   8
+B   1   2   8
+C   2   2   8
+D   3   2   8
+E   4   2   8
+F   5   2   8
+G   6   2   8
+H   7   2   9
+I   8   2   5
+J   9   2   7
+K   10   2   9
+L   11   2   7
+M   12   2   10
+N   13   2   8
+O   14   2   8
+P   15   2   8
+Q   16   2   9
+R   17   2   8
+S   18   2   8
+T   19   2   8
+U   20   2   9
+V   21   2   9
+W   22   2   11
+X   23   2   10
+Y   24   2   8
+Z   25   2   9
+a   0   0   6
+b   1   0   7
+c   2   0   7
+d   3   0   7
+e   4   0   6
+f   5   0   6
+g   6   0   8
+h   7   0   7
+i   8   0   5
+j   9   0   5
+k   10   0   7
+l   11   0   5
+m   12   0   8
+n   13   0   7
+o   14   0   6
+p   15   0   7
+q   16   0   7
+r   17   0   6
+s   18   0   5
+t   19   0   5
+u   20   0   6
+v   21   0   7
+w   22   0   8
+x   23   0   7
+y   24   0   7
+z   25   0   7
+-   16   4   8
+:   21   4   2
+'   25   4   3
+.   10   4   4
+,   11   4   4
+!   17   4   5
+?   18   4   8
+space 24 4   4
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\class.idx ==========
+space_offset -2
+width       27
+height      27
+transrgb    112  128  160
+A   0   0   26
+B   1   0   18
+C   2   0   19
+D   3   0   22
+E   4   0   18
+F   5   0   18
+G   6   0   20
+H   7   0   22
+I   8   0   16
+J   9   0   26
+K   10   0   22
+L   11   0   18
+M   12   0   23
+N   13   0   22
+O   14   0   21
+P   15   0   19
+Q   16   0   23
+R   17   0   22
+S   18   0   24
+T   19   0   19
+U   20   0   23
+V   21   0   23
+W   22   0   27
+X   23   0   21
+Y   24   0   21
+Z   25   0   24
+a   0   1   11
+b   1   1   11
+c   2   1   9
+d   3   1   11
+e   4   1   11
+f   5   1   10
+g   6   1   12
+h   7   1   10
+i   8   1   9
+j   9   1   8
+k   10   1   12
+l   11   1   8
+m   12   1   16
+n   13   1   12
+o   14   1   10
+p   15   1   10
+q   16   1   12
+r   17   1   9
+s   18   1   9
+t   19   1   9
+u   20   1   11
+v   21   1   11
+w   22   1   15
+x   23   1   11
+y   24   1   11
+z   25   1   10
+.   26   1   7
+space 26 0   4
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\convo.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   5
+g   8   0   7
+h   9   0   5
+i   10   0   2
+j   11   0   3
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   6
+B   3   1   6
+C   4   1   7
+D   5   1   6
+E   6   1   6
+F   7   1   6
+G   8   1   7
+H   9   1   6
+I   10   1   4
+J   11   1   6
+K   12   1   6
+L   13   1   6
+M   14   1   8
+N   15   1   6
+O   16   1   7
+P   17   1   6
+Q   18   1   7
+R   19   1   6
+S   20   1   7
+T   21   1   6
+U   22   1   7
+V   23   1   6
+W   24   1   8
+X   25   1   8
+Y   26   1   6
+Z   27   1   6
+$   0   2   8
+0   1   2   6
+1   2   2   4
+2   3   2   5
+3   4   2   6
+4   5   2   7
+5   6   2   6
+6   7   2   6
+7   8   2   6
+8   9   2   6
+9   10   2   6
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   8
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   5
+]   3   3   5
+{   4   3   5
+}   5   3   5
+<   6   3   7
+>   7   3   7
+/   8   3   6
+\   9   3   6
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   7
+&   17   3   8
+¿   18   3   8
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   6
+Ø   23   3   7
+⁊   24   3   5
+Ƿ   25   3   6
+Æ   26   3   9
+Œ   27   3   9
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   6
+À   1   5   6
+Ã   2   5   6
+Â   3   5   6
+Ä   4   5   6
+Å   5   5   6
+É   6   5   6
+È   7   5   6
+Ê   8   5   6
+Ë   9   5   6
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   7
+Ò   15   5   7
+Õ   16   5   7
+Ô   17   5   7
+Ö   18   5   7
+Ú   19   5   7
+Ù   20   5   7
+Û   21   5   7
+Ü   22   5   7
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   6
+Ð   26   5   7
+Ñ   27   5   6
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\credit.idx ==========
+alllowercase
+width       16
+height      16
+transrgb    0  0  0
+a   0   0   8
+b   1   0   8
+c   2   0   7
+d   3   0   8
+e   4   0   7
+f   5   0   7
+g   6   0   9
+h   7   0   9
+i   8   0   4
+j   9   0   8
+k   10   0   8
+l   11   0   5
+m   12   0   11
+n   13   0   9
+o   14   0   8
+p   15   0   9
+q   18   0   8
+r   17   0   6
+s   18   0   7
+t   19   0   6
+u   20   0   8
+v   21   0   7
+w   22   0   11
+x   23   0   8
+y   24   0   6
+z   25   0   8
+space 26 0   8
+'   26   1   3
+.   26   2   3
+,   24   2   5
+-   25   2   7
+0   0    2   10
+1   1    2   8
+2   2    2   9
+4   4    2   10
+5   5    2   9
+6   6    2   9
+7   7    2   10
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\credit_title.idx ==========
+alluppercase
+width       8
+height      8
+transrgb    0  0  0
+A   0   0   7
+B   1   0   7
+C   2   0   7
+D   3   0   7
+E   4   0   7
+F   5   0   6
+G   6   0   7
+H   7   0   8
+I   8   0   6
+J   9   0   8
+K   10   0   8
+L   11   0   7
+M   12   0   8
+N   13   0   8
+O   14   0   7
+P   15   0   7
+Q   16   0   8
+R   17   0   8
+S   18   0   8
+T   19   0   7
+U   20   0   8
+V   21   0   7
+W   22   0   8
+X   23   0   8
+Y   24   0   8
+Z   25   0   8
+space 26 0   4
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\iconvo.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   5
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   2
+g   8   0   6
+h   9   0   5
+i   10   0   2
+j   11   0   3
+k   12   0   4
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   3
+u   22   0   5
+v   23   0   5
+w   24   0   5
+x   25   0   5
+y   26   0   5
+z   27   0   5
+A   2   1   6
+B   3   1   7
+C   4   1   7
+D   5   1   6
+E   6   1   6
+F   7   1   4
+G   8   1   8
+H   9   1   6
+I   10   1   4
+J   11   1   6
+K   12   1   6
+L   13   1   5
+M   14   1   8
+N   15   1   6
+O   16   1   7
+P   17   1   6
+Q   18   1   6
+R   19   1   6
+S   20   1   7
+T   21   1   4
+U   22   1   8
+V   23   1   6
+W   24   1   7
+X   25   1   7
+Y   26   1   4
+Z   27   1   7
+$   0   2   8
+0   1   2   7
+1   2   2   3
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   6
+6   7   2   7
+7   8   2   6
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   8
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   5
+]   3   3   5
+{   4   3   5
+}   5   3   5
+<   6   3   7
+>   7   3   7
+/   8   3   6
+\   9   3   6
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   7
+&   17   3   8
+¿   18   3   8
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   6
+Ø   23   3   7
+⁊   24   3   5
+Ƿ   25   3   6
+Æ   26   3   9
+Œ   27   3   9
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   6
+À   1   5   6
+Ã   2   5   6
+Â   3   5   6
+Ä   4   5   6
+Å   5   5   6
+É   6   5   6
+È   7   5   6
+Ê   8   5   6
+Ë   9   5   6
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   7
+Ò   15   5   7
+Õ   16   5   7
+Ô   17   5   7
+Ö   18   5   7
+Ú   19   5   7
+Ù   20   5   7
+Û   21   5   7
+Ü   22   5   7
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   6
+Ð   26   5   7
+Ñ   27   5   6
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\info.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   6
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   5
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   2
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   2
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\label.idx ==========
+alluppercase
+stacked
+space_offset -4
+width       16
+height      16
+transrgb    0  0  0
+A   0   0   12
+B   1   0   7
+C   2   0   12
+D   3   0   15
+E   4   0   13
+F   5   0   13
+G   6   0   12
+H   7   0   13
+I   8   0   10
+J   9   0   10
+K   10   0   8
+L   11   0   13
+M   12   0   13
+N   13   0   14
+O   14   0   13
+P   15   0   7
+Q   18   0   8
+R   17   0   14
+S   18   0   12
+T   19   0   12
+U   20   0   15
+V   21   0   7
+W   22   0   8
+X   23   0   8
+Y   24   0   8
+Z   25   0   8
+space 25 0   8
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\narrow.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   4
+b   3   0   4
+c   4   0   4
+d   5   0   4
+e   6   0   4
+f   7   0   4
+g   8   0   4
+h   9   0   4
+i   10   0   2
+j   11   0   3
+k   12   0   4
+l   13   0   2
+m   14   0   6
+n   15   0   4
+o   16   0   4
+p   17   0   4
+q   18   0   4
+r   19   0   3
+s   20   0   4
+t   21   0   4
+u   22   0   4
+v   23   0   4
+w   24   0   6
+x   25   0   4
+y   26   0   4
+z   27   0   4
+A   2   1   4
+B   3   1   4
+C   4   1   4
+D   5   1   4
+E   6   1   4
+F   7   1   4
+G   8   1   4
+H   9   1   4
+I   10   1   4
+J   11   1   4
+K   12   1   4
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   4
+P   17   1   4
+Q   18   1   5
+R   19   1   4
+S   20   1   4
+T   21   1   6
+U   22   1   4
+V   23   1   4
+W   24   1   6
+X   25   1   4
+Y   26   1   4
+Z   27   1   4
+$   0   2   8
+0   1   2   5
+1   2   2   4
+2   3   2   5
+3   4   2   5
+4   5   2   6
+5   6   2   5
+6   7   2   5
+7   8   2   5
+8   9   2   5
+9   10   2   5
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   6
+*   16   2   6
+#   17   2   6
+?   18   2   5
+!   19   2   3
+ª   20   2   5
+ŋ   21   2   4
+þ   22   2   4
+ø   23   2   6
+ß   24   2   5
+ƿ   25   2   4
+æ   26   2   6
+œ   27   2   6
+(   0   3   2
+)   1   3   2
+[   2   3   2
+]   3   3   2
+{   4   3   4
+}   5   3   4
+<   6   3   5
+>   7   3   5
+/   8   3   4
+\   9   3   4
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   6
+&   17   3   5
+¿   18   3   5
+¡   19   3   2
+º   20   3   4
+°   21   3   5
+Þ   22   3   4
+Ø   23   3   6
+⁊   24   3   5
+Ƿ   25   3   4
+Æ   26   3   6
+Œ   27   3   6
+á   0   4   5
+à   1   4   5
+ã   2   4   5
+â   3   4   5
+å   4   4   5
+ä   5   4   5
+é   6   4   4
+è   7   4   4
+ê   8   4   4
+ë   9   4   4
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   4
+ò   15   4   4
+õ   16   4   4
+ô   17   4   4
+ö   18   4   4
+ú   19   4   4
+ù   20   4   4
+û   21   4   4
+ü   22   4   4
+ý   23   4   4
+ÿ   24   4   4
+ç   25   4   4
+ð   26   4   5
+ñ   27   4   4
+Á   0   5   4
+À   1   5   4
+Ã   2   5   4
+Â   3   5   4
+Ä   4   5   4
+Å   5   5   4
+É   6   5   4
+È   7   5   4
+Ê   8   5   4
+Ë   9   5   4
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   4
+Ò   15   5   4
+Õ   16   5   4
+Ô   17   5   4
+Ö   18   5   4
+Ú   19   5   4
+Ù   20   5   4
+Û   21   5   4
+Ü   22   5   4
+Ý   23   5   4
+Ÿ   24   5   4
+Ç   25   5   4
+Ð   26   5   5
+Ñ   27   5   4
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\nconvo.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   4
+b   3   0   4
+c   4   0   4
+d   5   0   4
+e   6   0   4
+f   7   0   4
+g   8   0   5
+h   9   0   4
+i   10   0   2
+j   11   0   3
+k   12   0   4
+l   13   0   2
+m   14   0   6
+n   15   0   4
+o   16   0   4
+p   17   0   4
+q   18   0   4
+r   19   0   4
+s   20   0   4
+t   21   0   4
+u   22   0   4
+v   23   0   4
+w   24   0   6
+x   25   0   4
+y   26   0   4
+z   27   0   4
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   5
+U   22   1   5
+V   23   1   4
+W   24   1   6
+X   25   1   4
+Y   26   1   4
+Z   27   1   5
+$   0   2   8
+0   1   2   5
+1   2   2   3
+2   3   2   5
+3   4   2   5
+4   5   2   6
+5   6   2   5
+6   7   2   5
+7   8   2   5
+8   9   2   5
+9   10   2   5
+-   11   2   6
++   12   2   8
+=   13   2   6
+%   14   2   8
+~   15   2   6
+*   16   2   6
+#   17   2   6
+?   18   2   5
+!   19   2   3
+ª   20   2   6
+ŋ   21   2   4
+þ   22   2   4
+ø   23   2   5
+ß   24   2   6
+ƿ   25   2   4
+æ   26   2   6
+œ   27   2   6
+(   0   3   3
+)   1   3   3
+[   2   3   3
+]   3   3   3
+{   4   3   4
+}   5   3   4
+<   6   3   6
+>   7   3   6
+/   8   3   4
+\   9   3   4
+.   10   3   2
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   3
+"   15   3   4
+_   16   3   6
+&   17   3   7
+¿   18   3   5
+¡   19   3   3
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   6
+⁊   24   3   4
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   4
+à   1   4   4
+ã   2   4   4
+â   3   4   4
+å   4   4   4
+ä   5   4   4
+é   6   4   4
+è   7   4   4
+ê   8   4   4
+ë   9   4   4
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   4
+ò   15   4   4
+õ   16   4   4
+ô   17   4   4
+ö   18   4   4
+ú   19   4   4
+ù   20   4   4
+û   21   4   4
+ü   22   4   4
+ý   23   4   4
+ÿ   24   4   4
+ç   25   4   4
+ð   26   4   5
+ñ   27   4   4
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   4
+Ÿ   24   5   4
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\number_big.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\number_big2.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\number_big3.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\number_small.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\number_small2.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\number_small3.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   7
+1   1   0   6
+2   2   0   7
+3   3   0   7
+4   4   0   7
+5   5   0   7
+6   6   0   7
+7   7   0   7
+8   8   0   7
+9   9   0   7
+-   10   0   7
+?   11   0   7
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\reel.idx ==========
+width       16
+height      32
+transrgb    255  255  255
+A   0   1   16
+B   1   1   16
+C   2   1   16
+D   3   1   16
+E   4   1   16
+F   5   1   16
+G   6   1   16
+H   7   1   16
+I   8   1   16
+J   9   1   16
+K   10   1   16
+L   11   1   16
+M   12   1   16
+N   13   1   16
+O   14   1   16
+P   15   1   16
+Q   16   1   16
+R   17   1   16
+S   18   1   16
+T   19   1   16
+U   20   1   16
+V   21   1   16
+W   22   1   16
+X   23   1   16
+Y   24   1   16
+Z   25   1   16
+a   0   0   16
+b   1   0   16
+c   2   0   16
+d   3   0   16
+e   4   0   16
+f   5   0   16
+g   6   0   16
+h   7   0   16
+i   8   0   16
+j   9   0   16
+k   10   0   16
+l   11   0   16
+m   12   0   16
+n   13   0   16
+o   14   0   16
+p   15   0   16
+q   16   0   16
+r   17   0   16
+s   18   0   16
+t   19   0   16
+u   20   0   16
+v   21   0   16
+w   22   0   16
+x   23   0   16
+y   24   0   16
+z   25   0   16
+space 26 0   16
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\small.idx ==========
+width       10
+height      16
+space 0 1   4
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   5
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   4
+D   5   1   5
+E   6   1   4
+F   7   1   4
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   5
+R   19   1   5
+S   20   1   4
+T   21   1   4
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   4
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   3
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\stat.idx ==========
+width       8
+height      16
+transrgb    255  255  255
+0   0   0   6
+1   1   0   6
+2   2   0   7
+3   3   0   6
+4   4   0   7
+5   5   0   6
+6   6   0   6
+7   7   0   6
+8   8   0   6
+9   9   0   6
+-   10   0   8
++   11   0   8
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\text.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   6
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   6
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   5
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   2
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\_spore-to-warlord.ltproj\resources\fonts\text_numbers.idx ==========
+width       10
+height      16
+space 0 1   4
+﹘  0   1   1
+¶   0   1   20
+•   1   0   6
+@   1   1   10
+a   2   0   6
+b   3   0   5
+c   4   0   5
+d   5   0   6
+e   6   0   5
+f   7   0   4
+g   8   0   5
+h   9   0   5
+i   10   0   2
+j   11   0   4
+k   12   0   5
+l   13   0   2
+m   14   0   6
+n   15   0   5
+o   16   0   5
+p   17   0   5
+q   18   0   5
+r   19   0   4
+s   20   0   5
+t   21   0   4
+u   22   0   5
+v   23   0   6
+w   24   0   6
+x   25   0   6
+y   26   0   5
+z   27   0   5
+A   2   1   5
+B   3   1   5
+C   4   1   5
+D   5   1   5
+E   6   1   5
+F   7   1   5
+G   8   1   5
+H   9   1   5
+I   10   1   4
+J   11   1   5
+K   12   1   5
+L   13   1   4
+M   14   1   6
+N   15   1   5
+O   16   1   5
+P   17   1   5
+Q   18   1   6
+R   19   1   5
+S   20   1   5
+T   21   1   6
+U   22   1   5
+V   23   1   6
+W   24   1   6
+X   25   1   6
+Y   26   1   6
+Z   27   1   5
+$   0   2   8
+0   1   2   7
+1   2   2   7
+2   3   2   7
+3   4   2   7
+4   5   2   7
+5   6   2   7
+6   7   2   7
+7   8   2   7
+8   9   2   7
+9   10   2   7
+-   11   2   6
++   12   2   6
+=   13   2   6
+%   14   2   5
+~   15   2   7
+*   16   2   6
+#   17   2   7
+?   18   2   7
+!   19   2   4
+ª   20   2   6
+ŋ   21   2   5
+þ   22   2   5
+ø   23   2   7
+ß   24   2   7
+ƿ   25   2   5
+æ   26   2   8
+œ   27   2   8
+(   0   3   4
+)   1   3   4
+[   2   3   4
+]   3   3   4
+{   4   3   5
+}   5   3   5
+<   6   3   5
+>   7   3   5
+/   8   3   5
+\   9   3   5
+.   10   3   3
+,   11   3   3
+:   12   3   3
+;   13   3   3
+'   14   3   2
+"   15   3   4
+_   16   3   7
+&   17   3   6
+¿   18   3   7
+¡   19   3   4
+º   20   3   5
+°   21   3   6
+Þ   22   3   5
+Ø   23   3   7
+⁊   24   3   6
+Ƿ   25   3   5
+Æ   26   3   8
+Œ   27   3   8
+á   0   4   6
+à   1   4   6
+ã   2   4   6
+â   3   4   6
+å   4   4   6
+ä   5   4   6
+é   6   4   5
+è   7   4   5
+ê   8   4   5
+ë   9   4   5
+í   10   4   2
+ì   11   4   3
+î   12   4   4
+ï   13   4   4
+ó   14   4   5
+ò   15   4   5
+õ   16   4   5
+ô   17   4   5
+ö   18   4   5
+ú   19   4   5
+ù   20   4   5
+û   21   4   5
+ü   22   4   5
+ý   23   4   5
+ÿ   24   4   5
+ç   25   4   5
+ð   26   4   6
+ñ   27   4   5
+Á   0   5   5
+À   1   5   5
+Ã   2   5   5
+Â   3   5   5
+Ä   4   5   5
+Å   5   5   5
+É   6   5   5
+È   7   5   5
+Ê   8   5   5
+Ë   9   5   5
+Í   10   5   4
+Ì   11   5   4
+Î   12   5   4
+Ï   13   5   4
+Ó   14   5   5
+Ò   15   5   5
+Õ   16   5   5
+Ô   17   5   5
+Ö   18   5   5
+Ú   19   5   5
+Ù   20   5   5
+Û   21   5   5
+Ü   22   5   5
+Ý   23   5   6
+Ÿ   24   5   6
+Ç   25   5   5
+Ð   26   5   6
+Ñ   27   5   5
+♪   14   6   7
+♫   15   6   7
+«   16   6   9
+»   17   6   9
+▲   18   6   8
+▼   19   6   8
+►   20   6   7
+◄   21   6   7
+↑   22   6   6
+↓   23   6   6
+→   24   6   11
+←   25   6   11
+↕   26   6   6
+↔   27   6   11
+
+
+========== FILE: C:\fe-infinity-lt-clone\fe-infinity-lt\server\ai\engine-ui-strings.ts ==========
+// Курируемый список игровых UI-строк движка Lex Talionis.
+// Ключ = точная английская строка, которую движок ищет через text_funcs.translate()
+// (DB.translations / game_data/translations.json). Редакторские строки из base.pot
+// сюда НЕ входят — они живут в gettext .po/.mo и в игре не используются.
+export const ENGINE_UI_STRINGS: string[] = [
+  // Титульный экран / главное меню
+  "New Game", "Load Game", "Restart Level", "Continue", "Extras", "Options",
+  "Credits", "Sound Room", "Achievements", "All Saves", "Overwrite", "Back", "Update",
+  "press START", "Press START", "Press Start",
+  "Starting a new game will remove suspend!",
+  "Loading a game will remove suspend!",
+  "Restarting a game will remove suspend!",
+  "Press START to confirm targets.",
+  // Сложность / режим
+  "Normal", "Hard", "Lunatic", "Easy", "Classic", "Casual", "Fixed", "Random",
+  "Difficulty", "Mode", "Permadeath", "Growths",
+  // Внутриигровое меню опций
+  "Unit", "Objective", "Suspend", "Save", "End", "Quit Game", "Quit_Game",
+  "Turnwheel", "Rescue", "Take", "Drop", "Give", "Trade", "Talk", "Config",
+  "Controls", "Get Input", "Get_Input",
+  // Меню действий юнита
+  "Item", "Wait", "Visit", "Armory", "Vendor", "Spells", "Attack", "Steal",
+  "Shove", "Pair Up", "Swap", "Separate", "Transfer", "Seize", "Unlock", "Lockpick",
+  // Магазин / конвой
+  "Buy", "Sell", "Repair", "Convoy", "Supply", "Manage Items", "Optimize",
+  "Use", "Equip", "Discard",
+  // База / подготовка
+  "Prep", "Base", "Supports", "Lore", "Records", "Record Book",
+  "Save Game", "End Turn",
+  // Общие кнопки
+  "Yes", "No", "Confirm", "Cancel", "OK", "Resume", "Restart", "Quit", "Exit",
+  "Return", "Close", "Delete", "Copy", "New", "Load",
+  // Фазы / команды
+  "Player Phase", "Enemy Phase", "Other Phase", "Ally Phase",
+  "Player", "Enemy", "Other", "Ally", "Turn",
+  // Исходы
+  "Game Over", "Victory", "Defeat", "Chapter Complete", "Level Up",
+  "Promotion", "Promote", "Class Change", "Feat Choice",
+  // Цели
+  "Defeat boss", "Party dies", "Defeat all enemies", "Survive", "Win", "Loss",
+  // Статы / бой
+  "HP", "Str", "Mag", "Skl", "Spd", "Lck", "Def", "Res", "Con", "Mov",
+  "Atk", "Hit", "Crit", "Rng", "Avoid", "AS", "Rating", "Aid", "Trv", "Affin",
+  "Ftg", "Lead", "Exp", "Level", "MANA", "GAUGE",
+  "Turns", "MVP", "Total Turns", "Overall MVP", "Uses", "Stock", "Price",
+  "K", "D", "H", "ON", "OFF", "Away", "Fatigued", "Ready!", "Varies", "Unlocked: ",
+  // Типы оружия
+  "Sword", "Lance", "Axe", "Bow", "Staff", "Light", "Anima", "Dark", "Weapon", "Rank",
+  // nid'ы настроек (settings_menu переводит сырой nid, потом prettify)
+  "unit_speed", "animation", "text_speed", "cursor_speed", "show_terrain",
+  "show_objective", "display_hints", "confirm_end", "autoend_turn", "sound_volume",
+  "music_volume", "hp_map_cull", "hp_map_team", "autocursor", "screen_size",
+  "mouse", "talk_boop", "show_bounds", "grid_opacity", "keymap", "get_input",
+  // Прочие подсказки
+  "Are you sure?", "Loading...", "Saving...", "Saved.", "No save data.",
+  "No suspend data.", "Do you want to save?", "Do you want to quit?",
+  "Advantage", "Disadvantage", "Effective", "Immune", "Resist", "Weak",
+  "Critical", "Miss", "Double", "Physical", "Magical", "Range", "Might",
+  "Weight", "Durability", "Value", "Cost", "Equipped", "Inventory",
+  "Support", "Bond", "Status", "Skills", "Items", "Equipment", "Shop",
+  "Secret Shop", "Music Room", "Chapter", "Prologue", "Recruit", "Import",
+  "Export", "Undo", "Goal",
+];
+
+// Жёсткие переводы коротких меток, которые рисуются поверх спрайтов фиксированной
+// ширины (титульное меню, оверлей подтверждения). Машинный перевод тут даёт
+// слишком длинные слова и текст вылезает за рамку — поэтому фиксируем вручную.
+export const UI_TRANSLATION_OVERRIDES: Record<string, Record<string, string>> = {
+  ru: {
+    "New Game": "Новая игра",
+    "Load Game": "Загрузить",
+    "Restart Level": "Заново",
+    "Continue": "Продолжить",
+    "Extras": "Ещё",
+    "Options": "Настройки",
+    "Credits": "Авторы",
+    "Sound Room": "Музыка",
+    "Achievements": "Награды",
+    "All Saves": "Сейвы",
+    "Overwrite": "Заменить",
+    "Back": "Назад",
+    "Update": "Обновить",
+    "press START": "НАЖМИТЕ СТАРТ",
+    "Press START": "НАЖМИТЕ СТАРТ",
+    "Press Start": "НАЖМИТЕ СТАРТ",
+    "Yes": "Да",
+    "No": "Нет",
+    "OK": "ОК",
+    "Cancel": "Отмена",
+    "Confirm": "ОК",
+    "Save": "Запись",
+    "Load": "Загрузка",
+    "Suspend": "Пауза",
+    "End": "Конец",
+    "Quit Game": "Выход",
+    "Quit_Game": "Выход",
+    "Unit": "Юнит",
+    "Objective": "Цель",
+    "Turnwheel": "Откат",
+    "Item": "Вещи",
+    "Wait": "Ждать",
+    "Attack": "Атака",
+    "Talk": "Говор",
+    "Trade": "Обмен",
+    "Buy": "Купить",
+    "Sell": "Продать",
+    "Repair": "Починка",
+    "Convoy": "Склад",
+    "Supply": "Склад",
+    "ON": "ВКЛ",
+    "OFF": "ВЫКЛ",
+    "Away": "Вне",
+    "Fatigued": "Устал",
+    "Ready!": "Готов!",
+  },
+};

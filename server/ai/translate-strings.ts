@@ -2,14 +2,34 @@
 import generateText from "@/ai/lib/generate-text.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 
-const CHUNK_SIZE = 30;
+// Бюджет чанка. Раньше резали по 30 строк независимо от длины — для коротких
+// UI-строк это давало десяток почти пустых запросов. Теперь режем по объёму
+// текста с потолком по количеству строк (чтобы нумерация N:: оставалась надёжной).
+const DEFAULT_MAX_CHARS = 8000;
+const DEFAULT_MAX_COUNT = 120;
 
-function chunk<T>(items: T[], size: number): T[][] {
-  const out: T[][] = [];
-  for (let i = 0; i < items.length; i += size) {
-    out.push(items.slice(i, i + size));
+export interface TranslateStringsOptions {
+  maxChars?: number;
+  maxCount?: number;
+}
+
+function chunkByBudget(strings: string[], maxChars: number, maxCount: number): string[][] {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let currentChars = 0;
+  for (const s of strings) {
+    // +8 — накладные расходы на "N::" и перевод строки
+    const cost = s.length + 8;
+    if (current.length > 0 && (current.length >= maxCount || currentChars + cost > maxChars)) {
+      chunks.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(s);
+    currentChars += cost;
   }
-  return out;
+  if (current.length > 0) chunks.push(current);
+  return chunks;
 }
 
 /**
@@ -41,9 +61,7 @@ function parseTranslations(response: string, expectedCount: number, logger: any)
       matched++;
     }
   }
-
   logger.info(`[parseTranslations] Matched ${matched}/${expectedCount} translations`);
-
   if (matched > 0) return parsed;
 
   // Формат 3 (последняя надежда): модель вернула просто строки без нумерации.
@@ -64,9 +82,10 @@ async function translateChunk(
   chunkIndex: number,
   totalChunks: number,
 ): Promise<string[]> {
-  const systemMessage = `Pro game localizer. Translate English game dialogue strings into ${targetLanguage}.
+  const systemMessage = `Pro game localizer. Translate English game strings into ${targetLanguage}.
 Rules:
 - Natural tone, keep the original style and character voice.
+- UI labels must stay SHORT (they are rendered in a fixed-width pixel font).
 - Keep specifiers (%s, {name}), separators (|) and HTML tags intact.
 - Keep numbers and proper names as-is unless an established translation exists.
 - Output EXACTLY one line per input line, formatted as: N::translation
@@ -77,8 +96,12 @@ Rules:
     .map((s, i) => `${i + 1}::${s.replace(/\r?\n/g, " ")}`)
     .join("\n");
 
-  logger.info(`[translateChunk ${chunkIndex + 1}/${totalChunks}] Sending ${strings.length} strings to LLM`);
-  logger.debug(`[translateChunk ${chunkIndex + 1}/${totalChunks}] User message preview:\n${userMessage.slice(0, 500)}...`);
+  logger.info(
+    `[translateChunk ${chunkIndex + 1}/${totalChunks}] Sending ${strings.length} strings (~${userMessage.length} chars) to LLM`,
+  );
+  logger.debug(
+    `[translateChunk ${chunkIndex + 1}/${totalChunks}] User message preview:\n${userMessage.slice(0, 500)}...`,
+  );
 
   let response: string;
   try {
@@ -95,11 +118,14 @@ Rules:
     return strings; // Возвращаем оригиналы при ошибке
   }
 
-  logger.info(`[translateChunk ${chunkIndex + 1}/${totalChunks}] LLM response length: ${response.length} chars`);
-  logger.debug(`[translateChunk ${chunkIndex + 1}/${totalChunks}] Raw response preview:\n${response.slice(0, 800)}...`);
+  logger.info(
+    `[translateChunk ${chunkIndex + 1}/${totalChunks}] LLM response length: ${response.length} chars`,
+  );
+  logger.debug(
+    `[translateChunk ${chunkIndex + 1}/${totalChunks}] Raw response preview:\n${response.slice(0, 800)}...`,
+  );
 
   const parsed = parseTranslations(response, strings.length, logger);
-
   const translatedCount = parsed.filter((s) => s !== "").length;
   const fallbackCount = strings.length - translatedCount;
 
@@ -126,26 +152,54 @@ Rules:
  * Переводит массив строк батчами. Никогда не бросает исключение:
  * при любой ошибке возвращает оригинальные строки, чтобы пайплайн
  * главы продолжился на английском вместо падения.
+ *
+ * Оптимизации:
+ * - дедупликация (одинаковые строки переводятся один раз);
+ * - чанки по бюджету символов, а не по фиксированному числу строк.
  */
 export async function translateStrings(
   strings: string[],
   targetLanguage: string,
+  options: TranslateStringsOptions = {},
 ): Promise<string[]> {
   const logger = getCurrentLogger();
-
   if (strings.length === 0) return [];
+
+  const maxChars = options.maxChars ?? DEFAULT_MAX_CHARS;
+  const maxCount = options.maxCount ?? DEFAULT_MAX_COUNT;
 
   logger.info(`[translateStrings] Starting translation of ${strings.length} strings to ${targetLanguage}`);
 
-  const chunks = chunk(strings, CHUNK_SIZE);
-  logger.info(`[translateStrings] Split into ${chunks.length} chunk(s) of max ${CHUNK_SIZE} strings each`);
+  // Дедупликация: переводим только уникальные непустые строки.
+  const unique: string[] = [];
+  const indexOf = new Map<string, number>();
+  for (const s of strings) {
+    if (s.trim() === "") continue;
+    if (!indexOf.has(s)) {
+      indexOf.set(s, unique.length);
+      unique.push(s);
+    }
+  }
 
-  const result: string[] = [];
+  if (unique.length === 0) {
+    logger.info("[translateStrings] Nothing to translate (all strings empty)");
+    return [...strings];
+  }
 
+  if (unique.length < strings.length) {
+    logger.info(`[translateStrings] Deduplicated: ${strings.length} -> ${unique.length} unique strings`);
+  }
+
+  const chunks = chunkByBudget(unique, maxChars, maxCount);
+  logger.info(
+    `[translateStrings] Split into ${chunks.length} chunk(s) (budget ${maxChars} chars / ${maxCount} strings per chunk)`,
+  );
+
+  const translatedUnique: string[] = [];
   for (let i = 0; i < chunks.length; i++) {
     try {
       const translated = await translateChunk(chunks[i], targetLanguage, logger, i, chunks.length);
-      result.push(...translated);
+      translatedUnique.push(...translated);
     } catch (error) {
       // Падение одного чанка не должно ронять весь перевод —
       // остальные чанки продолжаем, этот оставляем на английском.
@@ -156,22 +210,27 @@ export async function translateStrings(
           chunkSize: chunks[i].length,
         },
       );
-      result.push(...chunks[i]);
+      translatedUnique.push(...chunks[i]);
     }
   }
 
   // Защита от рассинхрона длины
-  if (result.length !== strings.length) {
+  if (translatedUnique.length !== unique.length) {
     logger.warn(
-      `[translateStrings] Length mismatch: got ${result.length}, expected ${strings.length} — returning originals`,
+      `[translateStrings] Length mismatch: got ${translatedUnique.length}, expected ${unique.length} — returning originals`,
     );
-    return strings;
+    return [...strings];
   }
+
+  // Разворачиваем обратно в исходный порядок/длину (включая пустые строки).
+  const result = strings.map((s) => {
+    const idx = indexOf.get(s);
+    return idx === undefined ? s : translatedUnique[idx];
+  });
 
   const actuallyTranslated = result.filter((v, i) => v !== strings[i]).length;
   logger.info(
-    `[translateStrings] Done: ${actuallyTranslated}/${strings.length} strings translated`,
+    `[translateStrings] Done: ${actuallyTranslated}/${strings.length} strings translated in ${chunks.length} LLM call(s)`,
   );
-
   return result;
 }

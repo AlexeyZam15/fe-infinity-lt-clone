@@ -144,8 +144,9 @@ server/
 │   ├── gen-and-save-title-image.ts         # Генерация обложки
 │   ├── gen-villager-dialogue.ts
 │   ├── gen-villager-dialogues-batch.ts     # Batch диалогов (~75% экономии токенов)
-│   ├── translate-strings.ts                # Пакетный перевод строк (используется для событий главы)
-│   ├── translate-locale.ts                 # Перевод .pot → .po → .mo + событий в events.json
+│   ├── translate-strings.ts                # 🔑 Пакетный перевод строк: дедупликация + бюджет символов (8000 / 120 строк)
+│   ├── translate-locale.ts                 # 🔑 Перевод .pot → .po → .mo + events.json + translations.json + ENGINE_UI_STRINGS
+│   ├── engine-ui-strings.ts               # 🔑 Курируемый список UI-строк движка + UI_TRANSLATION_OVERRIDES
 │   ├── choose-top-level-music.ts
 │   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
 │   ├── repair-game.ts
@@ -219,6 +220,7 @@ server/
 │   ├── save-vectors-for-{portraits,items,maps,music}.ts
 │   ├── types/vector-type.ts
 │   ├── data/                               # Runtime data (рабочие копии)
+│   │   └── ui-translation-cache/          # 🔑 Кэш переводов UI-строк: <lang>.json
 │   └── seed-data/                          # Seed data (исходники для git)
 │
 ├── data/                                   # Runtime данные и checkpoint'ы
@@ -237,7 +239,7 @@ server/
 │   ├── modify-constant.ts / modify-equation.ts / modify-item.ts
 │   ├── write-chapter/
 │   │   ├── write-chapter.ts                # Протягивает targetLanguage до appendEvents
-│   │   ├── append-events.ts                # 🔑 Применяет перевод к _source файла events.json
+│   │   ├── append-events.ts                # 🔑 Применяет перевод к _source файла events.json (контент-aware)
 │   │   ├── append-level.ts
 │   │   ├── append-translations.ts          # UI-строки в game_data/translations.json
 │   │   ├── write-stub-chapter.ts           # Stub главы N+1 после пролога
@@ -290,15 +292,33 @@ server/
 
 ### `append-events.ts` — ключевая функция
 
-Принимает `targetLanguage` через `writeChapter`. Для каждого события, у которого есть перевод, переставляет `_source` на
-переведённые строки и сохраняет оригинал в `_source_original`.
+Принимает `targetLanguage` через `writeChapter`. Для каждого события **контент-aware** определяет, где английский канон,
+а где перевод:
+
+- Для кириллических языков (`ru`, `uk`, `bg`, `be`, `sr`, `mk`) собирает все три кандидата (`_source`,
+  `_source_original`, `_translations[lang]`) и выбирает:
+    - **EN-канон** = массив с латиницей и без кириллицы (`isEnglishLines`);
+    - **RU-перевод** = массив с кириллицей (`hasCyrillic`).
+- Это само-лечит **инверсию полей**, которая могла произойти из-за старых багов (когда `_source` содержал английский,
+  `_source_original` — русский, а `_translations.ru` снова английский). Имена полей игнорируются, решение принимается
+  только по содержимому.
+- Неконтентный фоллбэк (не кириллический язык) доверяет полям, как раньше.
 
 ### Кнопка Translate для существующих игр
 
-`translate-locale.ts::translateGameEvents` читает уже записанный `events.json` проекта:
+`translate-locale.ts::translateGameEvents` читает уже записанный `events.json` проекта и **контент-aware** находит канон
+и существующий перевод:
 
-- Берёт **канон** из `_source_original` (если есть) или из текущего `_source` при первом переводе.
-- Переводит speak/message/choice (displayText + опции в правильном порядке).
+- Собирает три кандидата из `_source`, `_source_original`, `_translations[lang]`.
+- Переиспользует готовый перевод без LLM **только** если он действительно на целевом языке, параллелен канону и
+  отличается от него.
+- Переводит **все** текстовые команды:
+    - `speak;<speaker>;<text>` → только `<text>`.
+    - `message;<text>` → `<text>`.
+    - `choice;<nid>;<displayText>;<opt1,opt2,...>` → `displayText` + **все** опции.
+    - `chapter_title`, `narrate`, `alert`, `banner`, `textbox` → их текстовый аргумент (таблица `GENERIC_TEXT_ARGS`).
+- Хвостовые аргументы команд (позиция портрета, стиль, флаги choice и т.п.) **сохраняются** при пересборке — раньше они
+  терялись.
 - Перезаписывает `_source` файла и кладёт перевод в `_translations[lang]` (для повторного перевода).
 - Также компилирует `.po` → `.mo` через Babel (`%Y-%m-%d %H:%M` — Babel-совместимый формат даты) или fallback `msgfmt`.
 - UI-строки пишутся в `game_data/translations.json` через `appendTranslations`.
@@ -311,6 +331,37 @@ server/
 - Функция `take()` безопасна: если перевод пустой или его не хватает — подставляется оригинал.
 - Сбой перевода **не фатален**: пайплайн продолжается на английском, в логе
   `Translation failed — continuing with English only`.
+
+---
+
+## 🔤 UI-строки движка: `translations.json` + ENGINE_UI_STRINGS
+
+Движок ищет строки через `text_funcs.translate(key)` → `DB.translations.get(key).text`. Ключ = **точная английская
+строка**. Перевод лежит в `game_data/translations.json`.
+
+### Три источника переводов
+
+1. **Родные записи `translations.json`** — те, что уже есть в файле (описания настроек, shop-строки, record headers и
+   т.п.). Редакторские строки из `base.pot` пропускаются.
+2. **`ENGINE_UI_STRINGS`** (`engine-ui-strings.ts`) — курируемый список игровых меток: меню титульника, внутриигровое
+   меню, магазин, статы, типы оружия и т.д. ~200 строк.
+3. **`UI_TRANSLATION_OVERRIDES`** — жёсткие переводы коротких меток поверх спрайтов фиксированной ширины (меню
+   New/Load/Restart/Continue/Extras, `press START`). Машинный перевод тут даёт слишком длинные слова, поэтому они
+   зафиксированы вручную.
+
+### Оптимизация `translateStrings`
+
+- **Дедупликация:** одинаковые строки переводятся один раз.
+- **Бюджет символов:** чанки по 8000 символов / 120 строк (раньше было 30 строк независимо от длины — для коротких
+  меток это давало ~11 вызовов вместо 1–2).
+- **Кэш на диске:** `server/vector-db/data/ui-translation-cache/<lang>.json` хранит английский канон и перевод;
+  повторный клик Translate не дёргает LLM.
+
+### Повторный Translate
+
+- `.pot` → `.po`: читает уже переведённое из `messages.po`, переводит только новое.
+- UI-строки: берёт из кэша.
+- События: если `_translations[lang]` уже есть и совпадает по длине с каноном — применяется без LLM.
 
 ---
 
@@ -373,19 +424,34 @@ server/
 1. Попытка загрузить явно настроенный fallback_ttf ресурса (font_info.ttf_path()).
 2. Если его нет — _discover_fallback_ttf(directory) ищет .ttf рядом с .idx/.png.
 3. Приоритет: файлы с "cyrillic" в имени → любой .ttf.
-4. Кэш _TTF_FALLBACK_CACHE по (absPath, size) — TTF грузится один раз на (шрифт, размер).
+4. Кэш _TTF_CACHE по (absPath, size) — TTF грузится один раз на (шрифт, размер).
 
 При рендере (_get_char_from_surf / _get_stacked_char_from_surf):
 1. Если char в chartable → обычный blit из атласа.
 2. Иначе если fallback_font есть → render через pygame.font.Font:
-   - для outline-шрифтов: default_render_with_outline (контур + внутренность)
-   - для обычных: default_render (один цвет)
-   - для stacked: один и тот же TTF-глиф идёт и в верхний, и в нижний слой
-3. Иначе — fallback-глиф (cx=0, cy=0) + print("unknown char: ...")
+   - для outline-шрифтов: 1 px ring в secondary colour (4-offset blit)
+   - для обычных: один цвет
+   - для stacked: highlight = primary only, shadow = secondary baked at (+1,+1)
+3. Иначе — fallback-матрица (scale=1 без контура) или print("unknown char: ...")
 ```
 
-Размер TTF берётся как `font_info.fallback_size` (если задан) или `max(8, height - 4)`, что примерно совпадает с высотой
-битмап-символа.
+### Размер TTF: калибровка по cap-height атласа
+
+Размер TTF подбирается через `_calibrate_ttf_size`: берётся такой `size`, при котором высота `Н`/`H`/`О` рендеренной
+через TTF
+совпадает (±1 px) с cap-height эталонного глифа атласа (после снятия 1-px контура). Это гарантирует, что кириллица:
+
+- визуально совпадает по размеру с латиницей в том же шрифте;
+- вписывается в высоту ячейки (обычно 16 px);
+- baseline совпадает с baseline латинских глифов.
+
+### Vertical alignment: `face.get_ascent()`, а не bbox
+
+**Каждый** TTF-глиф выравнивается по единому baseline — `self._ref_base - face.get_ascent()`. Это критично, потому что
+выравнивание по нижнему краю собственного ink-bbox (`bbox.bottom`) поднимало буквы с descender'ами (`р, у, д, щ, ц`)
+на высоту descender'а → «пляшущие» буквы разного роста в смешанных словах («ЗагРУзить», «ЕЩё», «игРа»).
+Использование `get_ascent()` даёт стабильную baseline для всех глифов независимо от наличия нижних выносных
+элементов.
 
 ### Преимущества подхода
 
@@ -393,6 +459,38 @@ server/
 - **Никаких новых ассетов** — `CyrillicFont.ttf` уже копируется в каждый проект при `initializeProject`.
 - **Единый кэш** — цветовой вариант шрифта (`text-white`, `text-yellow` и т.д.) переиспользует тот же TTF-объект.
 - **`stacked`-шрифты тоже покрыты** — ранее `_get_stacked_char_from_surf` вообще не умел в fallback.
+- **Стабильная baseline** — `_render_matrix` и `_ttf_glyph` используют одинаковое выравнивание по `self._ref_base`.
+
+---
+
+## 🎨 Главное меню: `TitleOption` и кириллица
+
+### Проблема
+
+Главное меню (New Game / Load / Continue / Extras) рисуется через `menus.Main` → `menu_options.TitleOption`.
+`TitleOption.draw_text` рисует латиницу шрифтом `chapter` в **5 проходов** — 4 смещённых на ±1 px копии (тёмный
+«контур»), перекрашенных в анимированный цвет + основная. В атласе латинский `chapter` stacked-шрифт имеет теневой слой
+в виде **полого внешнего кольца** (`+...+` внутри пусто), поэтому 4 смещения дают ровное кольцо.
+
+Но TTF-рендер кириллицы для stacked-шрифта рисует тень как **залитый смещённый силуэт**. Когда `TitleOption` применяет
+4-смещённый трюк к залитому силуэту, объединение копий = **дилатация** всего глифа → все 1-2 px просветы заполняются
+тёмным → белые «блобы» вместо читаемых букв.
+
+### Решение (`lt-maker-fork/app/engine/game_menus/menu_options.py`)
+
+Добавлен хелпер `_has_cyrillic(s)` и правки в `TitleOption.draw_text` / `ModeOption.draw_text`:
+
+```python
+def _has_cyrillic(s: str) -> bool:
+    return any('а' <= c <= 'я' or 'А' <= c <= 'Я' or c in 'ёЁ' for c in s)
+```
+
+- **Кириллица:** рисуется в **один проход** обычным шрифтом `text` (у которого свой 1-px контур и открытые просветы),
+  без 4-смещённого трюка. Цвет `white` для `TitleOption` и `grey/white` для `ModeOption` (в зависимости от `ignore`).
+- **Латиница:** остаётся как было — анимированный 4-offset контур + основная копия.
+- `ChapterSelectOption` чинится автоматически, так как наследует `TitleOption.draw_text`.
+
+Результат: кириллица в главном меню того же веса, что и в диалогах, без слипшихся «блобов», с нормальной baseline.
 
 ---
 
@@ -498,7 +596,19 @@ landing/
 lt-maker-fork/
 ├── app/
 │   ├── editor/main_editor.py                  # 🔑 Главное окно редактора (поддержка проектов без глав)
-│   └── engine/bmpfont.py                      # 🔑 Битмап-шрифт + авто-TTF-фоллбэк (кириллица)
+│   ├── engine/
+│   │   ├── bmpfont.py                         # 🔑 Битмап-шрифт + авто-TTF-фоллбэк (кириллица) + baseline-калибровка
+│   │   ├── title_screen.py                    # 📦 Фасад: реэкспорт всех title-* состояний
+│   │   ├── title_start_state.py               # TitleStartState (press START / логотип)
+│   │   ├── title_main_state.py                # TitleMainState (New/Load/Restart/Continue/Extras)
+│   │   ├── title_mode_state.py                # TitleModeState (выбор сложности/permadeath/growths)
+│   │   ├── title_load_state.py                # TitleLoadState, TitleRestartState, TitleAllSavesState
+│   │   ├── title_new_state.py                 # TitleNewState, TitleNewChildState, build_new_game()
+│   │   ├── title_extras_state.py              # TitleExtrasState (Options/Credits/Sound Room/Achievements)
+│   │   └── title_save_state.py                # TitleSaveState (in-chapter), TitleWaitState
+│   ├── engine/game_menus/
+│   │   └── menu_options.py                    # 🔑 Option-классы меню; TitleOption/ModeOption с _has_cyrillic
+│   └── ...
 ├── locale/                                    # gettext-переводы UI движка
 │   ├── base.pot                                # Канон (английский)
 │   └── <lang>/LC_MESSAGES/messages.{po,mo}     # Сгенерированные переводы
@@ -512,7 +622,7 @@ lt-maker-fork/
 │   │   ├── classes.json                       # 🔑 Источник правды для resolveKlassNid
 │   │   ├── events.json                        # 🔑 _source (движок исполняет), _source_original, _translations
 │   │   ├── levels.json
-│   │   ├── translations.json                  # UI-строки для text_funcs.translate
+│   │   ├── translations.json                  # UI-строки для text_funcs.translate (перевод из ENGINE_UI_STRINGS)
 │   │   └── ...
 │   └── resources/
 │       ├── portraits/
@@ -536,6 +646,27 @@ lt-maker-fork/
 | `test_play_current` / `test_play` / `test_play_load` | Падали на пустом проекте | Guard `if not DB.levels:` → `QMessageBox.warning("No Chapters", "…Generate the prologue before testing.")` + `return` |
 
 **Принцип:** редактор **не создаёт уровни сам** — нумерация глав принадлежит серверу.
+
+### Разбиение `title_screen.py`
+
+Исходный `title_screen.py` (~1000 строк, все состояния в одном файле) разбит на 8 модулей по ролям. Обратная
+совместимость сохранена: `title_screen.py` теперь фасад, реэкспортирующий все классы, поэтому `state_machine.py` и
+прочие клиенты (`from app.engine import title_screen; title_screen.TitleExtrasState`) работают без правок.
+
+| Модуль | Содержит |
+|--------|----------|
+| `title_screen.py` | Реэкспорты всех State-классов (`__all__`) |
+| `title_start_state.py` | `TitleStartState` — «press START» + логотип |
+| `title_main_state.py` | `TitleMainState` — главное меню (New/Load/Restart/Continue/Extras) |
+| `title_mode_state.py` | `TitleModeState` — выбор сложности, permadeath, growths |
+| `title_load_state.py` | `TitleLoadState`, `TitleRestartState`, `TitleAllSavesState` — выбор слотов |
+| `title_new_state.py` | `TitleNewState`, `TitleNewChildState`, `build_new_game()` |
+| `title_extras_state.py` | `TitleExtrasState` — Options / Credits / Sound Room / Achievements |
+| `title_save_state.py` | `TitleSaveState` (in-chapter save), `TitleWaitState` |
+
+При разбиении был обнаружен и исправлен **циклический импорт** `icons → fonts → … → text_renderer → icons`:
+`text_renderer.py` теперь импортирует `draw_icon_by_alias` лениво внутри `render_text()` (как уже было сделано в
+`tagged_text.py`).
 
 ---
 
@@ -562,7 +693,7 @@ lt-maker-fork/
 | `POST` | `/run-game` | Запуск Lex Talionis (fire-and-forget) |
 | `POST` | `/run-editor` | Открытие LT Maker (fire-and-forget, работает и для проекта без глав) |
 | `POST` | `/repair-game` | AI-автопочинка багов |
-| `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json |
+| `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json (UI + ENGINE_UI_STRINGS + overrides) |
 | `GET` | `/portraits/:name?unitNid=X&v=T` | Кроп атласа 128×112 → 96×80 с резолвом через units.json |
 
 ### Progress
@@ -729,6 +860,7 @@ lt-maker-fork/
 | Начальная идея | `gen-initial-game-idea.ts` | `backstory_translated`, `plotDirections_translated` (тот же порядок/длина), `additionalNotes_translated`; `characterIdeas` **не переводятся** |
 | Концепт главы | `gen-chapter-idea.ts` + `ChapterIdeaWithTranslationSchema` | объект `displayTranslation` |
 | События главы (движок) | `create-next-chapter.ts` + `appendEvents` | перевод в `_source` файла events.json; английский канон в `_source_original` и в БД |
+| UI-строки движка | `translate-locale.ts` + `ENGINE_UI_STRINGS` | `translations.json` (ключ = английская строка, значение = перевод); overrides для коротких меток поверх спрайтов |
 
 `shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
 
@@ -973,19 +1105,19 @@ genChapterIdea({
   chapterPrompt?,      // PRIMARY BLUEPRINT от пользователя
   targetLanguage?,     // включает displayTranslation
   feedback?,           // правки для re-draft
-  nonlinear?,          // 🆕 линейность главы
+  nonlinear?,          // линейность главы
 }): Promise<ChapterIdea>
 
 // server/ai/gen-chapter/types.ts
 interface GenChapterParams {
-  projectNameEndingInDotLtProj?: string;  // 🆕 для resolveKlassNid
+  projectNameEndingInDotLtProj?: string;  // для resolveKlassNid
   worldSummary; initialGameIdea; tone; chapterNumber;
   usedPortraitsSoFar?; existingCharacters?; existingChapters?;
   allDeadCharacters?; newlyDeadThisChapter?;
   choiceQuestion?; playerChoice?;
   onProgress?; previousChapterMusic?;
   chapterPrompt?;
-  nonlinear?: boolean;                    // 🆕 линейность главы
+  nonlinear?: boolean;                    // линейность главы
 }
 interface GenChapterResult { chapter: Chapter; usedPortraits: string[]; musicToCopy: string[] }
 
@@ -1037,7 +1169,7 @@ interface Event {
   only_once: boolean;
   priority: number;
   _source: string[];                  // 🔑 движок исполняет именно это; после перевода = перевод
-  _source_original?: string[];        // 🆕 английский канон (источник для повторного перевода)
+  _source_original?: string[];        // английский канон (источник для повторного перевода)
   _translations?: Record<string, string[]>;   // display-only, для кнопки Translate
 }
 ```
@@ -1151,6 +1283,12 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 `[append-events] Applied "<lang>" translation to _source for N event(s)`,
 `[resolve-klass] Unknown class "X" for <unit> -> fallback "Y" (role=...)`,
 `[translate-locale] Compiled <po> -> <mo> using Python`,
+`[translate-locale] Engine UI: N translations applied`,
+`[translate-locale] Engine UI: all N strings already cached — no LLM call`,
+`[translate-locale] Reusing N existing translations from <po>`,
+`[translate-locale] Wrote events.json: N newly translated, M reused event(s) (applied to _source)`,
+`[translateStrings] Deduplicated: N -> M unique strings`,
+`[translateStrings] Split into K chunk(s) (budget 8000 chars / 120 strings per chunk)`,
 `[classes] Loaded N class nids from <project>`.
 
 ---
@@ -1186,27 +1324,38 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
-| **Перевод в `_source` файла events.json** | `append-events.ts`, `write-chapter.ts`, `create-next-chapter.ts`, `translate-locale.ts` | Движок исполняет именно `_source` (через `EventPrefab.source`); раньше перевод писался только в `_translations`, который движок игнорировал → ромбики. Теперь перевод идёт прямо в `_source`, английский канон сохраняется в `_source_original` и в БД |
-| **Кнопка Translate для существующих игр** | `translate-locale.ts` (`translateGameEvents`) | Можно перевести уже созданную главу без перегенерации — переводит `events.json`, `translations.json`, компилирует `.po` → `.mo` |
-| **Babel-совместимый формат даты в `.po`** | `translate-locale.ts` | `%Y-%m-%d %H:%M` вместо `toISOString()` — раньше `read_po` падал с `ValueError: time data does not match format` |
-| **Валидация `klass` против `classes.json`** | `resolve-klass.ts`, `get-project-class-nids.ts`, `create-unit-data{s}.ts`, `get-level-units.ts`, `build-new-characters.ts`, `write-character.ts` | Каждый назначенный класс теперь гарантированно существует в проекте. Убран хардкод `"Civilian"` (которого нет в `classes.json`, есть `Citizen`). Фоллбэк по ролям (civilian/boss/combat) из существующих классов |
-| **Кириллица через TTF-фоллбэк** | `lt-maker-fork/app/engine/bmpfont.py` | Авто-обнаружение `CyrillicFont.ttf` рядом с листами шрифта; глифов нет в битмапе → рендер через pygame TTF. Работает для всех цветовых вариантов и для stacked-шрифтов |
+| **Контент-aware перевод событий** | `translate-locale.ts`, `append-events.ts` | Канон (EN) и перевод (RU) определяются по содержимому (кириллица/латиница), а не по имени поля. Само-лечит инверсию полей `_source`/`_source_original`/`_translations[lang]`, из-за которой диалоги оставались английскими |
+| **Полный охват текстовых команд в переводе** | `translate-locale.ts` | Кроме `speak`/`message`/`choice` теперь переводятся `chapter_title`, `narrate`, `alert`, `banner`, `textbox` (таблица `GENERIC_TEXT_ARGS`). Хвостовые аргументы команд (позиция/стиль/флаги) сохраняются |
+| **Защита от reuse неверного языка** | `translate-locale.ts` | Готовый `_translations[lang]` переиспользуется без LLM **только** если он действительно на целевом языке и параллелен канону. Иначе английский массив не применяется как «перевод» |
+| **Baseline-калибровка TTF по `face.get_ascent()`** | `lt-maker-fork/app/engine/bmpfont.py` | Все TTF-глифы выравниваются по единому baseline (`_ref_base - get_ascent()`), а не по нижнему краю собственного bbox. Убраны «пляшущие» буквы: descenders (`р/у/щ/д/ц`) больше не поднимают тело буквы |
+| **Кириллица в главном меню без «блобов»** | `lt-maker-fork/app/engine/game_menus/menu_options.py` | `TitleOption.draw_text` / `ModeOption.draw_text` определяют кириллицу хелпером `_has_cyrillic()` и рисуют её в один проход шрифтом `text` (со своим 1-px контуром). 4-смещённый трюк латинского `chapter` давал дилатацию на залитом TTF-силуэте и замыкал просветы |
+| **UI-строки движка в `translations.json`** | `engine-ui-strings.ts`, `translate-locale.ts` | ENGINE_UI_STRINGS (~200 строк) переводятся в translations.json через text_funcs.translate. UI_TRANSLATION_OVERRIDES фиксирует короткие метки поверх спрайтов (меню New/Load/Extras, press START) — машинный перевод слишком длинный |
+| **Оптимизация `translateStrings`** | `translate-strings.ts` | Дедупликация + бюджет по символам (8000/120) вместо фиксированных 30 строк: короткие метки идут 1–2 вызовами вместо 11 |
+| **Кэш UI-переводов** | `server/vector-db/data/ui-translation-cache/` | Повторный Translate не дёргает LLM для уже переведённых UI-строк |
+| **Переиспользование `.po`** | `translate-locale.ts` | Повторный Translate читает уже переведённое из messages.po, переводит только новое |
+| **Разбиение `title_screen.py`** | `lt-maker-fork/app/engine/title_*.py` | 1000-строчный файл разбит на 8 модулей по ролям; фасад `title_screen.py` реэкспортирует всё для совместимости |
+| **Fix: циклический импорт `icons`** | `text_renderer.py` | Ленивый импорт `draw_icon_by_alias` внутри `render_text()` — разрыв цикла `icons → fonts → … → text_renderer → icons` |
+| **Перевод в `_source` файла events.json** | `append-events.ts`, `write-chapter.ts`, `create-next-chapter.ts`, `translate-locale.ts` | Движок исполняет именно `_source` (через `EventPrefab.source`); раньше перевод писался только в `_translations`, который движок игнорировал |
+| **Кнопка Translate для существующих игр** | `translate-locale.ts` (`translateGameEvents`) | Можно перевести уже созданную главу без перегенерации — переводит events.json + translations.json + .po/.mo |
+| **Babel-совместимый формат даты в `.po`** | `translate-locale.ts` | `%Y-%m-%d %H:%M` вместо `toISOString()` — раньше `read_po` падал с `ValueError` |
+| **Валидация `klass` против `classes.json`** | `resolve-klass.ts`, `get-project-class-nids.ts`, `create-unit-data{s}.ts`, `get-level-units.ts`, `build-new-characters.ts`, `write-character.ts` | Каждый назначенный класс гарантированно существует в проекте. Убран хардкод `"Civilian"` → `Citizen`. Фоллбэк по ролям |
+| **Кириллица через TTF-фоллбэк** | `lt-maker-fork/app/engine/bmpfont.py` | Авто-обнаружение CyrillicFont.ttf; глифов нет в битмапе → рендер через pygame TTF. Работает для всех цветовых вариантов и для stacked-шрифтов |
 | **Granular per-call LLM кэш** | `server/ai/lib/llm-call-cache.ts`, `generate-structured-data.ts`, `create-next-chapter.ts` | Каждый успешный LLM-вызов сразу пишется на диск; падение на любом батче не теряет уже сделанную работу соседних веток; resume мгновенно отматывает всё посчитанное |
 | **`Promise.allSettled` в gen-chapter** | `server/ai/gen-chapter/gen-chapter.ts` | Batch-фаза (портреты/unit design/map+music/narrative): падение одной ветки не прерывает соседние — они успевают записаться в per-call кэш |
-| **Resume-индикатор в UI** | `ChapterGenerationModal.tsx`, `create-next-chapter.ts`, `useGameDetail.ts` | Шаг 2 прогресса показывает «Resuming — N AI step(s) already completed»; текст модалки объясняет, что «Try Again» переиспользует completed steps |
-| **Атомарная запись кэша** | `llm-call-cache.ts` (`writeCachedValue`) | `tmp` + `rename` — никогда не оставляет битый JSON; ошибки записи логируются, но не роняют пайплайн |
-| **Авто-pruning старых неймспейсов** | `llm-call-cache.ts` (`pruneOldNamespaces`) | Удаляет кэш-неймспейсы старше 7 дней; чистка per-namespace после успешной записи главы |
+| **Resume-индикатор в UI** | `ChapterGenerationModal.tsx`, `create-next-chapter.ts`, `useGameDetail.ts` | Шаг 2 прогресса показывает «Resuming — N AI step(s) already completed» |
+| **Атомарная запись кэша** | `llm-call-cache.ts` (`writeCachedValue`) | `tmp` + `rename` — никогда не оставляет битый JSON |
+| **Авто-pruning старых неймспейсов** | `llm-call-cache.ts` (`pruneOldNamespaces`) | Удаляет кэш-неймспейсы старше 7 дней |
 | **`promptKey` включает линейность** | `create-next-chapter.ts` | Смена галки «nonlinear» или правка концепта инвалидируют старый pending-результат и per-call кэш |
-| **World & Lore панель** | `WorldLorePanel.tsx`, `GameDetailPage.tsx` | Показать всё сгенерированное на фазе 1 (мир, предыстория, plot directions, заметки, музыка) до пролога; сворачивается после генерации главы |
-| **LT Maker: проекты без глав** | `lt-maker-fork/app/editor/main_editor.py` | Убран несуществующий `level_menu.create_initial_level()` (AttributeError), `_open()`/`new()` не падают на пустом `DB.levels`, Test-экшены блокируются, guard-предупреждение вместо краша |
-| **Display-only переводы в том же ответе** | `chapter-idea.ts` (`ChapterDisplayTranslationSchema`), `gen-chapter-idea.ts`, `initial-game-idea.ts`, `gen-initial-game-idea.ts` | Канон всегда English, перевод — отдельный объект/поля `*_translated`; второго вызова локализатора нет |
+| **World & Lore панель** | `WorldLorePanel.tsx`, `GameDetailPage.tsx` | Показать всё сгенерированное на фазе 1 до пролога; сворачивается после генерации главы |
+| **LT Maker: проекты без глав** | `lt-maker-fork/app/editor/main_editor.py` | Убран несуществующий `level_menu.create_initial_level()`, Test-экшены блокируются |
+| **Display-only переводы в том же ответе** | `chapter-idea.ts`, `gen-chapter-idea.ts`, `initial-game-idea.ts`, `gen-initial-game-idea.ts` | Канон всегда English, перевод — отдельный объект/поля `*_translated` |
 | **Re-draft по фидбеку** | `ChapterPromptDialog.tsx`, `useGameDetail.ts`, `draft-chapter-idea.ts`, `gen-chapter-idea.ts` | Пользователь пишет замечания → AI перегенерирует драфт, сохраняя удачные части |
-| **Фазы input → review (драфт обязателен)** | `types.ts` (`ChapterPromptPhase`), `useGameDetail.ts` | Полная генерация только из review; Back возвращает исходный пользовательский концепт (`chapterPromptUserConcept`) |
+| **Фазы input → review (драфт обязателен)** | `types.ts`, `useGameDetail.ts` | Полная генерация только из review; Back возвращает исходный пользовательский концепт |
 | **`draftTextOriginal` + `resolveChapterBlueprint`** | `draft-chapter-idea.ts`, `useGameDetail.ts` | Нетронутый перевод → в генерацию уходит английский канон; отредактированный текст → он и есть blueprint |
 | **Pending-кэш главы** | `server/data/pending-chapters/`, `create-next-chapter.ts` | Падение после `genChapter` не теряет главу: повтор продолжает с сохранённого результата |
 | **Try Again + прогресс с ошибкой** | `ChapterGenerationModal.tsx`, `use-generation-progress.ts`, `useGameDetail.ts`, `friendly-error.ts` | `step: -1` / `error: true` immediately показывает ошибку в модалке; retry продолжает из кэша |
 | **Heartbeat-прогресс** | `create-next-chapter.ts` (`GEN_STEP_TO_UI`, `GEN_HEARTBEAT`) | UI «живёт» на длинных фазах; индексы клампятся в лоадере |
-| **Вариант B: двухфазное создание игры** | `create-game.ts`, `create-next-chapter.ts`, `useGameDetail.ts` | Игра создаётся БЕЗ пролога; пролог — отдельный клик через тот же механизм, что и следующие главы |
+| **Вариант B: двухфазное создание игры** | `create-game.ts`, `create-next-chapter.ts`, `useGameDetail.ts` | Игра создаётся БЕЗ пролога; пролог — отдельный клик |
 | **Два типа incomplete** | `games-grid.tsx`, `GameDetailActions.tsx` | «Создание прервано» (amber) vs «ожидание пролога» (blue) |
 | **`narrativeOverview`** | `Game`, `create-game.ts`, `create-story.tsx`, `GameDetailPage.tsx` | Полный концепт в БД как источник правды для мира и начальной идеи |
 | **`originalTitle` для slug** | `create-game.ts`, `initialize-project.ts` | NID/путь из английского названия — без проблем с кириллицей |

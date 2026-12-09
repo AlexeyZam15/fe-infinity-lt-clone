@@ -3,6 +3,22 @@ import { Event } from "../../types/events/event.ts";
 import readOrCreateJSON from "@/game-engine-io/read-or-create-json.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 
+// Языки с кириллическим письмом: для них можно надёжно отличить перевод
+// от английского канона по содержимому, а не по имени поля.
+const CYRILLIC_LANGS = new Set(["ru", "uk", "bg", "be", "sr", "mk"]);
+
+function baseLang(lang: string): string {
+  return lang.toLowerCase().split(/[-_]/)[0];
+}
+
+function hasCyrillic(lines: string[]): boolean {
+  return lines.some((l) => /[Ѐ-ӿ]/.test(l));
+}
+
+function isEnglish(lines: string[]): boolean {
+  return lines.some((l) => /[A-Za-z]/.test(l)) && !hasCyrillic(lines);
+}
+
 export async function appendEvents({
   projectNameEndingInDotLtProj,
   newEvents,
@@ -40,21 +56,52 @@ export async function appendEvents({
       ...event,
     } satisfies Event;
 
-    // Движок исполняет именно _source (EventPrefab.source = join(_source)).
-    // _translations — display-only и движком игнорируется, поэтому чтобы текст
-    // в игре был переведён, перевод надо записать в _source. Английский канон
-    // сохраняем в _source_original (и в БД сервера) для повторного перевода.
+    // Движок исполняет именно _source. Раньше мы слепо доверяли
+    // _translations[lang] и _source_original, но при инверсии полей
+    // (канон=RU, "перевод"=EN) в _source уезжал английский и диалоги
+    // оставались непереведёнными. Теперь для кириллических языков выбираем
+    // русскую/английскую версию ПО СОДЕРЖИМОМУ, а не по имени поля.
     const translated =
       targetLanguage && merged._translations
         ? merged._translations[targetLanguage]
         : undefined;
 
-    if (translated && translated.length > 0) {
+    let sourceOut: string[] | undefined;
+    let originalOut: string[] | undefined;
+    let translationOut: string[] | undefined;
+
+    if (targetLanguage && CYRILLIC_LANGS.has(baseLang(targetLanguage))) {
+      const candidates = [
+        merged._source,
+        merged._source_original,
+        translated,
+      ].filter((c): c is string[] => Array.isArray(c) && c.length > 0);
+      const ru = candidates.find(hasCyrillic);
+      const en = candidates.find(isEnglish);
+      if (ru && en) {
+        sourceOut = ru;
+        originalOut = en;
+        translationOut = ru;
+      }
+    }
+
+    if (!sourceOut && translated && translated.length > 0) {
+      // Неконтентный фоллбэк (не кириллический язык): доверяем полям.
+      sourceOut = translated;
+      originalOut = merged._source_original ?? merged._source;
+      translationOut = translated;
+    }
+
+    if (sourceOut && originalOut) {
       appliedTranslations++;
       return {
         ...merged,
-        _source_original: merged._source_original ?? merged._source,
-        _source: translated,
+        _source_original: originalOut,
+        _source: sourceOut,
+        _translations: {
+          ...(merged._translations ?? {}),
+          [targetLanguage as string]: translationOut ?? sourceOut,
+        },
       } satisfies Event;
     }
 
