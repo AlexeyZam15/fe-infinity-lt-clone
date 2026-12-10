@@ -1,20 +1,23 @@
+# C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\engine\bmpfont.py
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 from functools import lru_cache
 import os
-
 from app.data.resources.fonts import Font
-
 from app.engine import engine
 import pygame
-
 from app.utilities.typing import Color4
 
 OUTLINE_WIDTH = 1
-
 # Насколько меньше латинского cap-height рисовать кириллицу (в px).
 # Отрицательное = мельше/легче. 0 = вровень с латиницей.
 CYR_SIZE_DELTA = -2
+# Потолок cap-height кириллицы (в px). Pixelify Sans чисто растеризуется
+# только на "родных" точках пиксельной сетки; size 13 (cap 9) даёт правую
+# палку 'н' в 2px против 1px слева. size 10 (cap 7) — чистый, как в меню.
+# Поэтому кириллицу во ВСЕХ шрифтах (convo/nconvo/iconvo/bconvo/text) держим
+# не выше cap 7 -> size 10, чтобы не попадать в грязный кегль.
+CYR_CAP_HEIGHT = 7
 
 # ---------------------------------------------------------------------------
 # Cyrillic rendering.
@@ -23,7 +26,7 @@ CYR_SIZE_DELTA = -2
 # atlas — now Pixelify Sans, a proportional game pixel face), matching the
 # Latin glyphs' weight but slightly smaller (CYR_SIZE_DELTA):
 #   * size is calibrated so the TTF cap height matches the atlas reference
-#     cap height (outline stripped) plus CYR_SIZE_DELTA;
+#     cap height (outline stripped) plus CYR_SIZE_DELTA, capped at CYR_CAP_HEIGHT;
 #   * EVERY glyph is aligned by the font's true baseline (face.get_ascent()),
 #     NOT by its own ink bbox bottom (that raised descenders -> "dancing");
 #   * outline fonts: 1 px ring in secondary colour (4-offset blit);
@@ -213,7 +216,6 @@ def _render_matrix(rows: List[str], baseline_row: int, scale: int,
         for sy in range(scale):
           for sx in range(scale):
             ink.add((rx * scale + sx, ry * scale + sy))
-
   margin = OUTLINE_WIDTH if outline is not None else 0
   edge = set()
   if outline is not None:
@@ -225,7 +227,6 @@ def _render_matrix(rows: List[str], baseline_row: int, scale: int,
           n = (x + dx, y + dy)
           if n not in ink:
             edge.add(n)
-
   surf = engine.create_surface((max(advance, 1), max(cell_h, 1)), True)
   glyph_h = len(rows) * scale
   origin_y = baseline - (baseline_row + 1) * scale
@@ -258,7 +259,7 @@ def default_render_with_outline(font: pygame.font.Font, char: str, height: int, 
   outline = font.render(char, False, outline_color)
   for i in -OUTLINE_WIDTH, OUTLINE_WIDTH:
     surf.blit(outline, (i + OUTLINE_WIDTH, OUTLINE_WIDTH))
-    surf.blit(outline, (OUTLINE_WIDTH, i + OUTLINE_WIDTH))
+  surf.blit(outline, (OUTLINE_WIDTH, i + OUTLINE_WIDTH))
   surf.blit(internal, (OUTLINE_WIDTH, OUTLINE_WIDTH))
   return surf, text_width
 
@@ -292,7 +293,6 @@ class BmpFont():
     self._width = 8
     self.height = 16
     self.memory: Dict[str, Dict[str, Tuple[engine.Surface, int]]] = {}
-
     self.font_info = font_info
     self.fallback_font = None
     self._ttf_path: Optional[str] = None
@@ -339,7 +339,6 @@ class BmpFont():
       if ref in self.chartable:
         self._reference = self.chartable[ref]
         break
-
     if self._reference is not None:
       try:
         _, top, bottom = _scan_cell(
@@ -382,12 +381,12 @@ class BmpFont():
         self._ttf_size, self._cyr_scale, self.stacked, self._outline_enabled()))
 
   # ---------------------------------------------------------------- helpers
-
   def _calibrate_ttf_size(self, path: str) -> int:
     """Pick the TTF size whose cap height matches the atlas reference cap,
-    adjusted by CYR_SIZE_DELTA (negative = smaller / lighter Cyrillic)."""
+    adjusted by CYR_SIZE_DELTA (negative = smaller / lighter Cyrillic),
+    but never above CYR_CAP_HEIGHT (keeps Pixelify on a clean pixel grid)."""
     base_target = self._ref_cap if self._ref_cap else max(6, self.height - 6)
-    target = max(5, base_target + CYR_SIZE_DELTA)
+    target = max(5, min(CYR_CAP_HEIGHT, base_target + CYR_SIZE_DELTA))
     best_size, best_diff = max(5, self.height - 4), 999
     for size in range(5, self.height + 7):
       face = _load_ttf(path, size)
@@ -480,7 +479,6 @@ class BmpFont():
     return result
 
   # ---------------------------------------------------------------- glyphs
-
   def _ttf_has(self, c: str) -> bool:
     if not self.fallback_font:
       return False
@@ -560,7 +558,6 @@ class BmpFont():
     return 8
 
   # ---------------------------------------------------------------- metrics
-
   @lru_cache()
   def _get_char_width(self, c: str) -> int:
     if c in self.chartable:
@@ -603,7 +600,6 @@ class BmpFont():
     return high, low, 8
 
   # ---------------------------------------------------------------- drawing
-
   def blit(self, string, surf, pos=(0, 0), color: Optional[str] = None, no_process=False):
     if not color:
       color = self.default_color
