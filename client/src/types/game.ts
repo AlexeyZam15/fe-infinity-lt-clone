@@ -20,6 +20,11 @@ export interface PortraitMetadata {
   headgear?: string;
   facialHair?: string;
   accessories?: string;
+  // Нечеловеческие признаки (есть не у всех портретов — старые human-портреты
+  // этих полей не имеют; раса в таком случае выводится из описаний персонажа)
+  species?: string;
+  skinColor?: string;
+  distinctiveFeatures?: string;
   blinkingOffset: [number, number];
   smilingOffset: [number, number];
 }
@@ -43,6 +48,9 @@ export interface CharacterIdea {
   [key: string]: any;
 }
 
+// [Usable, Starting Exp, Max Exp]. Ранги: E=1, D=31, C=71, B=121, A=181, S=251
+export type WeaponExperienceTuple = [boolean | number, number, number];
+
 export interface UnitData {
   nid: string;
   name?: string;
@@ -54,9 +62,13 @@ export interface UnitData {
   variant?: string | null;
   starting_items?: [string, boolean][];
   starting_skills?: string[];
+  learned_skills?: string[];
   tags?: string[];
-  bases?: any;
-  growths?: any;
+  bases?: Record<string, number>;
+  growths?: Record<string, number>;
+  stat_cap_modifiers?: Record<string, number>;
+  wexp_gain?: Record<string, WeaponExperienceTuple>;
+  affinity?: string | null;
   [key: string]: any;
 }
 
@@ -67,10 +79,14 @@ export interface Character {
   introducedInChapter?: number;
 }
 
+// ⚠️ Сервер исторически хранит {name, role}, клиентские записи — {characterNid,
+// firstName, chapter, cause}. Все поля опциональны, резолв tolerant.
 export interface DeadCharacterRecord {
-  characterNid: string;
-  firstName: string;
-  chapter: number;
+  characterNid?: string;
+  firstName?: string;
+  name?: string;
+  role?: string;
+  chapter?: number;
   cause?: string;
 }
 
@@ -118,12 +134,20 @@ export interface Game {
 // Chapter & Level
 // ============================================================================
 
+export interface EnemyFactionInfo {
+  nid: string;
+  name: string;
+  desc?: string;
+  icon_nid?: string;
+}
+
 export interface Chapter {
   number: number;
   title: string;
   level: Level;
   events: Event[];
   newCharacters?: Character[];
+  enemyFaction?: EnemyFactionInfo;
   idea?: any;
   tilemap?: any;
 }
@@ -179,6 +203,9 @@ export interface Unit {
   faction?: string;
   starting_items?: [string, boolean][];
   starting_skills?: string[];
+  name?: string;
+  desc?: string;
+  portrait_nid?: string;
 }
 
 export interface UnitGroup {
@@ -196,4 +223,36 @@ export interface Event {
   only_once: boolean;
   priority: number;
   _source: string[];
+}
+
+// ============================================================================
+// Class info & project roster (GET /game-roster)
+// ============================================================================
+
+export interface ClassInfo {
+  nid: string;
+  name: string;
+  desc?: string;
+  tier?: number;
+  movement_group?: string | null;
+  max_level?: number;
+  bases?: Record<string, number>;
+  growths?: Record<string, number>;
+  max_stats?: Record<string, number>;
+  wexp_gain?: Record<string, WeaponExperienceTuple>;
+  learned_skills?: [number, string][];
+  promotes_from?: string | string[] | null;
+  turns_into?: string[];
+  tags?: string[];
+  icon_nid?: string | null;
+  icon_index?: [number, number];
+}
+
+export interface GameRoster {
+  units: UnitData[];
+  classes: ClassInfo[];
+  // 🆕 Метаданные ФАКТИЧЕСКИХ портретов из units.json (originalName → metadata).
+  // Лечит рассинхрон: БД-снапшот portraitMetadata устаревает после переназначения
+  // портрета в редакторе/починке, а units.json — источник правды, как и для игры.
+  portraits?: Record<string, PortraitMetadata>;
 }

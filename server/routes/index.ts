@@ -17,6 +17,7 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
     // Only process POST/PUT requests that might contain API key data
     if (ctx.request.method === "POST" || ctx.request.method === "PUT") {
       const body = await ctx.request.body().value;
+
       // Check if the request includes API keys
       if (body && typeof body === "object") {
         // Handle OpenAI API key
@@ -26,7 +27,8 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
         }
         // Handle Anthropic API key
         if (
-          body.anthropicApiKey && typeof body.anthropicApiKey === "string"
+          body.anthropicApiKey &&
+          typeof body.anthropicApiKey === "string"
         ) {
           setApiKey(body.anthropicApiKey);
           delete body.anthropicApiKey;
@@ -139,6 +141,10 @@ export async function handleRequest(req: Request): Promise<Response> {
   } else if (req.method === "GET" && /^\/games\/[^/]+$/.test(url.pathname)) {
     const { handleGetGame } = await import("./get-game.ts");
     response = await handleGetGame(req);
+  } else if (req.method === "GET" && url.pathname === "/game-roster") {
+    // 🆕 Ростер проекта: units.json + classes.json для расширенных карточек юнитов
+    const { handleGetGameRoster } = await import("./get-game-roster.ts");
+    response = await handleGetGameRoster(req);
   } else if (
     req.method === "GET" && url.pathname === "/test-similarity-search"
   ) {
@@ -173,9 +179,7 @@ export async function handleRequest(req: Request): Promise<Response> {
   } else if (
     req.method === "POST" && url.pathname === "/draft-chapter-idea"
   ) {
-    const { handleDraftChapterIdea } = await import(
-      "./draft-chapter-idea.ts"
-    );
+    const { handleDraftChapterIdea } = await import("./draft-chapter-idea.ts");
     response = await handleDraftChapterIdea(req);
   } else if (
     req.method === "POST" && url.pathname === "/regenerate-current-chapter"
@@ -228,7 +232,7 @@ export async function handleRequest(req: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
       });
     }
-  // 🆕 NEW: Serve portrait PNG files
+  // 🆕 NEW: Serve portrait PNG files (включая class icons через ?klass=)
   } else if (
     req.method === "GET" && url.pathname.startsWith("/portraits/")
   ) {

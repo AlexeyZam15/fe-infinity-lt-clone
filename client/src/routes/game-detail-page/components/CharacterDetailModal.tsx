@@ -10,15 +10,32 @@ import {
   Target,
   Crown,
   Users,
+  BookOpen,
+  Quote,
+  Activity,
+  ScrollText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { Character, DeadCharacterRecord } from "@/types/game";
+import type {
+  Character,
+  DeadCharacterRecord,
+  ClassInfo,
+} from "@/types/game";
 import PortraitImage from "@/components/ui/portrait-image";
+import {
+  STAT_KEYS,
+  getUsableWeaponRanks,
+  prettifyNid,
+  inferRace,
+  tierLabel,
+  chapterLabel,
+} from "@/lib/unit-display";
 
 interface CharacterDetailModalProps {
   character: Character;
   deadRecord?: DeadCharacterRecord;
   isProtagonist?: boolean;
+  classInfo?: ClassInfo;
   onClose: () => void;
   getPortraitUrl: (character: Character) => string;
 }
@@ -27,14 +44,26 @@ export default function CharacterDetailModal({
   character,
   deadRecord,
   isProtagonist,
+  classInfo,
   onClose,
   getPortraitUrl,
 }: CharacterDetailModalProps) {
   const { characterIdea, unitData, portraitMetadata } = character;
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
-
   const portraitUrl = getPortraitUrl(character);
+
+  const race = inferRace(character);
+  const affinity = unitData?.affinity || characterIdea?.affinity;
+  const isNonCombat =
+    characterIdea?.firstSeenAs === "non-playable character";
+  const showStats = !isNonCombat && !!unitData?.bases;
+  const weaponRanks = getUsableWeaponRanks(unitData?.wexp_gain);
+  const inGameDesc = unitData?.desc || characterIdea?.inGameDescription;
+  const allSkills = [
+    ...(unitData?.starting_skills ?? []),
+    ...(unitData?.learned_skills ?? []),
+  ];
 
   return (
     <div
@@ -42,7 +71,7 @@ export default function CharacterDetailModal({
       onClick={onClose}
     >
       <div
-        className="relative bg-card rounded-xl shadow-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto border animate-in zoom-in-95 duration-150"
+        className="relative bg-card rounded-xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto border animate-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         <Button
@@ -72,13 +101,11 @@ export default function CharacterDetailModal({
                 containerClassName="w-full"
                 className="w-full"
               />
-
               {isProtagonist && !isDead && (
                 <div className="absolute top-2 left-2 bg-yellow-500 text-white rounded-full p-1.5 shadow-lg">
                   <Crown className="h-5 w-5" />
                 </div>
               )}
-
               {isDead && (
                 <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
                   <div className="flex flex-col items-center">
@@ -108,7 +135,7 @@ export default function CharacterDetailModal({
               {unitData?.klass && (
                 <p className="text-sm text-muted-foreground flex items-center justify-center gap-1 mt-1">
                   <Sword className="h-3 w-3" />
-                  {unitData.klass}
+                  {classInfo?.name ?? unitData.klass}
                   {unitData.level !== undefined &&
                     unitData.level !== null && (
                       <span className="text-xs">(Lv. {unitData.level})</span>
@@ -119,6 +146,11 @@ export default function CharacterDetailModal({
                 <p className="text-xs text-muted-foreground flex items-center justify-center gap-1 mt-1">
                   <Shield className="h-3 w-3" />
                   {unitData.faction}
+                </p>
+              )}
+              {character.introducedInChapter !== undefined && (
+                <p className="text-[10px] text-muted-foreground mt-2">
+                  Introduced in {chapterLabel(character.introducedInChapter)}
                 </p>
               )}
             </div>
@@ -132,7 +164,9 @@ export default function CharacterDetailModal({
                   <Skull className="h-4 w-4 text-red-500 shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm font-semibold text-red-500">
-                      Fallen in Chapter {deadRecord?.chapter}
+                      {deadRecord?.chapter !== undefined
+                        ? `Fallen in Chapter ${deadRecord.chapter}`
+                        : "Fallen in battle"}
                     </p>
                     {deadRecord?.cause && (
                       <p className="text-xs text-muted-foreground mt-1">
@@ -152,10 +186,10 @@ export default function CharacterDetailModal({
                       characterIdea.firstSeenAs === "ally"
                         ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30"
                         : characterIdea.firstSeenAs === "boss"
-                        ? "bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30"
-                        : characterIdea.firstSeenAs === "enemy non-boss"
-                        ? "bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30"
-                        : "bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/30"
+                          ? "bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30"
+                          : characterIdea.firstSeenAs === "enemy non-boss"
+                            ? "bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30"
+                            : "bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/30"
                     }`}
                   >
                     {characterIdea.firstSeenAs.toUpperCase()}
@@ -165,12 +199,18 @@ export default function CharacterDetailModal({
                       {characterIdea.role}
                     </span>
                   )}
+                  {unitData?.tags?.includes("Boss") && (
+                    <span className="inline-block px-2.5 py-1 text-xs font-bold rounded-full bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30">
+                      BOSS
+                    </span>
+                  )}
                 </div>
               </Section>
             )}
 
             <Section title="Character" icon={<User className="h-4 w-4" />}>
               <InfoGrid>
+                {race && <InfoItem label="Race" value={race} />}
                 <InfoItem
                   label="Gender"
                   value={portraitMetadata?.gender || characterIdea?.gender}
@@ -179,15 +219,29 @@ export default function CharacterDetailModal({
                   label="Age"
                   value={portraitMetadata?.age || characterIdea?.age}
                 />
-                {characterIdea?.personality && (
+                {affinity && <InfoItem label="Affinity" value={affinity} />}
+                {portraitMetadata?.skinColor && (
+                  <InfoItem label="Skin" value={portraitMetadata.skinColor} />
+                )}
+                {characterIdea?.classDirection && (
                   <InfoItem
-                    label="Personality"
-                    value={characterIdea.personality}
-                    highlight
+                    label="Class direction"
+                    value={characterIdea.classDirection}
                   />
                 )}
               </InfoGrid>
             </Section>
+
+            {characterIdea?.personality && (
+              <Section
+                title="Personality"
+                icon={<Sparkles className="h-4 w-4" />}
+              >
+                <p className="text-sm text-foreground/90 leading-relaxed italic">
+                  {characterIdea.personality}
+                </p>
+              </Section>
+            )}
 
             {portraitMetadata && (
               <Section title="Appearance" icon={<Palette className="h-4 w-4" />}>
@@ -202,7 +256,11 @@ export default function CharacterDetailModal({
                     <InfoItem label="Eyes" value={portraitMetadata.eyeColor} />
                   )}
                   {portraitMetadata.clothing && (
-                    <InfoItem label="Clothing" value={portraitMetadata.clothing} highlight />
+                    <InfoItem
+                      label="Clothing"
+                      value={portraitMetadata.clothing}
+                      highlight
+                    />
                   )}
                   {portraitMetadata.headgear && (
                     <InfoItem label="Headgear" value={portraitMetadata.headgear} />
@@ -211,9 +269,41 @@ export default function CharacterDetailModal({
                     <InfoItem label="Facial hair" value={portraitMetadata.facialHair} />
                   )}
                   {portraitMetadata.accessories && (
-                    <InfoItem label="Accessories" value={portraitMetadata.accessories} />
+                    <InfoItem
+                      label="Accessories"
+                      value={portraitMetadata.accessories}
+                    />
+                  )}
+                  {portraitMetadata.distinctiveFeatures && (
+                    <InfoItem
+                      label="Distinctive features"
+                      value={portraitMetadata.distinctiveFeatures}
+                      highlight
+                    />
                   )}
                 </InfoGrid>
+              </Section>
+            )}
+
+            {characterIdea?.physicalDescription && (
+              <Section
+                title="Physical Description"
+                icon={<ScrollText className="h-4 w-4" />}
+              >
+                <p className="text-sm text-foreground/90 leading-relaxed">
+                  {characterIdea.physicalDescription}
+                </p>
+              </Section>
+            )}
+
+            {inGameDesc && (
+              <Section
+                title="In-Game Description"
+                icon={<Quote className="h-4 w-4" />}
+              >
+                <p className="text-sm text-muted-foreground italic border-l-2 border-muted-foreground/30 pl-3">
+                  {inGameDesc}
+                </p>
               </Section>
             )}
 
@@ -241,27 +331,101 @@ export default function CharacterDetailModal({
               </Section>
             )}
 
-            {(unitData?.starting_skills?.length ||
-              unitData?.starting_items?.length) && (
-              <Section title="Combat" icon={<Sword className="h-4 w-4" />}>
-                {unitData?.starting_skills &&
-                  unitData.starting_skills.length > 0 && (
-                    <div className="mb-3">
-                      <p className="text-xs font-medium text-muted-foreground mb-1.5">
-                        Skills
-                      </p>
+            {classInfo && (
+              <Section title="Class" icon={<BookOpen className="h-4 w-4" />}>
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-sm font-semibold">
+                      {classInfo.name}
+                    </span>
+                    {tierLabel(classInfo.tier) && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-medium">
+                        {tierLabel(classInfo.tier)}
+                      </span>
+                    )}
+                    {classInfo.movement_group && (
+                      <span className="text-xs text-muted-foreground">
+                        {classInfo.movement_group}
+                      </span>
+                    )}
+                  </div>
+                  {classInfo.desc && (
+                    <p className="text-xs text-muted-foreground whitespace-pre-line">
+                      {classInfo.desc}
+                    </p>
+                  )}
+                  {classInfo.turns_into && classInfo.turns_into.length > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Promotes to:{" "}
+                      {classInfo.turns_into.map(prettifyNid).join(", ")}
+                    </p>
+                  )}
+                  {classInfo.learned_skills &&
+                    classInfo.learned_skills.length > 0 && (
                       <div className="flex flex-wrap gap-1">
-                        {unitData.starting_skills.map((skill, i) => (
+                        {classInfo.learned_skills.map(([lvl, skill], i) => (
                           <span
                             key={i}
                             className="px-2 py-0.5 text-xs bg-purple-500/10 text-purple-700 dark:text-purple-300 rounded border border-purple-500/20"
                           >
-                            {skill}
+                            Lv{lvl} {prettifyNid(skill)}
                           </span>
                         ))}
                       </div>
+                    )}
+                </div>
+              </Section>
+            )}
+
+            {showStats && (
+              <Section title="Stats" icon={<Activity className="h-4 w-4" />}>
+                <StatsGrid
+                  bases={unitData!.bases!}
+                  growths={unitData?.growths}
+                  basesTitle="Base stats"
+                  growthsTitle="Growth rates"
+                />
+              </Section>
+            )}
+
+            {weaponRanks.length > 0 && (
+              <Section
+                title="Weapon Proficiency"
+                icon={<Sword className="h-4 w-4" />}
+              >
+                <div className="flex flex-wrap gap-1.5">
+                  {weaponRanks.map(({ weapon, rank }) => (
+                    <span
+                      key={weapon}
+                      className="px-2 py-0.5 text-xs rounded border bg-background font-medium"
+                    >
+                      {weapon}{" "}
+                      <span className="font-bold text-primary">{rank}</span>
+                    </span>
+                  ))}
+                </div>
+              </Section>
+            )}
+
+            {(allSkills.length > 0 || unitData?.starting_items?.length) && (
+              <Section title="Combat" icon={<Sword className="h-4 w-4" />}>
+                {allSkills.length > 0 && (
+                  <div className="mb-3">
+                    <p className="text-xs font-medium text-muted-foreground mb-1.5">
+                      Skills
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {allSkills.map((skill, i) => (
+                        <span
+                          key={i}
+                          className="px-2 py-0.5 text-xs bg-purple-500/10 text-purple-700 dark:text-purple-300 rounded border border-purple-500/20"
+                        >
+                          {prettifyNid(skill)}
+                        </span>
+                      ))}
                     </div>
-                  )}
+                  </div>
+                )}
                 {unitData?.starting_items &&
                   unitData.starting_items.length > 0 && (
                     <div>
@@ -269,23 +433,35 @@ export default function CharacterDetailModal({
                         Starting Items
                       </p>
                       <div className="flex flex-wrap gap-1">
-                        {unitData.starting_items.map(
-                          ([itemName, equipped], i) => (
-                            <span
-                              key={i}
-                              className={`px-2 py-0.5 text-xs rounded border ${
-                                equipped
-                                  ? "bg-green-500/10 text-green-700 dark:text-green-300 border-green-500/20"
-                                  : "bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20"
-                              }`}
-                            >
-                              {itemName} {equipped && "✓"}
-                            </span>
-                          )
-                        )}
+                        {unitData.starting_items.map(([itemName, droppable], i) => (
+                          <span
+                            key={i}
+                            className={`px-2 py-0.5 text-xs rounded border ${
+                              droppable
+                                ? "bg-green-500/10 text-green-700 dark:text-green-300 border-green-500/20"
+                                : "bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20"
+                            }`}
+                          >
+                            {prettifyNid(itemName)} {droppable && "(drop)"}
+                          </span>
+                        ))}
                       </div>
                     </div>
                   )}
+              </Section>
+            )}
+
+            {characterIdea?.deathQuote && (
+              <Section title="Death Quote" icon={<Quote className="h-4 w-4" />}>
+                <blockquote
+                  className={`text-sm italic border-l-2 pl-3 ${
+                    isDead
+                      ? "border-red-500/60 text-red-600 dark:text-red-400"
+                      : "border-muted-foreground/30 text-muted-foreground"
+                  }`}
+                >
+                  “{characterIdea.deathQuote}”
+                </blockquote>
               </Section>
             )}
 
@@ -352,6 +528,45 @@ function InfoItem({
         }`}
       >
         {value}
+      </div>
+    </div>
+  );
+}
+
+function StatsGrid({
+  bases,
+  growths,
+  basesTitle,
+  growthsTitle,
+}: {
+  bases: Record<string, number>;
+  growths?: Record<string, number>;
+  basesTitle: string;
+  growthsTitle: string;
+}) {
+  return (
+    <div>
+      <div className="flex items-center justify-between text-[10px] uppercase tracking-wide text-muted-foreground font-medium mb-1.5">
+        <span>{basesTitle}</span>
+        {growths && <span>{growthsTitle} (%)</span>}
+      </div>
+      <div className="grid grid-cols-5 gap-1.5">
+        {STAT_KEYS.filter((k) => typeof bases[k] === "number").map((k) => (
+          <div
+            key={k}
+            className="rounded border bg-background px-1.5 py-1 text-center"
+          >
+            <div className="text-[9px] uppercase text-muted-foreground font-medium">
+              {k}
+            </div>
+            <div className="text-sm font-bold">{bases[k]}</div>
+            {growths && typeof growths[k] === "number" && (
+              <div className="text-[9px] text-muted-foreground">
+                {growths[k]}%
+              </div>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   );

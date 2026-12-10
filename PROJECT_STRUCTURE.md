@@ -40,8 +40,9 @@ client/
 │   │           ├── WorldLorePanel.tsx           # World & Lore: мир, предыстория, plot directions, заметки, музыка
 │   │           ├── ConfirmDialogs.tsx           # Диалоги подтверждения (delete, regenerate)
 │   │           ├── FixGameBugsDialog.tsx        # Диалог автопочинки через AI
-│   │           ├── CharactersPanel.tsx          # Галерея персонажей с группировкой и резолвом портретов
-│   │           └── CharacterDetailModal.tsx     # Детальный просмотр персонажа
+│   │           ├── CharactersPanel.tsx          # 🔑 7 секций (герои + Generic Forces + Other Units), ростер всех юнитов, гидратация из /game-roster
+│   │           ├── CharacterDetailModal.tsx     # 🔑 Расширенная карточка: раса, внешность, лор, класс, статы, ранги оружия, death quote
+│   │           └── UnitDetailModal.tsx          # 🆕 Модалка дженерика/юнита без профиля: класс, фракция, ×N, статы класса
 │   ├── components/
 │   │   ├── ui/
 │   │   │   ├── games-grid.tsx                   # Сетка карточек игр (+ incomplete с 2 статусами)
@@ -58,9 +59,10 @@ client/
 │   │   ├── use-generation-progress.ts           # useGenerationProgress + useGameCreationProgress (polling 1s)
 │   │   ├── use-portrait-frame.ts                # Хук размеров фрейма портрета (HEAD)
 │   │   ├── asset-path.ts                        # Функции путей к ассетам
+│   │   ├── unit-display.ts                      # 🆕 🔑 Хелперы юнитов: ранги оружия E–S, inferRace, classPortraitUrl, prettifyNid, isObstacleKlass
 │   │   └── game-ideas.ts                        # Пресеты игровых идей
 │   ├── types/
-│   │   └── game.ts                              # Game, WorldSummary (+ *_translated), initialGameIdea (+ *_translated), Event._source
+│   │   └── game.ts                              # Game, WorldSummary, ClassInfo, GameRoster, EnemyFactionInfo, WeaponExperienceTuple, tolerant DeadCharacterRecord
 │   ├── App.tsx
 │   └── main.tsx
 ├── package.json
@@ -78,8 +80,10 @@ client/
 | `WorldLorePanel.tsx` | Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
 | `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
 | `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (resume из pending-кэша **и** per-call LLM-кэша) |
-| `CharactersPanel.tsx` | 5 секций (Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀), резолв портретов через `unitData.portrait_nid` → `characterIdea.firstName` → `portraitMetadata.originalName` |
-| `CharacterDetailModal.tsx` | Портрет, статистика, firstSeenAs, death quote |
+| `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName` |
+| `CharacterDetailModal.tsx` | Раса (species/inferRace), кожа, особые приметы, affinity, personality, physicalDescription, in-game description, backstory, класс (desc/tier/promotes/skills), статы bases+growths, ранги оружия E–S, death quote, introducedInChapter |
+| `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
+| `unit-display.tsx` | Общие хелперы: `prettifyNid`, `STAT_KEYS`, `getUsableWeaponRanks`, `inferRace`, `isObstacleKlass`, `classPortraitUrl`/`unitPortraitUrl`, `levelRangeLabel`, `chapterLabel`, `tierLabel`, `teamLabel` |
 | `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />` |
 | `chapter-generator-loader.tsx` | `mode="game"` — 8 шагов, `mode="chapter"` — 17 шагов; индекс клампится в `[0, steps.length-1]` |
 
@@ -125,9 +129,10 @@ server/
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
 │
 ├── routes/
-│   ├── index.ts                            # Главный роутер
+│   ├── index.ts                            # Главный роутер (+ /game-roster)
 │   ├── create-game.ts                      # POST /create-game, POST /resume-game (+ checkpoint'ы, прогресс, ошибки)
-│   ├── get-portrait.ts                     # GET /portraits/:name?unitNid=X (серверный кроп 96×80)
+│   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (кроп 96×80) + ?klass=X (class icons 80×72 из icons80)
+│   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
 │   ├── generate-next-chapter.ts            # POST /generate-next-chapter
 │   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter (снос уровня/событий/stub/suspend → createNextChapter)
 │   ├── draft-chapter-idea.ts               # POST /draft-chapter-idea (ChapterIdea + displayTranslation, feedback)
@@ -204,7 +209,7 @@ server/
 │       └── convert-ai-event-to-event.ts
 │
 ├── portrait-processing/                    # Обработка портретов
-│   ├── all-portrait-options.ts             # 🔑 PortraitMetadata[] (ИСТОЧНИК ПРАВДЫ)
+│   ├── all-portrait-options.ts             # 🔑 PortraitMetadata[] (ИСТОЧНИК ПРАВДЫ; + индекс для /game-roster)
 │   ├── process-all-portraits.ts / gen-portrait-metadata.ts
 │   ├── replace-background-color-in-portraits.ts / auto-frame-portrait.ts
 │   ├── save-vectors-for-all-portraits.ts / write-all-portrait-options.ts
@@ -228,7 +233,7 @@ server/
 │   └── seed-data/                          # Seed data (исходники для git)
 │
 ├── data/                                   # Runtime данные и checkpoint'ы
-│   ├── portrait-checkpoints/portrait-metadata.json (125 KB)
+│   ├── portrait-checkpoints/portrait-metadata.json (125 KB; + fallback-индекс для /game-roster)
 │   ├── pending-chapters/                   # <gameNid>.json — кэш готовой главы (post-genChapter)
 │   └── llm-cache/                          # Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
 │
@@ -256,10 +261,11 @@ server/
 │       └── append-units.ts
 │
 ├── types/
-│   ├── game.ts / chapter.ts / dead-character-record.ts
+│   ├── game.ts / chapter.ts / dead-character-record.ts   # ⚠️ DeadCharacterRecord сервера = {name, role}
 │   ├── fe8-class.ts                        # FE8ClassSchema + FE8ClassToLTNidMap
 │   ├── events/event.ts                     # _source + _source_original + _translations
-│   ├── character/character.ts
+│   ├── character/character.ts / unit-data.ts             # UnitData: bases/growths/wexp_gain/affinity
+│   ├── level.ts                            # Level.units: дженерики несут klass/faction/level/items
 │   └── portraits/portrait-metadata.ts
 │
 ├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.)
@@ -271,7 +277,7 @@ server/
 │   ├── remove-existing-game.ts
 │   └── formatting/replace-bad-characters.ts
 │
-└── assets/                                 # portraits, generic-portraits, maps, music, items, tilesets, …
+└── assets/                                 # portraits, generic-portraits (Man1..3/OldMan1/Woman1..2 — жители!), maps, music, items, tilesets, …
                                             # ⚠️ кириллического TTF здесь НЕТ — единственный источник шрифта: *.ltproj/resources/fonts/
 ```
 
@@ -712,10 +718,16 @@ def _has_cyrillic(s: str) -> bool:
 - `Copy-Item` **сохраняет LastWriteTime источника** — mtime файла ≠ время установки (археология по датам врёт).
 - GitHub API без токена: 60 запросов/час на IP; `skip … (API limit?)` → подождать час или задать `$env:GITHUB_TOKEN`.
 - Диагностика — одним блоком PowerShell с выводом в один txt (`font-diag.txt`) и `Invoke-Item`.
+- **`@() | ConvertTo-Json` возвращает `$null`** (пустой массив через pipe не даёт вывода) → последующий
+  `[Regex]::Replace($null, …)` падает с «Значение не может быть неопределенным. Имя параметра: input» и роняет весь
+  try-блок дампа. Хелперы форматирования JSON обязаны иметь null-guard.
+- **PS 5.1 `ConvertTo-Json` эскейпит не-ASCII в `\uXXXX`** — кириллица в дампе нечитаема. Разэскейп:
+  `[Regex]::Replace($json, '\\u([0-9a-fA-F]{4})', { param($m) [char][Convert]::ToInt32($m.Groups[1].Value, 16) })`
+  (scriptblock как MatchEvaluator работает и в 5.1, и в 7).
 
 ---
 
-## 🎨 Портреты: два конвейера
+## 🎨 Портреты: конвейеры и class icons
 
 ### Конвейер 1: Генерация портретов (build-time)
 
@@ -761,13 +773,44 @@ server/routes/get-portrait.ts
 **Почему так:** Lex Talionis использует атласы 128×112 (main, blink, talk, smile), но показывает область 96×80 из
 левого верхнего угла. Сервер повторяет это кропом, чтобы сайт показывал ровно то же, что и игра.
 
+### Конвейер 3: Class icons — лица дженериков (как в движке)
+
+У дженериков **нет `portrait_nid`**. Движок (`lt-maker-fork/app/engine/icons.py::get_portrait`) берёт им
+**иконку класса** из `resources/icons80`:
+
+```python
+# icons.py (упрощённо)
+image = RESOURCES.portraits.get(unit.portrait_nid)
+if not image:  # Generic class portrait
+    klass = DB.classes.get(unit.klass)
+    image = RESOURCES.icons80.get(klass.icon_nid)
+    image = engine.subsurface(image.image, (klass.icon_index[0] * 80, klass.icon_index[1] * 72, 80, 72))
+```
+
+Сервер повторяет это в `get-portrait.ts` (ветка `?klass=`):
+
+```text
+GET /portraits/_class.png?klass=Soldier&project=_spore-to-warlord.ltproj&v=T
+ 1. loadClassIcons(project): classes.json → Map<nid, {icon_nid, icon_index}>; кэш по mtime файла
+ 2. findClassIconFile: скан ВСЕХ *.ltproj (запрошенный проект — первым) → resources/icons80/<icon_nid>.png
+ 3. Кроп imagescript: (icon_index[0]*80, icon_index[1]*72, 80, 72); единичная иконка ≤80×72 с индексом (0,0) — как есть
+ 4. ETag + 304 + no-cache (общая servePng с обычными портретами); не найдено → прозрачный 1×1 (404)
+```
+
+- Именование листов: `Generic_Portrait_<ClassNid>` (`class_import.py`: `icon_nid = 'Generic_Portrait_%s' % nid`).
+  **Имена могут содержать пробелы/скобки** — например, Mage имеет `icon_nid: "Generic_Portrait_Mage (1)"`; имя файла
+  используется как есть (encodeURIComponent только в URL).
+- Клиент строит URL через `classPortraitUrl(klass, game.directory, sessionVersion)` из `unit-display.ts`.
+- ⚠️ `server/assets/generic-portraits/` (`Man1..3`, `OldMan1`, `Woman1..2`) — это портреты **жителей** (villager
+  dialogues), а НЕ лица классов. Лица дженериков — только icons80.
+
 ### Приоритет имён портретов на клиенте (CharactersPanel.tsx)
 
 ```typescript
 function getPortraitUrl(character: Character): string {
   const unitNid = character.unitData?.nid || character.characterIdea?.firstName;
   const portraitName =
-    character.unitData?.portrait_nid ||           // 1. Источник правды (из units.json)
+    character.unitData?.portrait_nid ||           // 1. Источник правды (после гидратации — живой units.json)
     character.characterIdea?.firstName ||          // 2. Fallback по имени персонажа
     character.portraitMetadata?.originalName ||    // 3. Fallback из AI БД
     character.unitData?.nid ||                     // 4. Последний fallback
@@ -779,6 +822,127 @@ function getPortraitUrl(character: Character): string {
 
 **`?unitNid=`** — сервер читает `units.json` и находит реальное имя файла, если клиентская БД устарела.
 **`?v=timestamp`** — cache-busting (`sessionVersion = Date.now()` при монтировании).
+**Гидратация** (см. раздел «🪖 Ростер всех юнитов») дополнительно обновляет `unitData` и `portraitMetadata` персонажа
+живыми данными проекта, чтобы Appearance всегда описывал фактически показываемое лицо.
+
+---
+
+## 🪖 Ростер всех юнитов: Generic Forces, Other Units и гидратация
+
+Страница игры показывает **всех используемых юнитов**, а не только персонажей с профилями: именованные герои +
+дженерики (солдаты/лучники/маги…) + именованные юниты уровней без профиля.
+
+### Источники данных
+
+| Источник | Что содержит | Особенность |
+|----------|--------------|-------------|
+| БД `game.chapters[].level.units` | ВСЕ юниты каждой главы | Дженерики: `generic: true`, `klass`, `faction`, `level`, `team`, `starting_items`, `ai`. Именованные: только `nid`/`team`/позиция (без klass/статов) |
+| БД `game.characters[]` | Профили (characterIdea + unitData + portraitMetadata) | ⚠️ Снапшот на момент генерации — может расходиться с units.json |
+| БД `chapters[].enemyFaction` | nid / name / desc фракции главы | Подпись фракции у дженериков |
+| `GET /game-roster?directory=X` | Живые `units.json` + `classes.json` + метаданные фактических портретов | `units.json` — источник правды для portrait_nid/klass/статов (как для игры) |
+
+### GET /game-roster (`server/routes/get-game-roster.ts`)
+
+```text
+GET /game-roster?directory=_spore-to-warlord.ltproj
+→ {
+    success: true,
+    units:    UnitData[],          // полный units.json
+    classes:  ClassInfo[],         // classes.json, урезанный до UI-полей:
+                                   // nid, name, desc, tier, movement_group, max_level,
+                                   // bases, growths, max_stats, wexp_gain, learned_skills,
+                                   // promotes_from, turns_into, tags, icon_nid, icon_index
+    portraits: Record<string, PortraitMetadata>   // только для portrait_nid, реально используемых в units.json
+  }
+```
+
+- **Валидация `directory`:** заканчивается на `.ltproj`, без `..`, `/`, `\` (anti-traversal).
+- **Индекс метаданных портретов** (`getPortraitMetadataIndex`, кэш на процесс): сначала checkpoint
+  `data/portrait-checkpoints/portrait-metadata.json` (массив или объект; может содержать кастомные/monster-портреты),
+  затем `all-portrait-options.ts` (**источник правды — перекрывает checkpoint**). В ответ попадают только записи для
+  фактических `portrait_nid` из units.json (fallback — `nid` юнита) — маленький ответ вместо всего индекса.
+- Зачем: в БД у именованных юнитов уровней нет klass/статов, у дженериков вообще нет UnitData — их «профиль»
+  строится из данных класса; а portraitMetadata в БД устаревает после переназначения портрета.
+- Запрос выполняется один раз на страницу (`useEffect` c deps `[game.directory, chapters.length]`), отказ
+  **не фатален**: дженерики всё равно покажутся (class icons сервер резолвит сам), просто без class-инфо/гидратации.
+
+### Агрегация в `CharactersPanel.tsx`
+
+- **`genericGroups`:** из `chapters[].level.units`, только `generic && klass && !isObstacleKlass(klass)`.
+  Ключ группы = `klass|faction|team`; накапливаются `count` (×N), `levels[]` (→ Lv. X–Y), `chapters[]`,
+  union `starting_items`, union `ai`. Сортировка: count desc, затем klass.
+- **`isObstacleKlass`:** `/^(wall|snag)\d*$/i` — технические юниты уровня (Wall25, Snag20) в ростер не попадают.
+- **`extraUnits`:** именованные юниты уровней (`!generic`), чей nid **не** входит в `game.characters`;
+  UnitData берётся из `roster.units`, главы появления трекаются.
+- **Поиск** матчит также klass/faction групп и nid/klass extra-юнитов; **gender-фильтр применяется только к
+  персонажам** (у дженериков пола нет).
+- Заголовок: `(N total · M troops · Lord · K fallen)`.
+- Пустое состояние — только если нет ни персонажей, ни групп, ни extra-юнитов.
+
+### `UnitDetailModal.tsx` (клик по дженерику / extra-юниту)
+
+| Блок | Содержимое |
+|------|-----------|
+| Шапка | Портрет (class icon 80×72 или портрет юнита), ×N badge, TEAM badge (player/enemy/allied), Lv. X–Y |
+| Overview | «N identical units on the battlefield», чипы глав (`Prologue` / `Ch. N`), фракция (name + desc из `chapter.enemyFaction`) |
+| Description | `unitData.desc` или `classInfo.desc` |
+| Class | name, tier (Special/Base class/Promoted), movement group, promotes to, learned skills (`Lv1 Canto`) |
+| Stats | Именованный: реальные bases+growths. Дженерик: **Class bases (Lv 1) / Class growths** + пометка «Generic units auto-level from these class bases» |
+| Weapon Proficiency | Ранги из `unitData.wexp_gain ?? classInfo.wexp_gain` |
+| Equipment | Union предметов группы (droppable — зелёным «(drop)») |
+| AI Behavior | Уникальные ai группы («Attack», «Guard», …) |
+| Футер | Class nid / Unit nid |
+
+### Гидратация персонажей (fix рассинхрона БД ↔ units.json)
+
+**Проблема:** `character.portraitMetadata` в БД — снапшот **на момент генерации**. Если портрет потом переназначили
+(редактор / repair / monster-portraits), `units.json` обновляется, а БД нет → картинка (резолвится через units.json)
+и Appearance (из БД) расходились. Реальный случай: Gorgutz — лицо `orc_portrait` (bald / dark eyes / tusks), а
+Appearance показывал метаданные старого `Lance (FE8 colours) {BatimaTheBat} [F2E]` (green hair / green eyes /
+green and gold armor).
+
+**Решение** (`hydratedCharacters` memo в `CharactersPanel`):
+
+```text
+для каждого персонажа:
+  liveUnit = roster.units.find(nid)                          // живой units.json
+  effectivePortraitNid = liveUnit?.portrait_nid || unitData.portrait_nid || nid
+  liveMeta = roster.portraits[effectivePortraitNid]          // метаданные ФАКТИЧЕСКОГО портрета
+  unitData        = { ...db.unitData, ...liveUnit }          // live побеждает (portrait_nid, klass, статы, items, desc)
+  portraitMetadata = liveMeta ?? db.portraitMetadata         // fallback на БД, если портрет кастомный и метаданных нет
+  characterIdea    — НЕ трогается (лор существует только в БД)
+```
+
+- **БД не изменяется** — канон для генерации остаётся там; гидратация только для отображения.
+- `selectedCharacterLive`: выбранный персонаж резолвится по nid из гидратированного массива (state мог сохранить
+  объект до загрузки ростера).
+- Побочный эффект (полезный): у Gorgutz появляется Race = Orc (из `species`), кожа olive green, клыки и т.д.
+- ⚠️ `characterIdea.physicalDescription` — это **лор персонажа**, он может не совпадать с артом (грок с лицом
+  матерого орка) — особенность подбора портрета при генерации, не баг отображения.
+
+### Раса: `species` → `inferRace` (`unit-display.ts`)
+
+1. `portraitMetadata.species` (orc/goblin/elf/…) — если есть, капитализируется.
+2. Иначе — keyword-scan по `physicalDescription + unitData.desc + inGameDescription + backstory + personality +
+   fullName` (word-boundary regex, порядок от специфичного к общему):
+   `hobgoblin → goblin → snotling → grot → squig → warboss/nob/mek/goff (→ Ork-подвиды) → ork → orc → ogryn → ogre →
+   troll → dwarf → elf → gnome → halfling → kobold → lizardman → dragonborn → demon → tiefling → vampire → werewolf →
+   beastkin → android → cyborg → automaton → robot → human`.
+3. Ничего не найдено → строка Race скрывается (лучше скрыть, чем соврать).
+
+Старые human-портреты полей `species/skinColor/distinctiveFeatures` не имеют — для них работает вывод из текстов
+(Gorgutz до гидратации → «Grot» из physicalDescription).
+
+### Ранги оружия (`getUsableWeaponRanks`)
+
+`wexp_gain[weapon] = [Usable, Starting Exp, Max Exp]`, Max всегда 251. Пороги (Lex Talionis / FE8):
+
+| Ранг | E | D | C | B | A | S |
+|------|---|---|---|---|---|---|
+| Exp ≥ | 1 | 31 | 71 | 121 | 181 | 251 |
+
+Показываются только usable-типы (`tuple[0]` truthy и `value > 0`), сортировка по value desc; `Default` пропускается.
+Citizen может иметь `[0, 0, 251]` (0 вместо false) — трактуется как unusable.
 
 ---
 
@@ -828,6 +992,7 @@ lt-maker-fork/
 │   ├── editor/main_editor.py                  # 🔑 Главное окно редактора (поддержка проектов без глав)
 │   ├── engine/
 │   │   ├── bmpfont.py                         # 🔑 Битмап-шрифт + авто-TTF-фоллбэк (кириллица, Pixelify Sans) + CYR_SIZE_DELTA/CYR_CAP_HEIGHT + baseline-калибровка + LT_FONT_DEBUG
+│   │   ├── icons.py                           # 🔑 get_portrait: generic → иконка класса из icons80 (80×72 по icon_index) — сервер повторяет в get-portrait.ts
 │   │   ├── dialog.py                          # 📦 Фасад: реэкспорт всех dialog-* модулей
 │   │   ├── dialog_box.py                      # 🔑 Dialog / DialogState / DynamicDialogWrapper + flow-автопагинация + широкие портретные боксы (pad 4px)
 │   │   ├── dialog_shorthand.py                # Препроцессинг диалогового текста (| → {w}{br}, \n → {br}, …)
@@ -858,14 +1023,15 @@ lt-maker-fork/
 ├── autosave_-.ltproj.bak.20261207-112016/     # Каталог-бэкап — установщик шрифта его НЕ трогает
 ├── *.ltproj/                                  # Сгенерированные игровые проекты
 │   ├── game_data/
-│   │   ├── units.json                         # 🔑 portrait_nid + klass (валидируется resolveKlassNid)
-│   │   ├── classes.json                       # 🔑 Источник правды для resolveKlassNid
+│   │   ├── units.json                         # 🔑 portrait_nid + klass (валидируется resolveKlassNid); источник правды для сайта через /game-roster
+│   │   ├── classes.json                       # 🔑 Источник правды для resolveKlassNid + icon_nid/icon_index для лиц дженериков
 │   │   ├── events.json                        # 🔑 _source (движок исполняет), _source_original, _translations
-│   │   ├── levels.json
+│   │   ├── levels.json                        # units уровней: дженерики с klass/faction/level/items
 │   │   ├── translations.json                  # UI-строки для text_funcs.translate (перевод из ENGINE_UI_STRINGS)
 │   │   └── ...
 │   └── resources/
-│       ├── portraits/
+│       ├── portraits/                         # Именованные портреты (копии выбранных + orc_portrait и т.п.)
+│       ├── icons80/                           # 🔑 Листы иконок классов Generic_Portrait_*.png — лица дженериков (кроп 80×72)
 │       └── fonts/
 │           ├── CyrillicFont.ttf               # 🔑 TTF-фоллбэк для кириллицы (сейчас: Pixelify Sans)
 │           ├── CyrillicFont.ttf.bak           # Самый ранний бэкап (79160 B) — никогда не затирается
@@ -874,7 +1040,8 @@ lt-maker-fork/
 ```
 
 **Важно:** когда пользователь переназначает портрет юниту в LT Maker, меняется `portrait_nid` в `units.json` — игра и
-сайт после этого используют новое имя файла.
+сайт после этого используют новое имя файла. Сайт дополнительно **гидратирует** `unitData` и `portraitMetadata`
+персонажа по фактическому `portrait_nid` (см. «🪖 Ростер всех юнитов»), поэтому Appearance не отстаёт от картинки.
 
 ### Проекты без глав (pre-prologue) — `app/editor/main_editor.py`
 
@@ -927,6 +1094,7 @@ lt-maker-fork/
 |--------|------|-------------|
 | `GET` | `/games` | Список всех игр |
 | `GET` | `/games/:nid` | Детали игры (+ `creationError`, если создание упало) |
+| `GET` | `/game-roster?directory=X.ltproj` | 🆕 Живой ростер проекта: `{ units: UnitData[], classes: ClassInfo[], portraits: Record<nid, PortraitMetadata> }` для расширенных карточек и гидратации |
 | `POST` | `/create-game` | Создание игры: `title`, `originalTitle`, `description`, `narrativeOverview`, `tone`, `targetLanguage` |
 | `POST` | `/resume-game` | Возобновление incomplete игры по `gameNid` (пропуск сохранённых checkpoint'ов) |
 | `POST` | `/generate-next-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage, nonlinear? }` |
@@ -944,6 +1112,7 @@ lt-maker-fork/
 | `POST` | `/repair-game` | AI-автопочинка багов |
 | `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json (UI + ENGINE_UI_STRINGS + overrides) |
 | `GET` | `/portraits/:name?unitNid=X&v=T` | Кроп атласа 128×112 → 96×80 с резолвом через units.json |
+| `GET` | `/portraits/_class.png?klass=X&project=Y.ltproj&v=T` | 🆕 Лицо дженерика: иконка класса из icons80, кроп 80×72 по icon_index (как `icons.py::get_portrait`) |
 
 ### Progress
 
@@ -954,7 +1123,13 @@ lt-maker-fork/
 
 ---
 
-## 🎯 GET /portraits/:name — детальная логика
+## 🎯 GET /portraits — детальная логика
+
+**Ветка 0 (class icons):** если есть query `?klass=` — резолв иконки класса (см. «Конвейер 3»): classes.json проекта
+(кэш по mtime) → `icon_nid`/`icon_index` → лист `resources/icons80/<icon_nid>.png` (скан всех проектов, запрошенный
+первым) → кроп `(idx0*80, idx1*72, 80, 72)` → ETag/304. Не найдено → прозрачный 1×1.
+
+Именованные портреты:
 
 1. **Резолв имени файла:** по `unitNid` читает `lt-maker-fork/*/game_data/units.json` → `portrait_nid`; иначе имя из
    URL.
@@ -966,6 +1141,9 @@ lt-maker-fork/
 [get-portrait] 🎯 Snirk → orc_portrait_gba (from _spore-to-warlord.ltproj)
 [get-portrait] ✂️  Cropped 128x112 → 96x80 (from 0,0)
 [get-portrait] ✓ Serving: orc_portrait_gba.png (3421 bytes)
+[get-portrait] 🛡️  Class icon Soldier: cropped 320x72 → 80x72 (from 0,0)
+[get-portrait] ✓ Serving: class Soldier (from _spore-to-warlord.ltproj) (1892 bytes)
+[get-portrait] ✗ Class icon NOT FOUND: SomeCustomClass
 ```
 
 ---
@@ -1300,6 +1478,17 @@ instead of starting over»*.
 **Checkpoint'ы фазы 1** пишутся в БД сразу после каждого шага (`worldSummary`, `previousChapterMusic`,
 `initialGameIdea`) — это и есть основа для Resume.
 
+**Что важно про содержимое глав/персонажей:**
+
+- `chapters[].level.units` хранит **всех** юнитов уровня, включая дженериков (`klass`, `faction`, `level`, `team`,
+  `starting_items`, `generic: true`) — клиентский ростер Generic Forces строится прямо из БД.
+- `chapters[].enemyFaction` (nid/name/desc/icon_nid) сохраняется — используется для подписи фракций дженериков.
+- `characters[]` — **снапшот на момент генерации**: `unitData`/`portraitMetadata` могут расходиться с живым
+  `units.json` после переназначения портрета/класса в редакторе. Отображение лечится гидратацией через `/game-roster`
+  (БД не перезаписывается — она остаётся каноном для генерации следующих глав).
+- `deadCharacters` сервер исторически пишет как `{name, role}`; клиент резолвит tolerant
+  (`characterNid || name || firstName`).
+
 ---
 
 ## 📊 Ключевые типы (TypeScript)
@@ -1387,11 +1576,26 @@ interface PortraitMetadata {
   blinkingOffset: [number, number]; smilingOffset: [number, number];
 }
 
+// server/types/character/unit-data.ts
+type WeaponExperience = [boolean, number, number]; // [Usable, Starting Exp, Max Exp=251]
+// Ранги: E=1, D=31, C=71, B=121, A=181, S=251
+interface UnitData {
+  nid: string; name: string; desc: string;
+  variant: string | null;             // null = male, "Female" = female
+  level: number; klass: string; tags: string[];   // Boss tag у боссов
+  bases: StatValues; growths: StatValues;          // HP STR MAG SKL SPD LCK DEF RES CON MOV
+  starting_items: [string, boolean][];             // [name, isDroppable]
+  wexp_gain: Record<string, WeaponExperience>;
+  affinity: Affinity | null;
+  portrait_nid: string;
+  // ...
+}
+
 // Character (финальный)
 interface Character {
-  characterIdea: CharacterIdea;
+  characterIdea: CharacterIdea;       // лор: personality, backstory, physicalDescription, inGameDescription, deathQuote, affinity, classDirection
   unitData: UnitData;                 // portrait_nid — источник правды; klass валиден
-  portraitMetadata: PortraitMetadata;
+  portraitMetadata: PortraitMetadata; // ⚠️ снапшот генерации; клиент гидратирует по фактическому portrait_nid
   introducedInChapter?: number;
 }
 
@@ -1405,6 +1609,33 @@ interface Game {
                       plotDirections_translated?; additionalNotes?; additionalNotes_translated? };
   deadCharacters?: DeadCharacterRecord[];
   previousChapterMusic?: string[][];
+}
+
+// client: tolerant DeadCharacterRecord (сервер пишет {name, role}, клиентские записи — {characterNid, ...})
+interface DeadCharacterRecord {
+  characterNid?: string; firstName?: string; name?: string; role?: string;
+  chapter?: number; cause?: string;
+}
+
+// client: Chapter дополнен фракцией
+interface EnemyFactionInfo { nid: string; name: string; desc?: string; icon_nid?: string }
+interface Chapter { number; title; level; events; newCharacters?; enemyFaction?: EnemyFactionInfo; idea?; tilemap? }
+
+// client: 🆕 типы ростера (GET /game-roster)
+type WeaponExperienceTuple = [boolean | number, number, number]; // Citizen может иметь [0,0,251]
+interface ClassInfo {
+  nid: string; name: string; desc?: string; tier?: number;      // 0=Special, 1=Base, 2=Promoted
+  movement_group?: string | null; max_level?: number;
+  bases?: Record<string, number>; growths?: Record<string, number>; max_stats?: Record<string, number>;
+  wexp_gain?: Record<string, WeaponExperienceTuple>;
+  learned_skills?: [number, string][];                          // [level, skillNid]
+  promotes_from?: string | string[] | null; turns_into?: string[];
+  tags?: string[]; icon_nid?: string | null; icon_index?: [number, number];
+}
+interface GameRoster {
+  units: UnitData[];
+  classes: ClassInfo[];
+  portraits?: Record<string, PortraitMetadata>;   // индекс по фактическим portrait_nid из units.json
 }
 
 // server/types/events/event.ts
@@ -1460,10 +1691,20 @@ interface Event {
 | 🟦 Main Party | Синий | `firstSeenAs === "ally"` |
 | 🟩 Allies & NPCs | Зелёный | `"allied NPC"` / `"non-playable character"` |
 | 🟥 Enemies & Bosses | Красный | `"boss"` / `"enemy non-boss"` |
-| 💀 Fallen | Серый | Есть в `game.deadCharacters` |
+| 💀 Fallen | Серый | Есть в `game.deadCharacters` (tolerant: `characterNid \|\| name \|\| firstName`) |
+| 🟧 Generic Forces | Оранжевый | 🆕 Дженерики из `chapters[].level.units`, группа = `klass\|faction\|team`, ×N + Lv. X–Y + фракция; клик → `UnitDetailModal` |
+| ⬜ Other Units | Slate | 🆕 Именованные юниты уровней, которых нет в `game.characters` (UnitData из `/game-roster`); клик → `UnitDetailModal` |
 
 **5-level fallback для Protagonist:** `level.party` → первый `ally` в `chapters[0].newCharacters` → первый `ally`
 среди всех → первый из `initialGameIdea.characterIdeas` → первый персонаж в списке.
+
+Дополнительно:
+
+- Персонажи **дедуплицируются по nid** (сервер иногда возвращает дубли между главами).
+- Все персонажи проходят **гидратацию** живыми данными `/game-roster` (unitData из units.json, portraitMetadata по
+  фактическому portrait_nid) — см. «🪖 Ростер всех юнитов».
+- Технические юниты `Wall*` / `Snag*` в ростер не попадают (`isObstacleKlass`).
+- Gender-фильтр действует только на персонажей; поиск матчит также класс/фракцию дженериков.
 
 ---
 
@@ -1541,7 +1782,10 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 `[translate-locale] Wrote events.json: N newly translated, M reused event(s) (applied to _source)`,
 `[translateStrings] Deduplicated: N -> M unique strings`,
 `[translateStrings] Split into K chunk(s) (budget 8000 chars / 120 strings per chunk)`,
-`[classes] Loaded N class nids from <project>`.
+`[classes] Loaded N class nids from <project>`,
+`[get-portrait] 🛡️ Class icon <klass>: cropped … → 80x72`,
+`[get-portrait] ✗ Class icon NOT FOUND: <klass>`,
+`[game-roster] Error: …`.
 
 Диагностика шрифтов движка — отдельно: `LT_FONT_DEBUG=1` → строки калибровки `FONT …` в stdout движка +
 дампы глифов в `font_debug/` (см. «🔤 Кириллица и TTF-фоллбэк»).
@@ -1579,6 +1823,17 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
+| **Ростер всех юнитов на странице игры** | `CharactersPanel.tsx` | 2 новые секции: **Generic Forces** (дженерики из `chapters[].level.units`, группировка klass+faction+team, ×N, Lv. X–Y, фракция) + **Other Units** (именованные юниты уровней без профиля). Фильтр Wall*/Snag*, поиск по классу/фракции, счётчик «N total · M troops» |
+| **UnitDetailModal** | `client/.../UnitDetailModal.tsx` | Модалка дженерика/юнита без профиля: класс (desc/tier/promotes/skills), фракция главы, ×N, главы появления, предметы, AI; статы — реальные (UnitData) или классовые (Class bases Lv 1 / growths с пометкой auto-level) |
+| **Class icons дженериков (80×72)** | `get-portrait.ts` (`?klass=`), `unit-display.ts` | Движок (`icons.py::get_portrait`) берёт лица дженериков из `icons80` по `klass.icon_nid`+`icon_index` — сервер повторяет: `GET /portraits/_class.png?klass=X&project=Y`, кроп 80×72, кэш classes.json по mtime, скан всех проектов (запрошенный первый). Имена листов могут содержать пробелы/скобки (`Generic_Portrait_Mage (1)`) |
+| **GET /game-roster** | `server/routes/get-game-roster.ts`, `routes/index.ts` | Живые units.json + classes.json (UI-поля) + индекс PortraitMetadata по фактическим portrait_nid (checkpoint + all-portrait-options.ts, TS-источник перекрывает). Один запрос на страницу, отказ не фатален |
+| **Гидратация персонажей (fix Appearance ≠ портрет)** | `CharactersPanel.tsx` (`hydratedCharacters`, `selectedCharacterLive`) | БД portraitMetadata — снапшот генерации; после переназначения портрета (редактор/repair/monster-portraits) сайт показывал лицо орка с метаданными старого человеческого портрета (Gorgutz: orc_portrait vs Lance FE8). Теперь unitData мерджится из живого units.json, portraitMetadata — по фактическому portrait_nid; characterIdea (лор) остаётся из БД; БД не перезаписывается |
+| **Расширенная карточка персонажа** | `CharacterDetailModal.tsx` | Раса, кожа, особые приметы, affinity, class direction, personality, physicalDescription, in-game description, класс (desc/tier/promotes/skills), статы bases+growths (скрыты для non-playable), ранги оружия, death quote, introducedInChapter; max-w-4xl |
+| **Раса: species → inferRace** | `unit-display.ts` | `portraitMetadata.species`, иначе keyword-scan описаний (grot/mek/nob/warboss/goff → Ork-подвиды; orc/elf/dwarf/…); старые human-портреты species не имеют; не найдено → строка скрывается |
+| **Ранги оружия E–S** | `unit-display.ts` (`getUsableWeaponRanks`) | `wexp_gain` → буквы по порогам E=1/D=31/C=71/B=121/A=181/S=251; только usable-оружие; `[0,0,251]` (Citizen) трактуется как unusable |
+| **Tolerant deadCharacters** | `client/src/types/game.ts`, `CharactersPanel.tsx`, `CharacterDetailModal.tsx` | Сервер хранит `{name, role}`, клиент ждал `{characterNid, firstName, chapter, cause}` → все поля опциональны, резолв `characterNid \|\| name \|\| firstName`; баннер Fallen без chapter → «Fallen in battle» |
+| **Общие хелперы юнитов** | `client/src/lib/unit-display.ts` | prettifyNid, STAT_KEYS, ранги, inferRace, isObstacleKlass, classPortraitUrl/unitPortraitUrl (file:// → localhost:8000), levelRangeLabel, chapterLabel (0→Prologue), tierLabel, teamLabel |
+| **PowerShell: null-safe ConvertTo-Json** | раздел «Шрифтовая тулза» | `@() \| ConvertTo-Json` → `$null` → `[Regex]::Replace` падает и роняет весь дамп; PS5.1 эскейпит кириллицу в `\uXXXX` — разэскейп scriptblock'ом |
 | **Pixelify Sans — текущий кириллический шрифт** | `resources/fonts/CyrillicFont.ttf`, `bmpfont.py` | Пропорциональный пиксельный шрифт: чисто растеризуется только на «родных» точках сетки (size 10 → cap 7). Заменил IBM Plex Sans |
 | **Кириллица мельше латиницы + потолок cap-height** | `bmpfont.py` (`CYR_SIZE_DELTA = -2`, `CYR_CAP_HEIGHT = 7`) | Кириллица рисуется на 2 px мельше/легче латинского cap-height и никогда выше cap 7 во ВСЕХ шрифтах (convo/nconvo/iconvo/bconvo/text) — чтобы не попадать в «грязный» кегль пиксельной сетки (size 13 / cap 9 даёт правую палку «н» в 2 px против 1 px слева) |
 | **Отладка шрифтов `LT_FONT_DEBUG`** | `bmpfont.py` | Строка калибровки на каждый шрифт (cell / ref_cap / ref_base / ttf@size / matrix_scale / stacked / outline) + дамп каждого TTF-глифа в `font_debug/*.png` |

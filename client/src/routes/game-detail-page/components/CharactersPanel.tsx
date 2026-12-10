@@ -1,23 +1,38 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   Users,
+  User,
   Search,
   Skull,
   Crown,
   Sword,
   Shield,
   Heart,
+  Swords,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import apiCall from "@/lib/api-call";
 import type {
   Character,
   DeadCharacterRecord,
   Chapter,
   Game,
+  UnitData,
+  ClassInfo,
+  GameRoster,
 } from "@/types/game";
 import CharacterDetailModal from "./CharacterDetailModal";
+import UnitDetailModal from "./UnitDetailModal";
 import PortraitImage from "@/components/ui/portrait-image";
+import {
+  classPortraitUrl,
+  unitPortraitUrl,
+  isObstacleKlass,
+  prettifyNid,
+  levelRangeLabel,
+  teamLabel,
+} from "@/lib/unit-display";
 
 interface CharactersPanelProps {
   characters: Character[];
@@ -33,8 +48,8 @@ type RoleGroup = "protagonist" | "ally" | "npc" | "enemy" | "fallen";
  * Формирует URL портрета так же, как LT Maker / Lex Talionis.
  *
  * Логика приоритета (как в игровом движке):
- *   1. unitData.portrait_nid — то что записано в units.json (актуальное,
- *      пользователь мог переназначить портрет в редакторе)
+ *   1. unitData.portrait_nid — то что записано в units.json (после гидратации
+ *      это ЖИВОЕ значение; пользователь мог переназначить портрет в редакторе)
  *   2. characterIdea.firstName — fallback по имени персонажа
  *   3. portraitMetadata.originalName — fallback из БД (старое имя от AI)
  *   4. unitData.nid — последний fallback
@@ -47,7 +62,6 @@ function createGetPortraitUrl(sessionVersion: number) {
     const unitNid =
       character.unitData?.nid || character.characterIdea?.firstName || "";
 
-    // Имя портрета по приоритету (совпадает с логикой игрового движка)
     const portraitName =
       character.unitData?.portrait_nid ||
       character.characterIdea?.firstName ||
@@ -60,6 +74,7 @@ function createGetPortraitUrl(sessionVersion: number) {
     const base = isFileProtocol ? "http://localhost:8000" : "";
     const encodedName = encodeURIComponent(portraitName);
     const encodedUnitNid = encodeURIComponent(unitNid);
+
     return `${base}/portraits/${encodedName}.png?unitNid=${encodedUnitNid}&v=${sessionVersion}`;
   };
 }
@@ -67,6 +82,11 @@ function createGetPortraitUrl(sessionVersion: number) {
 /** Находит nid юнита */
 function getUnitNid(c: Character): string {
   return c.unitData?.nid || c.characterIdea?.firstName || "";
+}
+
+/** Tolerant-резолв nid павшего (сервер хранит {name, role}, клиент {characterNid,...}) */
+function getDeadNid(d: DeadCharacterRecord): string | undefined {
+  return d.characterNid || d.name || d.firstName;
 }
 
 /**
@@ -87,7 +107,6 @@ function deduplicateCharacters(characters: Character[]): Character[] {
 /**
  * Умное определение протагониста с каскадом fallback'ов:
  * 1. level.party из последней главы — но только если реально есть в массиве
- *    (старые игры могут содержать захардкоженное "Eirika")
  * 2. Первый "ally" среди newCharacters первой главы (пролог)
  * 3. Первый "ally" среди всех персонажей
  * 4. Первый из initialGameIdea.characterIdeas
@@ -99,6 +118,7 @@ function detectProtagonistNid(
   game: Game
 ): string | null {
   if (characters.length === 0) return null;
+
   const characterNids = new Set(characters.map(getUnitNid));
 
   if (chapters.length > 0) {
@@ -140,6 +160,7 @@ function getRoleGroup(
   const nid = getUnitNid(c);
   if (deadNids.has(nid)) return "fallen";
   if (protagonistNid && nid === protagonistNid) return "protagonist";
+
   const role = c.characterIdea?.firstSeenAs;
   if (role === "ally") return "ally";
   if (role === "allied NPC" || role === "non-playable character") return "npc";
@@ -154,15 +175,42 @@ interface GroupedCharacters {
   fallen: Character[];
 }
 
+// ============================================================================
+// Ростер всех юнитов уровня (дженерики + именованные без профиля)
+// ============================================================================
+
+/** Группа одинаковых дженериков: klass + faction + team */
+interface GenericGroup {
+  key: string;
+  klass: string;
+  faction?: string;
+  team: string;
+  count: number;
+  levels: number[];
+  chapters: number[];
+  items: [string, boolean][];
+  ais: string[];
+}
+
+/** Именованный юнит уровня, которого нет в game.characters */
+interface ExtraUnit {
+  nid: string;
+  team: string;
+  chapters: number[];
+  unitData?: UnitData;
+}
+
+type UnitSelection =
+  | { kind: "generic"; group: GenericGroup }
+  | { kind: "extra"; unit: ExtraUnit };
+
 export default function CharactersPanel({
   characters,
   deadCharacters = [],
   chapters,
   game,
 }: CharactersPanelProps) {
-  // Версия сессии для кэш-бастинга.
-  // Генерируется один раз при монтировании. При каждом F5/hard-refresh
-  // URL портретов меняется, и браузер запрашивает свежие файлы с сервера.
+  // Версия сессии для кэш-бастинга. Генерируется один раз при монтировании.
   const [sessionVersion] = useState(() => Date.now());
   const getPortraitUrl = useMemo(
     () => createGetPortraitUrl(sessionVersion),
@@ -177,16 +225,98 @@ export default function CharactersPanel({
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(
     null
   );
+  const [selectedUnit, setSelectedUnit] = useState<UnitSelection | null>(null);
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
+  // Ростер проекта: units.json + classes.json + метаданные фактических портретов
+  const [roster, setRoster] = useState<GameRoster | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    apiCall<{ success: boolean } & GameRoster>(
+      `game-roster?directory=${encodeURIComponent(game.directory)}`
+    )
+      .then((res) => {
+        if (!cancelled && res.success) {
+          setRoster({
+            units: res.units ?? [],
+            classes: res.classes ?? [],
+            portraits: res.portraits ?? {},
+          });
+        }
+      })
+      .catch(() => {
+        // Не фатально: дженерики всё равно покажутся (портреты классов сервер
+        // резолвит сам), просто без class-инфо и гидратации
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [game.directory, chapters.length]);
+
+  // ==========================================================================
+  // 🆕 ГИДРАТАЦИЯ живыми данными проекта.
+  //
+  // БД-запись персонажа — снапшот на момент генерации. Если портрет/класс/статы
+  // потом менялись (редактор, repair, monster-portraits), units.json обновился,
+  // а БД нет → картинка (резолвится через units.json) и Appearance (из БД)
+  // расходились: лицо орка с метаданными старого человеческого портрета.
+  //
+  // Здесь units.json — источник правды для unitData (как и для игры), а
+  // portraitMetadata берётся по ФАКТИЧЕСКОМУ portrait_nid из индекса сервера.
+  // characterIdea (лор) остаётся из БД — он там единственный.
+  // ==========================================================================
+  const hydratedCharacters = useMemo<Character[]>(() => {
+    if (!roster) return uniqueCharacters;
+    const liveUnitByNid = new Map<string, UnitData>(
+      roster.units.map((u) => [u.nid, u])
+    );
+    return uniqueCharacters.map((c) => {
+      const nid = getUnitNid(c);
+      const liveUnit = liveUnitByNid.get(nid);
+      const effectivePortraitNid =
+        liveUnit?.portrait_nid || c.unitData?.portrait_nid || nid;
+      const liveMeta = roster.portraits?.[effectivePortraitNid];
+      if (!liveUnit && !liveMeta) return c;
+      return {
+        ...c,
+        unitData: liveUnit ? { ...c.unitData, ...liveUnit } : c.unitData,
+        portraitMetadata: liveMeta ?? c.portraitMetadata,
+      };
+    });
+  }, [uniqueCharacters, roster]);
+
+  const classByNid = useMemo(() => {
+    const m = new Map<string, ClassInfo>();
+    for (const c of roster?.classes ?? []) m.set(c.nid, c);
+    return m;
+  }, [roster]);
+
+  const factionByNid = useMemo(() => {
+    const m = new Map<string, { name: string; desc?: string }>();
+    for (const ch of chapters) {
+      if (ch.enemyFaction?.nid) {
+        m.set(ch.enemyFaction.nid, {
+          name: ch.enemyFaction.name,
+          desc: ch.enemyFaction.desc,
+        });
+      }
+    }
+    return m;
+  }, [chapters]);
+
   const protagonistNid = useMemo(
-    () => detectProtagonistNid(uniqueCharacters, chapters, game),
-    [uniqueCharacters, chapters, game]
+    () => detectProtagonistNid(hydratedCharacters, chapters, game),
+    [hydratedCharacters, chapters, game]
   );
 
   const deadNids = useMemo(
-    () => new Set(deadCharacters.map((d) => d.characterNid)),
+    () =>
+      new Set(
+        deadCharacters
+          .map(getDeadNid)
+          .filter((n): n is string => !!n)
+      ),
     [deadCharacters]
   );
 
@@ -199,11 +329,12 @@ export default function CharactersPanel({
       fallen: [],
     };
 
-    for (const c of uniqueCharacters) {
+    for (const c of hydratedCharacters) {
       const matchesGender =
         genderFilter === "all" ||
         c.portraitMetadata?.gender === genderFilter ||
         c.characterIdea?.gender === genderFilter;
+
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -222,20 +353,123 @@ export default function CharactersPanel({
     }
 
     return result;
-  }, [uniqueCharacters, genderFilter, searchQuery, protagonistNid, deadNids]);
+  }, [hydratedCharacters, genderFilter, searchQuery, protagonistNid, deadNids]);
+
+  // Агрегация дженериков из всех глав (БД хранит полный level.units)
+  const genericGroups = useMemo<GenericGroup[]>(() => {
+    const map = new Map<string, GenericGroup>();
+    for (const ch of chapters) {
+      for (const u of ch?.level?.units ?? []) {
+        if (!u.generic || !u.klass || isObstacleKlass(u.klass)) continue;
+        const key = `${u.klass}|${u.faction ?? ""}|${u.team}`;
+        let g = map.get(key);
+        if (!g) {
+          g = {
+            key,
+            klass: u.klass,
+            faction: u.faction,
+            team: u.team,
+            count: 0,
+            levels: [],
+            chapters: [],
+            items: [],
+            ais: [],
+          };
+          map.set(key, g);
+        }
+        g.count++;
+        if (typeof u.level === "number") g.levels.push(u.level);
+        if (!g.chapters.includes(ch.number)) g.chapters.push(ch.number);
+        if (u.ai && !g.ais.includes(u.ai)) g.ais.push(u.ai);
+        for (const it of u.starting_items ?? []) {
+          if (!g.items.some(([n]) => n === it[0])) g.items.push(it);
+        }
+      }
+    }
+    return [...map.values()].sort(
+      (a, b) => b.count - a.count || a.klass.localeCompare(b.klass)
+    );
+  }, [chapters]);
+
+  // Именованные юниты уровней без профиля в game.characters
+  const extraUnits = useMemo<ExtraUnit[]>(() => {
+    const charNids = new Set(hydratedCharacters.map(getUnitNid));
+    const map = new Map<string, ExtraUnit>();
+    for (const ch of chapters) {
+      for (const u of ch?.level?.units ?? []) {
+        if (u.generic || !u.nid || charNids.has(u.nid)) continue;
+        if (isObstacleKlass(u.klass)) continue;
+        let e = map.get(u.nid);
+        if (!e) {
+          e = {
+            nid: u.nid,
+            team: u.team,
+            chapters: [],
+            unitData: roster?.units.find((r) => r.nid === u.nid),
+          };
+          map.set(u.nid, e);
+        }
+        if (!e.chapters.includes(ch.number)) e.chapters.push(ch.number);
+      }
+    }
+    return [...map.values()];
+  }, [chapters, hydratedCharacters, roster]);
+
+  const filteredGenericGroups = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return genericGroups;
+    return genericGroups.filter(
+      (g) =>
+        g.klass.toLowerCase().includes(q) ||
+        (classByNid.get(g.klass)?.name ?? "").toLowerCase().includes(q) ||
+        (g.faction ?? "").toLowerCase().includes(q) ||
+        (g.faction ? factionByNid.get(g.faction)?.name ?? "" : "")
+          .toLowerCase()
+          .includes(q)
+    );
+  }, [genericGroups, searchQuery, classByNid, factionByNid]);
+
+  const filteredExtraUnits = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return extraUnits;
+    return extraUnits.filter(
+      (e) =>
+        e.nid.toLowerCase().includes(q) ||
+        (e.unitData?.klass ?? "").toLowerCase().includes(q)
+    );
+  }, [extraUnits, searchQuery]);
+
+  // Выбранный персонаж мог быть сохранён в state ДО загрузки ростера —
+  // всегда берём его гидратированную версию по nid
+  const selectedCharacterLive = useMemo(() => {
+    if (!selectedCharacter) return null;
+    const nid = getUnitNid(selectedCharacter);
+    return (
+      hydratedCharacters.find((c) => getUnitNid(c) === nid) ?? selectedCharacter
+    );
+  }, [selectedCharacter, hydratedCharacters]);
 
   const selectedDeadRecord = useMemo(() => {
-    if (!selectedCharacter) return undefined;
-    const nid = getUnitNid(selectedCharacter);
-    return deadCharacters.find((d) => d.characterNid === nid);
-  }, [selectedCharacter, deadCharacters]);
+    if (!selectedCharacterLive) return undefined;
+    const nid = getUnitNid(selectedCharacterLive);
+    return deadCharacters.find((d) => getDeadNid(d) === nid);
+  }, [selectedCharacterLive, deadCharacters]);
 
   const selectedIsProtagonist = useMemo(() => {
-    if (!selectedCharacter || !protagonistNid) return false;
-    return getUnitNid(selectedCharacter) === protagonistNid;
-  }, [selectedCharacter, protagonistNid]);
+    if (!selectedCharacterLive || !protagonistNid) return false;
+    return getUnitNid(selectedCharacterLive) === protagonistNid;
+  }, [selectedCharacterLive, protagonistNid]);
 
-  if (!uniqueCharacters || uniqueCharacters.length === 0) {
+  const genericTotal = useMemo(
+    () => genericGroups.reduce((sum, g) => sum + g.count, 0),
+    [genericGroups]
+  );
+
+  if (
+    hydratedCharacters.length === 0 &&
+    genericGroups.length === 0 &&
+    extraUnits.length === 0
+  ) {
     return (
       <div className="p-8 bg-card rounded-lg border shadow-sm text-center text-muted-foreground">
         <Users className="h-10 w-10 mx-auto mb-3 opacity-40" />
@@ -247,7 +481,7 @@ export default function CharactersPanel({
     );
   }
 
-  const totalCount = uniqueCharacters.length;
+  const totalCount = hydratedCharacters.length;
 
   return (
     <>
@@ -258,6 +492,7 @@ export default function CharactersPanel({
             Characters
             <span className="text-sm font-normal text-muted-foreground">
               ({totalCount} total
+              {genericTotal > 0 && <> · {genericTotal} troops</>}
               {protagonistNid && (
                 <>
                   {" · "}
@@ -411,24 +646,129 @@ export default function CharactersPanel({
               </div>
             </RoleSection>
           )}
+
+          {/* Все дженерики игры: сгруппированы по классу+фракции+команде */}
+          {filteredGenericGroups.length > 0 && (
+            <RoleSection
+              title="Generic Forces"
+              icon={<Swords className="h-4 w-4" />}
+              colorClass="text-orange-500 border-orange-500/30 bg-orange-500/5"
+              description="Rank-and-file units fielded across chapters — click for class details"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                {filteredGenericGroups.map((g) => (
+                  <GenericUnitCard
+                    key={g.key}
+                    group={g}
+                    classInfo={classByNid.get(g.klass)}
+                    factionName={
+                      g.faction ? factionByNid.get(g.faction)?.name : undefined
+                    }
+                    portraitUrl={classPortraitUrl(
+                      g.klass,
+                      game.directory,
+                      sessionVersion
+                    )}
+                    onClick={() =>
+                      setSelectedUnit({ kind: "generic", group: g })
+                    }
+                  />
+                ))}
+              </div>
+            </RoleSection>
+          )}
+
+          {/* Именованные юниты уровней без полного профиля */}
+          {filteredExtraUnits.length > 0 && (
+            <RoleSection
+              title="Other Units"
+              icon={<User className="h-4 w-4" />}
+              colorClass="text-slate-500 border-slate-500/30 bg-slate-500/5"
+              description="Named battlefield units without a full character profile"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                {filteredExtraUnits.map((e) => (
+                  <ExtraUnitCard
+                    key={e.nid}
+                    unit={e}
+                    portraitUrl={unitPortraitUrl(e.nid, sessionVersion)}
+                    onClick={() => setSelectedUnit({ kind: "extra", unit: e })}
+                  />
+                ))}
+              </div>
+            </RoleSection>
+          )}
         </div>
 
-        {Object.values(grouped).every((g) => g.length === 0) && (
-          <p className="text-center text-muted-foreground py-8 text-sm">
-            No characters match your filters.
-          </p>
-        )}
+        {Object.values(grouped).every((g) => g.length === 0) &&
+          filteredGenericGroups.length === 0 &&
+          filteredExtraUnits.length === 0 && (
+            <p className="text-center text-muted-foreground py-8 text-sm">
+              No characters match your filters.
+            </p>
+          )}
       </div>
 
-      {selectedCharacter && (
+      {selectedCharacterLive && (
         <CharacterDetailModal
-          character={selectedCharacter}
+          character={selectedCharacterLive}
           deadRecord={selectedDeadRecord}
           isProtagonist={selectedIsProtagonist}
+          classInfo={classByNid.get(selectedCharacterLive.unitData?.klass ?? "")}
           onClose={() => setSelectedCharacter(null)}
           getPortraitUrl={getPortraitUrl}
         />
       )}
+
+      {selectedUnit?.kind === "generic" &&
+        (() => {
+          const g = selectedUnit.group;
+          const fi = g.faction ? factionByNid.get(g.faction) : undefined;
+          return (
+            <UnitDetailModal
+              onClose={() => setSelectedUnit(null)}
+              title={classByNid.get(g.klass)?.name ?? prettifyNid(g.klass)}
+              subtitle={`Generic ${prettifyNid(g.klass)}`}
+              portraitUrl={classPortraitUrl(
+                g.klass,
+                game.directory,
+                sessionVersion
+              )}
+              team={g.team}
+              klass={g.klass}
+              classInfo={classByNid.get(g.klass)}
+              factionName={fi?.name ?? g.faction}
+              factionDesc={fi?.desc}
+              count={g.count}
+              levels={g.levels}
+              chapters={g.chapters}
+              items={g.items}
+              ais={g.ais}
+            />
+          );
+        })()}
+
+      {selectedUnit?.kind === "extra" &&
+        (() => {
+          const e = selectedUnit.unit;
+          return (
+            <UnitDetailModal
+              onClose={() => setSelectedUnit(null)}
+              title={e.unitData?.name ?? e.nid}
+              portraitUrl={unitPortraitUrl(e.nid, sessionVersion)}
+              team={e.team}
+              klass={e.unitData?.klass}
+              classInfo={classByNid.get(e.unitData?.klass ?? "")}
+              unitData={e.unitData}
+              count={1}
+              levels={
+                typeof e.unitData?.level === "number" ? [e.unitData.level] : []
+              }
+              chapters={e.chapters}
+              items={e.unitData?.starting_items ?? []}
+            />
+          );
+        })()}
     </>
   );
 }
@@ -500,7 +840,6 @@ function CharacterCard({
           <Crown className="h-3 w-3" />
         </div>
       )}
-
       <div className="relative w-full aspect-square rounded-md overflow-hidden mb-2 bg-muted ring-1 ring-border">
         <PortraitImage
           url={portraitUrl}
@@ -509,7 +848,6 @@ function CharacterCard({
           className="transition-transform"
         />
       </div>
-
       <div className="w-full min-w-0">
         <div
           className={`font-semibold text-sm truncate ${
@@ -539,6 +877,122 @@ function CharacterCard({
                 BOSS
               </span>
             )}
+        </div>
+      </div>
+    </button>
+  );
+}
+
+// ============================================================================
+// Карточка группы дженериков
+// ============================================================================
+function GenericUnitCard({
+  group,
+  classInfo,
+  factionName,
+  portraitUrl,
+  onClick,
+}: {
+  group: GenericGroup;
+  classInfo?: ClassInfo;
+  factionName?: string;
+  portraitUrl: string;
+  onClick: () => void;
+}) {
+  const name = classInfo?.name ?? prettifyNid(group.klass);
+  const lvLabel = levelRangeLabel(group.levels);
+  const ring =
+    group.team === "player"
+      ? "ring-blue-500/30 hover:ring-blue-500/60"
+      : group.team === "other"
+        ? "ring-green-500/30 hover:ring-green-500/60"
+        : "ring-red-500/30 hover:ring-red-500/60";
+  const badge =
+    group.team === "player"
+      ? "bg-blue-500"
+      : group.team === "other"
+        ? "bg-green-500"
+        : "bg-red-500";
+
+  return (
+    <button
+      onClick={onClick}
+      className={`group relative flex flex-col items-center p-3 rounded-lg border bg-background hover:bg-accent/50 hover:shadow-md transition-all cursor-pointer text-left ring-2 ${ring}`}
+    >
+      <div
+        className={`absolute -top-2 -right-2 z-10 ${badge} text-white rounded-full px-1.5 py-0.5 text-[10px] font-bold shadow-lg`}
+      >
+        ×{group.count}
+      </div>
+      <div className="relative w-full aspect-square rounded-md overflow-hidden mb-2 bg-muted ring-1 ring-border">
+        <PortraitImage
+          url={portraitUrl}
+          alt={name}
+          containerClassName="w-full h-full group-hover:scale-105 transition-transform"
+          className="transition-transform"
+        />
+      </div>
+      <div className="w-full min-w-0">
+        <div className="font-semibold text-sm truncate">{name}</div>
+        <div className="text-xs text-muted-foreground truncate">
+          {[lvLabel, factionName ?? group.faction]
+            .filter(Boolean)
+            .join(" · ")}
+        </div>
+        <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+          <span
+            className={`inline-block text-[10px] px-1.5 py-0.5 rounded font-medium ${
+              group.team === "player"
+                ? "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                : group.team === "other"
+                  ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                  : "bg-red-500/10 text-red-600 dark:text-red-400"
+            }`}
+          >
+            {teamLabel(group.team)}
+          </span>
+        </div>
+      </div>
+    </button>
+  );
+}
+
+// ============================================================================
+// Карточка именованного юнита без профиля
+// ============================================================================
+function ExtraUnitCard({
+  unit,
+  portraitUrl,
+  onClick,
+}: {
+  unit: ExtraUnit;
+  portraitUrl: string;
+  onClick: () => void;
+}) {
+  const name = unit.unitData?.name ?? unit.nid;
+  const klass = unit.unitData?.klass;
+  return (
+    <button
+      onClick={onClick}
+      className="group relative flex flex-col items-center p-3 rounded-lg border bg-background hover:bg-accent/50 hover:shadow-md transition-all cursor-pointer text-left ring-2 ring-slate-500/30 hover:ring-slate-500/60"
+    >
+      <div className="relative w-full aspect-square rounded-md overflow-hidden mb-2 bg-muted ring-1 ring-border">
+        <PortraitImage
+          url={portraitUrl}
+          alt={name}
+          containerClassName="w-full h-full group-hover:scale-105 transition-transform"
+          className="transition-transform"
+        />
+      </div>
+      <div className="w-full min-w-0">
+        <div className="font-semibold text-sm truncate">{name}</div>
+        {klass && (
+          <div className="text-xs text-muted-foreground truncate">{klass}</div>
+        )}
+        <div className="flex items-center gap-1 mt-1.5 flex-wrap">
+          <span className="inline-block text-[10px] px-1.5 py-0.5 rounded font-medium bg-slate-500/10 text-slate-600 dark:text-slate-400">
+            {teamLabel(unit.team)}
+          </span>
         </div>
       </div>
     </button>
