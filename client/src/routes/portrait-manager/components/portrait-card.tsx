@@ -1,0 +1,114 @@
+import { Check, Eye, ImageIcon, Loader2, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { hasIssues } from "../helpers";
+import type { PortraitEntry } from "../types";
+
+interface PortraitCardProps {
+  entry: PortraitEntry;
+  imgSrc: string;
+  imgFailed: boolean;
+  onImgError: () => void;
+  onInspect: () => void;
+  onDelete: () => void;
+  deleting: boolean;
+  isCurrent: boolean;
+  // Режим выбора: быстрая замена ✓ на карточке
+  selection?: {
+    unitName: string;
+    busy: boolean;      // любой assign в полёте
+    assigning: boolean; // именно этот портрет назначается
+    onAssign: () => void;
+  };
+}
+
+export default function PortraitCard({
+  entry,
+  imgSrc,
+  imgFailed,
+  onImgError,
+  onInspect,
+  onDelete,
+  deleting,
+  isCurrent,
+  selection,
+}: PortraitCardProps) {
+  const m = entry.metadata;
+  return (
+    <Card
+      className={`group relative overflow-hidden transition-colors hover:border-primary/60 ${
+        isCurrent ? "border-primary ring-2 ring-primary/50" : ""
+      }`}
+    >
+      <CardContent className="p-2">
+        <button
+          type="button"
+          onClick={onInspect}
+          className="block w-full rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={`Inspect ${m.originalName}`}
+        >
+          <div className="relative flex h-24 items-end justify-center overflow-hidden rounded bg-muted/40">
+            {entry.hasImage && !imgFailed ? (
+              <img
+                src={imgSrc}
+                alt={m.originalName}
+                className="max-h-24 object-contain [image-rendering:pixelated] transition-transform duration-200 group-hover:scale-105"
+                loading="lazy"
+                onError={onImgError}
+              />
+            ) : (
+              <ImageIcon className="h-8 w-8 self-center text-muted-foreground/50" />
+            )}
+            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/50 opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+              <Eye className="h-5 w-5 text-primary" />
+            </span>
+          </div>
+          <div className="mt-1 truncate text-xs font-medium" title={m.originalName}>{m.originalName}</div>
+          <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-muted-foreground">
+            {isCurrent && (
+              <span className="rounded bg-primary px-1 font-bold text-primary-foreground">current</span>
+            )}
+            <span className="rounded bg-muted px-1">{m.gender}</span>
+            <span className="rounded bg-muted px-1">{m.age}</span>
+            {m.species && (
+              <span className="rounded bg-amber-500/20 px-1 text-amber-700 dark:text-amber-400">{m.species}</span>
+            )}
+          </div>
+          {hasIssues(entry) && (
+            <div className="mt-1 text-[10px] text-destructive">
+              {!entry.hasImage && "no image "}
+              {!entry.hasVector && "no vector "}
+              {!entry.inTsSource && "not in TS source"}
+            </div>
+          )}
+        </button>
+
+        {selection && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="absolute left-1 top-1 z-10 h-7 w-7 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-500 dark:text-emerald-400"
+            disabled={!entry.hasImage || selection.busy || isCurrent}
+            onClick={selection.onAssign}
+            title={isCurrent ? "Already the current portrait" : `Use for ${selection.unitName}`}
+          >
+            {selection.assigning
+              ? <Loader2 className="h-4 w-4 animate-spin" />
+              : <Check className="h-4 w-4" />}
+          </Button>
+        )}
+
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute right-1 top-1 z-10 h-7 w-7 text-muted-foreground hover:text-destructive"
+          disabled={deleting}
+          onClick={onDelete}
+          title="Delete portrait"
+        >
+          {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}

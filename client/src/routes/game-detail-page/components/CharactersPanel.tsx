@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import {
   Users,
   User,
@@ -49,7 +49,8 @@ type RoleGroup = "protagonist" | "ally" | "npc" | "enemy" | "fallen";
  *
  * Логика приоритета (как в игровом движке):
  *   1. unitData.portrait_nid — то что записано в units.json (после гидратации
- *      это ЖИВОЕ значение; пользователь мог переназначить портрет в редакторе)
+ *      это ЖИВОЕ значение; пользователь мог переназначить портрет в редакторе
+ *      или через пикер на сайте)
  *   2. characterIdea.firstName — fallback по имени персонажа
  *   3. portraitMetadata.originalName — fallback из БД (старое имя от AI)
  *   4. unitData.nid — последний fallback
@@ -61,7 +62,6 @@ function createGetPortraitUrl(sessionVersion: number) {
   return function getPortraitUrl(character: Character): string {
     const unitNid =
       character.unitData?.nid || character.characterIdea?.firstName || "";
-
     const portraitName =
       character.unitData?.portrait_nid ||
       character.characterIdea?.firstName ||
@@ -72,9 +72,9 @@ function createGetPortraitUrl(sessionVersion: number) {
     const isFileProtocol =
       typeof window !== "undefined" && window.location.protocol === "file:";
     const base = isFileProtocol ? "http://localhost:8000" : "";
+
     const encodedName = encodeURIComponent(portraitName);
     const encodedUnitNid = encodeURIComponent(unitNid);
-
     return `${base}/portraits/${encodedName}.png?unitNid=${encodedUnitNid}&v=${sessionVersion}`;
   };
 }
@@ -160,7 +160,6 @@ function getRoleGroup(
   const nid = getUnitNid(c);
   if (deadNids.has(nid)) return "fallen";
   if (protagonistNid && nid === protagonistNid) return "protagonist";
-
   const role = c.characterIdea?.firstSeenAs;
   if (role === "ally") return "ally";
   if (role === "allied NPC" || role === "non-playable character") return "npc";
@@ -210,8 +209,8 @@ export default function CharactersPanel({
   chapters,
   game,
 }: CharactersPanelProps) {
-  // Версия сессии для кэш-бастинга. Генерируется один раз при монтировании.
-  const [sessionVersion] = useState(() => Date.now());
+  // Версия для кэш-бастинга. При монтировании и после каждой замены портрета.
+  const [sessionVersion, setSessionVersion] = useState(() => Date.now());
   const getPortraitUrl = useMemo(
     () => createGetPortraitUrl(sessionVersion),
     [sessionVersion]
@@ -231,6 +230,10 @@ export default function CharactersPanel({
 
   // Ростер проекта: units.json + classes.json + метаданные фактических портретов
   const [roster, setRoster] = useState<GameRoster | null>(null);
+  // 🆕 Bump после замены портрета → перезапрос ростера (гидратация подтянет
+  // новый portrait_nid и метаданные, Appearance обновится вместе с лицом)
+  const [rosterVersion, setRosterVersion] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
     apiCall<{ success: boolean } & GameRoster>(
@@ -252,15 +255,23 @@ export default function CharactersPanel({
     return () => {
       cancelled = true;
     };
-  }, [game.directory, chapters.length]);
+  }, [game.directory, chapters.length, rosterVersion]);
+
+  // 🆕 Колбэк из карточки персонажа после успешной замены портрета:
+  // перезапрашиваем ростер + бампаем версию URL (гарантированный cache-bust)
+  const handlePortraitChanged = useCallback(() => {
+    setRosterVersion((v) => v + 1);
+    setSessionVersion(Date.now());
+  }, []);
 
   // ==========================================================================
   // 🆕 ГИДРАТАЦИЯ живыми данными проекта.
   //
   // БД-запись персонажа — снапшот на момент генерации. Если портрет/класс/статы
-  // потом менялись (редактор, repair, monster-portraits), units.json обновился,
-  // а БД нет → картинка (резолвится через units.json) и Appearance (из БД)
-  // расходились: лицо орка с метаданными старого человеческого портрета.
+  // потом менялись (редактор, repair, monster-portraits, пикер на сайте),
+  // units.json обновился, а БД нет → картинка (резолвится через units.json) и
+  // Appearance (из БД) расходились: лицо орка с метаданными старого
+  // человеческого портрета.
   //
   // Здесь units.json — источник правды для unitData (как и для игры), а
   // portraitMetadata берётся по ФАКТИЧЕСКОМУ portrait_nid из индекса сервера.
@@ -328,13 +339,11 @@ export default function CharactersPanel({
       enemy: [],
       fallen: [],
     };
-
     for (const c of hydratedCharacters) {
       const matchesGender =
         genderFilter === "all" ||
         c.portraitMetadata?.gender === genderFilter ||
         c.characterIdea?.gender === genderFilter;
-
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -345,13 +354,10 @@ export default function CharactersPanel({
         c.unitData?.klass?.toLowerCase().includes(q) ||
         c.unitData?.faction?.toLowerCase().includes(q) ||
         c.characterIdea?.firstSeenAs?.toLowerCase().includes(q);
-
       if (!matchesGender || !matchesSearch) continue;
-
       const group = getRoleGroup(c, protagonistNid, deadNids);
       result[group].push(c);
     }
-
     return result;
   }, [hydratedCharacters, genderFilter, searchQuery, protagonistNid, deadNids]);
 
@@ -514,7 +520,6 @@ export default function CharactersPanel({
               )
             </span>
           </h3>
-
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -717,6 +722,9 @@ export default function CharactersPanel({
           classInfo={classByNid.get(selectedCharacterLive.unitData?.klass ?? "")}
           onClose={() => setSelectedCharacter(null)}
           getPortraitUrl={getPortraitUrl}
+          gameNid={game.nid}
+          directory={game.directory}
+          onPortraitChanged={handlePortraitChanged}
         />
       )}
 
@@ -905,14 +913,14 @@ function GenericUnitCard({
     group.team === "player"
       ? "ring-blue-500/30 hover:ring-blue-500/60"
       : group.team === "other"
-        ? "ring-green-500/30 hover:ring-green-500/60"
-        : "ring-red-500/30 hover:ring-red-500/60";
+      ? "ring-green-500/30 hover:ring-green-500/60"
+      : "ring-red-500/30 hover:ring-red-500/60";
   const badge =
     group.team === "player"
       ? "bg-blue-500"
       : group.team === "other"
-        ? "bg-green-500"
-        : "bg-red-500";
+      ? "bg-green-500"
+      : "bg-red-500";
 
   return (
     <button
@@ -945,8 +953,8 @@ function GenericUnitCard({
               group.team === "player"
                 ? "bg-blue-500/10 text-blue-600 dark:text-blue-400"
                 : group.team === "other"
-                  ? "bg-green-500/10 text-green-600 dark:text-green-400"
-                  : "bg-red-500/10 text-red-600 dark:text-red-400"
+                ? "bg-green-500/10 text-green-600 dark:text-green-400"
+                : "bg-red-500/10 text-red-600 dark:text-red-400"
             }`}
           >
             {teamLabel(group.team)}
@@ -971,6 +979,7 @@ function ExtraUnitCard({
 }) {
   const name = unit.unitData?.name ?? unit.nid;
   const klass = unit.unitData?.klass;
+
   return (
     <button
       onClick={onClick}

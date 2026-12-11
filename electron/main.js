@@ -1120,6 +1120,63 @@ ipcMain.handle('exportLogs', async () => {
   }
 });
 
+// ============================================================================
+// 🆕 Native portrait file picker: opens the OS dialog STARTING IN the portraits
+// folder (server/assets/portraits). Used by the Portrait Manager (replace/add).
+// Returns { canceled, filePath, fileName, base64 } for the renderer.
+// ============================================================================
+function resolvePortraitsDir(hint) {
+  const candidates = [
+    // dev: <repo>/electron/../server/assets/portraits
+    path.join(__dirname, '..', 'server', 'assets', 'portraits'),
+    path.join(app.getAppPath(), '..', 'server', 'assets', 'portraits'),
+    path.join(app.getAppPath(), 'server', 'assets', 'portraits'),
+    // packaged
+    path.join(process.resourcesPath || '', 'server', 'assets', 'portraits'),
+    path.join(process.resourcesPath || '', 'app', 'server', 'assets', 'portraits'),
+  ];
+  if (hint) candidates.push(hint);
+  for (const c of candidates) {
+    try {
+      if (c && fs.existsSync(c) && fs.statSync(c).isDirectory()) return c;
+    } catch (_) { /* keep trying */ }
+  }
+  try { return app.getPath('pictures'); } catch (_) { return undefined; }
+}
+
+ipcMain.handle('dialog:open-portrait', async (event, payload) => {
+  try {
+    const defaultPath = resolvePortraitsDir(payload && payload.defaultPath);
+    logger.log('info', 'dialog:open-portrait requested', { defaultPath });
+
+    const win = BrowserWindow.fromWebContents(event.sender) || mainWindow;
+    const result = await dialog.showOpenDialog(win, {
+      title: 'Select portrait PNG',
+      defaultPath,
+      filters: [{ name: 'PNG portrait', extensions: ['png'] }],
+      properties: ['openFile'],
+    });
+
+    if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+
+    const filePath = result.filePaths[0];
+    const buf = fs.readFileSync(filePath);
+    logger.log('info', 'dialog:open-portrait selected', { filePath, bytes: buf.length });
+    return {
+      canceled: false,
+      filePath,
+      fileName: path.basename(filePath),
+      base64: buf.toString('base64'),
+    };
+  } catch (error) {
+    logger.log('error', 'dialog:open-portrait failed', { error: error.message, stack: error.stack });
+    // Reject so the renderer falls back to the in-browser picker.
+    throw error;
+  }
+});
+
 // Handle opening external links in default browser
 ipcMain.on('openExternal', (_, url) => {
   try {

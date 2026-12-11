@@ -10,6 +10,10 @@ import {
 } from "@/routes/test-unit-placement.ts";
 import { handleTranslateLocale } from "@/routes/translate-locale.ts";
 import { handleTranslateJson } from "@/routes/translate-json.ts";
+// 🆕 Тёплый нативный пикер портретов (прогрев при старте сервера)
+import { warmNativePortraitPicker, handleNativePortraitPick } from "@/lib/native-portrait-picker.ts";
+
+warmNativePortraitPicker();
 
 // Process API keys from the request
 async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
@@ -17,7 +21,6 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
     // Only process POST/PUT requests that might contain API key data
     if (ctx.request.method === "POST" || ctx.request.method === "PUT") {
       const body = await ctx.request.body().value;
-
       // Check if the request includes API keys
       if (body && typeof body === "object") {
         // Handle OpenAI API key
@@ -232,19 +235,32 @@ export async function handleRequest(req: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
       });
     }
-  // 🆕 NEW: Portrait Manager — добавление/удаление портретов для новых генераций
+  // 🆕 NEW: Portrait Manager — библиотека портретов + assign юниту
   } else if (req.method === "GET" && url.pathname === "/portrait-manager/list") {
     const { handlePortraitManagerList } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerList();
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/add") {
     const { handlePortraitManagerAdd } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerAdd(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/update") {
+    const { handlePortraitManagerUpdate } = await import("./portrait-manager.ts");
+    response = await handlePortraitManagerUpdate(req);
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/delete") {
     const { handlePortraitManagerDelete } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerDelete(req);
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/auto-frame") {
     const { handlePortraitManagerAutoFrame } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerAutoFrame(req);
+  } else if (req.method === "GET" && url.pathname === "/portrait-manager/image") {
+    const { handlePortraitManagerImage } = await import("./portrait-manager.ts");
+    response = await handlePortraitManagerImage(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/pick-file") {
+    // 🆕 Тёплый нативный OS-диалог (стартует в папке портретов).
+    // req нужен для ?probe=1 — быстрой проверки готовности без диалога.
+    response = await handleNativePortraitPick(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/assign") {
+    const { handlePortraitManagerAssign } = await import("./portrait-manager.ts");
+    response = await handlePortraitManagerAssign(req);
   // 🆕 NEW: Serve portrait PNG files (включая class icons через ?klass=)
   } else if (
     req.method === "GET" && url.pathname.startsWith("/portraits/")

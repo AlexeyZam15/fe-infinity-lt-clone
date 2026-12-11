@@ -28,6 +28,8 @@ const electronAPI = {
         'deleteApiKey',
         'hasApiKey',
         'exportLogs',
+        // 🆕 Native portrait file picker (starts in the portraits folder)
+        'dialog:open-portrait',
         // Add user assets channels
         'user-assets:get-path',
         'user-assets:has-asset'
