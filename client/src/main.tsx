@@ -8,6 +8,7 @@ import HomePage from "./routes/home-page";
 import SettingsPage from "./routes/settings-page";
 import UnitPlacementTestPage from "./routes/unit-placement-test";
 import CreateStoryPage from "./routes/create-story";
+import PortraitManagerPage from "./routes/portrait-manager-page";
 import Root from "./routes/root";
 
 const router = createHashRouter([
@@ -34,6 +35,10 @@ const router = createHashRouter([
       {
         path: "create-story",
         element: <CreateStoryPage />,
+      },
+      {
+        path: "portraits",
+        element: <PortraitManagerPage />,
       },
     ],
   },

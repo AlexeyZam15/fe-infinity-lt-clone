@@ -18,7 +18,7 @@ import {
 import UpdateNotification from "@/components/update-notification";
 import apiCall from "@/lib/api-call";
 import { getAssetPath } from "@/lib/asset-path";
-import { HelpCircle, KeyIcon, Loader2, Map, Settings } from "lucide-react";
+import { HelpCircle, Image as ImageIcon, KeyIcon, Loader2, Map, Settings } from "lucide-react";
 import { useCallback, useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { FeInfinityTitle } from "@/components/ui/fe-infinity-title";
@@ -310,6 +310,17 @@ export default function HomePage() {
           >
             <Settings className="h-7 w-7" />
             <span className="sr-only">Settings</span>
+          </Button>
+
+          <Button
+            variant="ghost"
+            size="lg"
+            className="absolute right-0"
+            onClick={() => navigate('/portraits')}
+            title="Portrait Manager"
+          >
+            <ImageIcon className="h-7 w-7" />
+            <span className="sr-only">Portrait Manager</span>
           </Button>
 
           <div className="flex items-center justify-center w-full">

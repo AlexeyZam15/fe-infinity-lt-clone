@@ -232,6 +232,19 @@ export async function handleRequest(req: Request): Promise<Response> {
         headers: { "Content-Type": "application/json" },
       });
     }
+  // 🆕 NEW: Portrait Manager — добавление/удаление портретов для новых генераций
+  } else if (req.method === "GET" && url.pathname === "/portrait-manager/list") {
+    const { handlePortraitManagerList } = await import("./portrait-manager.ts");
+    response = await handlePortraitManagerList();
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/add") {
+    const { handlePortraitManagerAdd } = await import("./portrait-manager.ts");
+    response = await handlePortraitManagerAdd(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/delete") {
+    const { handlePortraitManagerDelete } = await import("./portrait-manager.ts");
+    response = await handlePortraitManagerDelete(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/auto-frame") {
+    const { handlePortraitManagerAutoFrame } = await import("./portrait-manager.ts");
+    response = await handlePortraitManagerAutoFrame(req);
   // 🆕 NEW: Serve portrait PNG files (включая class icons через ?klass=)
   } else if (
     req.method === "GET" && url.pathname.startsWith("/portraits/")

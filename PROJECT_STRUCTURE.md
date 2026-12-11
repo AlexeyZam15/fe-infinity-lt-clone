@@ -24,9 +24,10 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 client/
 ├── src/
 │   ├── routes/
-│   │   ├── home-page.tsx                        # Главная страница, сетка игр
+│   │   ├── home-page.tsx                        # Главная страница, сетка игр + кнопка-иконка Portrait Manager в шапке (справа, симметрично Settings)
 │   │   ├── create-story.tsx                     # Форма создания новой игры (с narrativeOverview)
 │   │   ├── settings-page.tsx                    # Настройки (API keys, тема)
+│   │   ├── portrait-manager-page.tsx            # 🆕 🔑 Менеджер портретов: сетка, фильтры, сортировки, досье (клик), добавление/удаление в библиотеку
 │   │   └── game-detail-page/
 │   │       ├── GameDetailPage.tsx               # Страница деталей: Story Overview + WorldLorePanel + Actions + Characters
 │   │       ├── useGameDetail.ts                 # Хук состояния игры + фазовый chapter prompt (input → review) + retry
@@ -64,7 +65,7 @@ client/
 │   ├── types/
 │   │   └── game.ts                              # Game, WorldSummary, ClassInfo, GameRoster, EnemyFactionInfo, WeaponExperienceTuple, tolerant DeadCharacterRecord
 │   ├── App.tsx
-│   └── main.tsx
+│   └── main.tsx                                 # 🆕 Хеш-роутер: добавлен роут `/portraits` → PortraitManagerPage
 ├── package.json
 ├── vite.config.ts
 └── tsconfig.json
@@ -83,6 +84,7 @@ client/
 | `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName` |
 | `CharacterDetailModal.tsx` | Раса (species/inferRace), кожа, особые приметы, affinity, personality, physicalDescription, in-game description, backstory, класс (desc/tier/promotes/skills), статы bases+growths, ранги оружия E–S, death quote, introducedInChapter |
 | `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
+| `portrait-manager-page.tsx` | 🆕 🔑 Полноценный менеджер библиотеки портретов: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species), поиск по имени/вид/вайб/цветам, сохранение фильтра/сортировки в `localStorage`. Клик по карточке открывает досье: крупный рендер с cache-busting, схема атласа 128×112 с реальными offsets (blink/smile), полное описание (appearance text), разделы Identity/Features/Presentation, JSON-блок для paste, кнопки «Copy JSON» / «Use as template» / «Delete», навигация ←/→ (в т.ч. стрелками клавиатуры). Диалог добавления: drop/click PNG, paste JSON для автозаполнения, автодетект offsets через `/portrait-manager/auto-frame` (только для 128×112), валидация обязательных полей, предупреждения о нестандартных размерах |
 | `unit-display.tsx` | Общие хелперы: `prettifyNid`, `STAT_KEYS`, `getUsableWeaponRanks`, `inferRace`, `isObstacleKlass`, `classPortraitUrl`/`unitPortraitUrl`, `levelRangeLabel`, `chapterLabel`, `tierLabel`, `teamLabel` |
 | `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />` |
 | `chapter-generator-loader.tsx` | `mode="game"` — 8 шагов, `mode="chapter"` — 17 шагов; индекс клампится в `[0, steps.length-1]` |
@@ -129,10 +131,11 @@ server/
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
 │
 ├── routes/
-│   ├── index.ts                            # Главный роутер (+ /game-roster)
+│   ├── index.ts                            # Главный роутер (+ /game-roster, /portrait-manager/*)
 │   ├── create-game.ts                      # POST /create-game, POST /resume-game (+ checkpoint'ы, прогресс, ошибки)
 │   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (кроп 96×80) + ?klass=X (class icons 80×72 из icons80)
 │   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
+│   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: GET /list + POST /add + /delete + /auto-frame
 │   ├── generate-next-chapter.ts            # POST /generate-next-chapter
 │   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter (снос уровня/событий/stub/suspend → createNextChapter)
 │   ├── draft-chapter-idea.ts               # POST /draft-chapter-idea (ChapterIdea + displayTranslation, feedback)
@@ -946,6 +949,124 @@ Citizen может иметь `[0, 0, 251]` (0 вместо false) — трак�
 
 ---
 
+## 🎨 Portrait Manager: добавление/удаление портретов через UI
+
+**Страница:** `/#/portraits` (хеш-роутер), вход — кнопка-иконка картинки в правом верхнем углу главной (
+`home-page.tsx`).
+**Серверный модуль:** `server/routes/portrait-manager.ts` — 4 эндпоинта.
+
+### Эндпоинты
+
+| Method | Path | Описание |
+|--------|------|----------|
+| `GET` | `/portrait-manager/list` | Список всех портретов с флагами: `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint`. Мержит checkpoint + TS-источник |
+| `POST` | `/portrait-manager/add` | Добавление: `{ metadata: PortraitMetadata, imageBase64: string }` |
+| `POST` | `/portrait-manager/delete` | Удаление: `{ originalName: string }` |
+| `POST` | `/portrait-manager/auto-frame` | Автодетект offsets: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset }` (только для 128×112) |
+
+### Пайплайн добавления (`handlePortraitManagerAdd`)
+
+**Порядок операций критичен** — если что-то падает до записей, ничего не сохраняется:
+
+```text
+1. Валидация:
+   ├─ PortraitMetadataSchema.safeParse(metadata) — Zod-схема из types/portraits/portrait-metadata.ts
+   ├─ cleanName(originalName) — запрет / \ .. \0
+   └─ allPortraitOptions.some(m => m.originalName === name) → 409 Conflict
+
+2. Декодирование PNG (≤ 4 MB; поддержка data: URL и чистого base64)
+   └─ imagescript.Image.decode — проверка, что PNG валиден; предупреждение о нестандартных размерах
+      (атлас 128×112 или одиночный фрейм 96×80)
+
+3. ⚡ ЭМБЕДДИНГ (до записей!)
+   └─ createEmbedding({ text: buildPortraitEmbeddingText(meta) })
+      Если прокси на :5000 не отвечает → 502, НИЧЕГО не сохранено
+
+4. PNG → server/assets/portraits/<name>.png
+   └─ ensureDir + Deno.writeFile
+
+5. Вектор → vector-db/data/ + seed-data/
+   ├─ vectorStore.addVector(type, shortUuid(), embedding, text, metadata)   // runtime
+   └─ дописать в seed-data/portraits-{male,female}.json                    // переживёт рестарт/упаковку
+
+6. Checkpoint → data/portrait-checkpoints/portrait-metadata.json
+   └─ savePortraitMetadataToCheckpoint(`${name}.png`, meta) — для /game-roster
+
+7. In-memory → allPortraitOptions.push(meta)
+   └─ скоринг и LLM-выбор видят портрет СРАЗУ, без рестарта
+
+8. schedulePersist() — setTimeout 1000ms → writeAllPortraitOptions(allPortraitOptions)
+   ⚠️ денo task server запускается с --watch, поэтому запись TS-источника ПЕРЕЗАПУСКАЕТ сервер.
+   Пишем отложенно: HTTP-ответ уже ушёл, in-memory обновление уже применено. После рестарта
+   сервер поднимается с диска консистентно (checkpoint + TS-источник + seed-data + assets).
+```
+
+### Пайплайн удаления (`handlePortraitManagerDelete`)
+
+```text
+1. Удаление из in-memory allPortraitOptions (splice)
+2. Удаление PNG из server/assets/portraits/
+3. Удаление векторов из vector-db/data/ и seed-data/ (filter по metadata.originalName)
+4. Удаление из checkpoint (deletePortraitMetadataFromCheckpoint)
+5. schedulePersist() — перезапись TS-источника (с тем же --watch-рестартом)
+
+⚠️ Копии портрета внутри существующих *.ltproj НЕ трогаются — работающие игры продолжают работать.
+   Если портрет назначен юниту через редактор, он остаётся в units.json.
+```
+
+### Клиентская страница (`portrait-manager-page.tsx`)
+
+**Фильтры и сортировки** (клиентские, сервер не дёргается):
+
+- **Поиск** по
+  `originalName / gender / age / species / vibe / hairColor / eyeColor / clothing / skinColor / distinctiveFeatures`
+- **Gender:** all / male / female
+- **Age:** all / child / young adult / mature adult / elderly (с сортировкой по `AGE_ORDER`)
+- **Species:** all / human (no species) / динамический список из данных
+- **Issues only:** тумблер — показать только портреты без картинки / вектора / записи в TS
+- **Sort:** Name A–Z / Name Z–A / Gender / Age / Species (human first)
+- **Reset** — появляется при отклонении от дефолта
+- **Сохранение вида** в `localStorage` (`portrait-manager-view-v1`) — фильтры и сортировка переживают перезаход
+
+**Сетка:** адаптивная grid (`2 → 3 → 4 → 6` колонок), cache-busting по `listVersion = Date.now()` после каждого
+обновления списка.
+
+**Досье портрета (клик по карточке):**
+
+- Крупный рендер с cache-busting (`?v=listVersion`) и graceful fallback при 404
+- **AtlasMap** — схема 128×112 (×1.5 для экрана) с реальными `blinkingOffset`/`smilingOffset`, нарисованная поверх
+  главного фрейма
+- Блок с `describeAppearance()` — собранный из полей текст (
+  `A mature adult orc male. Features olive green skin, bald head, dark eyes. Reads as brutal, fierce, aggressive. Wears bare-chested, muscular torso. Distinctive traits: tusks, pointed ears, broad flat nose, heavy jaw, muscular build.`)
+- Разделы **Identity** / **Features** / **Presentation** (detail rows)
+- Спойлер **Metadata JSON** — для paste в диалог добавления
+- **Status chips:** `image` / `vector` / `TS source` / `checkpoint` (зелёные/красные)
+- **Навигация** ← / → по отфильтрованному списку (кнопки и клавиши стрелок, игнорируется когда фокус в input)
+- **Copy JSON** — в буфер с индикатором «Copied»
+- **Use as template** — открывает диалог добавления с предзаполненными полями и `_copy`-суффиксом в имени
+- **Delete** — с confirm-диалогом
+
+**Диалог добавления:**
+
+- Drop/click PNG, drag & drop с валидацией MIME
+- **Paste JSON** → Apply — парсит и заполняет форму (`metaToForm`)
+- Все поля `PortraitMetadata`: `originalName` (без `.png`), `gender`, `age`, `hairColor`*, `eyeColor`*, `vibe`
+  *, `clothing`*, `species`, `skinColor`, `distinctiveFeatures`, `headgear`, `facialHair`, `accessories`, offsets
+- **Auto-detect offsets** — `POST /portrait-manager/auto-frame` (работает только для 128×112 атласов, для одиночных
+  фреймов кнопка неактивна)
+- **Preview** с размерами (показывает ✓ atlas / ✓ single frame / ⚠ unexpected size)
+- Валидация обязательных полей и числовых offsets
+- После успеха: `scheduleReload` (через 2500ms, чтобы `--watch` успел рестартнуть сервер)
+
+**Нюансы рендера:**
+
+- Нативные `<select>` в тёмной теме: фон `bg-background` + `[&>option]:bg-popover [&>option]:text-popover-foreground` —
+  иначе Windows-Chrome рисует попап белым, а текст наследуется светлый (белое по белому).
+- `SCROLL_CLS` для скроллбаров модалок — тонкие, в цветах темы.
+- `<details>` с JSON-блоком — чтобы не захламлять досье по умолчанию.
+
+---
+
 ## 3. **Electron (`electron/`)** — Desktop-обёртка
 
 ```text
@@ -1113,6 +1234,15 @@ lt-maker-fork/
 | `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json (UI + ENGINE_UI_STRINGS + overrides) |
 | `GET` | `/portraits/:name?unitNid=X&v=T` | Кроп атласа 128×112 → 96×80 с резолвом через units.json |
 | `GET` | `/portraits/_class.png?klass=X&project=Y.ltproj&v=T` | 🆕 Лицо дженерика: иконка класса из icons80, кроп 80×72 по icon_index (как `icons.py::get_portrait`) |
+
+### Portrait Manager
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` |
+| `POST` | `/portrait-manager/add` | Добавление: `{ metadata: PortraitMetadata, imageBase64 }` — валидация Zod, PNG, эмбеддинг, запись в 4 места (assets + vectors + checkpoint + TS), TS-источник отложенно (через 1с) |
+| `POST` | `/portrait-manager/delete` | Удаление: `{ originalName }` — PNG + векторы (data/ + seed-data/) + checkpoint + TS-источник; копии в *.ltproj **не трогаются** |
+| `POST` | `/portrait-manager/auto-frame` | Автодетект: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset }` для атласов 128×112 |
 
 ### Progress
 
@@ -1787,6 +1917,9 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 `[get-portrait] ✗ Class icon NOT FOUND: <klass>`,
 `[game-roster] Error: …`.
 
+**Portrait Manager логи:** `[portrait-manager] all-portrait-options.ts persisted — --watch will reload the server`,
+`[portrait-manager] Failed to persist all-portrait-options.ts: …`.
+
 Диагностика шрифтов движка — отдельно: `LT_FONT_DEBUG=1` → строки калибровки `FONT …` в stdout движка +
 дампы глифов в `font_debug/` (см. «🔤 Кириллица и TTF-фоллбэк»).
 
@@ -1823,6 +1956,7 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
+| **Portrait Manager** (`/#/portraits`) | `portrait-manager-page.tsx`, `routes/portrait-manager.ts`, `routes/index.ts`, `main.tsx`, `home-page.tsx` | Полноценный UI для добавления/удаления портретов в библиотеку: сетка с фильтрами (gender/age/species/issues-only) и сортировками (name A–Z/Z–A, gender, age, species), сохранение вида в localStorage; досье портрета по клику (крупный рендер, схема атласа 128×112 с реальными offsets, appearance text, разделы Identity/Features/Presentation, JSON-блок, Copy JSON, Use as template, Delete, навигация ←/→); диалог добавления с drop PNG + paste JSON + автодетект offsets; удаление с confirm-диалогом. Кнопка-иконка картинки в правом верхнем углу главной (симметрично Settings слева). Пайплайн серверный: валидация → эмбеддинг (до записей, прокси :5000) → PNG + векторы (data/ + seed-data/) + checkpoint + in-memory push + отложенная (1с) запись TS-источника (чтобы обойти --watch рестарт). Копии портрета в *.ltproj НЕ трогаются при удалении |
 | **Ростер всех юнитов на странице игры** | `CharactersPanel.tsx` | 2 новые секции: **Generic Forces** (дженерики из `chapters[].level.units`, группировка klass+faction+team, ×N, Lv. X–Y, фракция) + **Other Units** (именованные юниты уровней без профиля). Фильтр Wall*/Snag*, поиск по классу/фракции, счётчик «N total · M troops» |
 | **UnitDetailModal** | `client/.../UnitDetailModal.tsx` | Модалка дженерика/юнита без профиля: класс (desc/tier/promotes/skills), фракция главы, ×N, главы появления, предметы, AI; статы — реальные (UnitData) или классовые (Class bases Lv 1 / growths с пометкой auto-level) |
 | **Class icons дженериков (80×72)** | `get-portrait.ts` (`?klass=`), `unit-display.ts` | Движок (`icons.py::get_portrait`) берёт лица дженериков из `icons80` по `klass.icon_nid`+`icon_index` — сервер повторяет: `GET /portraits/_class.png?klass=X&project=Y`, кроп 80×72, кэш classes.json по mtime, скан всех проектов (запрошенный первый). Имена листов могут содержать пробелы/скобки (`Generic_Portrait_Mage (1)`) |
