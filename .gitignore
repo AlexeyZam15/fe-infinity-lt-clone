@@ -30,3 +30,6 @@
 **/package-lock.json
 /lt-maker-fork/default.ltproj/
 /server/db/sqlite.db.backup_20261206_151302
+
+# Runtime translation cache
+server/data/ui-translation-cache/

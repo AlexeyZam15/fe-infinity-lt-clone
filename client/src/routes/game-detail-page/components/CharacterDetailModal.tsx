@@ -2,7 +2,6 @@ import { useState } from "react";
 import {
   X,
   User,
-  Palette,
   Sparkles,
   Sword,
   Shield,
@@ -16,12 +15,18 @@ import {
   Activity,
   ScrollText,
   RefreshCw,
+  Palette,
+  Wand2,
+  Copy,
+  Check,
+  Loader2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type {
   Character,
   DeadCharacterRecord,
   ClassInfo,
+  AppearanceDossier,
 } from "@/types/game";
 import PortraitImage from "@/components/ui/portrait-image";
 import PortraitPickerDialog from "./PortraitPickerDialog";
@@ -45,6 +50,13 @@ interface CharacterDetailModalProps {
   gameNid: string;
   directory: string;
   onPortraitChanged: () => void;
+  // Сгенерированные имя/описание фракции (из chapters[].enemyFaction)
+  factionName?: string;
+  factionDesc?: string;
+  // 🆕 AI-досье внешности + генерация
+  appearanceDossier?: AppearanceDossier;
+  appearanceDossierTranslated?: Partial<AppearanceDossier>;
+  onGenerateAppearance?: (force?: boolean) => Promise<void>;
 }
 
 export default function CharacterDetailModal({
@@ -57,18 +69,31 @@ export default function CharacterDetailModal({
   gameNid,
   directory,
   onPortraitChanged,
+  factionName,
+  factionDesc,
+  appearanceDossier,
+  appearanceDossierTranslated,
+  onGenerateAppearance,
 }: CharacterDetailModalProps) {
   const { characterIdea, unitData, portraitMetadata } = character;
+  // 🆕 Display-only перевод лора (канон characterIdea остаётся английским)
+  const ideaT = character.characterIdea_translated;
+  // Карточка показывает ТОЛЬКО сгенерированную информацию (characterIdea +
+  // unitData). Метаданные портрета (species/skin/hair/eyes/clothing/...) НЕ
+  // отображаются — арт может не совпадать с лором персонажа. portraitMetadata
+  // используется только функционально: подсветка CURRENT в пикере замены.
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
   const portraitUrl = getPortraitUrl(character);
+  // Раса выводится только из сгенерированных текстов (не из species портрета)
   const race = inferRace(character);
   const affinity = unitData?.affinity || characterIdea?.affinity;
   const isNonCombat =
     characterIdea?.firstSeenAs === "non-playable character";
   const showStats = !isNonCombat && !!unitData?.bases;
   const weaponRanks = getUsableWeaponRanks(unitData?.wexp_gain);
-  const inGameDesc = unitData?.desc || characterIdea?.inGameDescription;
+  const inGameDescOriginal = unitData?.desc || characterIdea?.inGameDescription;
+  const showInGameDesc = !!(ideaT?.inGameDescription || inGameDescOriginal);
   const allSkills = [
     ...(unitData?.starting_skills ?? []),
     ...(unitData?.learned_skills ?? []),
@@ -82,6 +107,37 @@ export default function CharacterDetailModal({
   // библиотеки — подсветка CURRENT в пикере работает именно по originalName)
   const currentPortraitNid =
     portraitMetadata?.originalName || unitData?.portrait_nid;
+
+  // 🆕 Состояние генерации досье внешности
+  const [appearanceBusy, setAppearanceBusy] = useState(false);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
+
+  const runGenerateAppearance = async (force: boolean) => {
+    if (!onGenerateAppearance) return;
+    setAppearanceBusy(true);
+    setAppearanceError(null);
+    try {
+      await onGenerateAppearance(force);
+    } catch (e) {
+      setAppearanceError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAppearanceBusy(false);
+    }
+  };
+
+  const copyPortraitPrompt = async () => {
+    if (!appearanceDossier?.portraitPrompt) return;
+    try {
+      await navigator.clipboard.writeText(appearanceDossier.portraitPrompt);
+      setPromptCopied(true);
+      setTimeout(() => setPromptCopied(false), 1500);
+    } catch {
+      // clipboard недоступен — молча игнорируем
+    }
+  };
+
+  const dT = appearanceDossierTranslated;
 
   return (
     <>
@@ -174,10 +230,17 @@ export default function CharacterDetailModal({
                   </p>
                 )}
                 {unitData?.faction && (
-                  <p className="text-xs text-muted-foreground flex items-center justify-center gap-1 mt-1">
-                    <Shield className="h-3 w-3" />
-                    {unitData.faction}
-                  </p>
+                  <div className="mt-1">
+                    <p className="text-xs text-muted-foreground flex items-center justify-center gap-1">
+                      <Shield className="h-3 w-3" />
+                      {factionName ?? prettifyNid(unitData.faction)}
+                    </p>
+                    {factionDesc && (
+                      <p className="text-[10px] text-muted-foreground/80 italic mt-0.5 leading-snug">
+                        {factionDesc}
+                      </p>
+                    )}
+                  </div>
                 )}
                 {character.introducedInChapter !== undefined && (
                   <p className="text-[10px] text-muted-foreground mt-2">
@@ -223,11 +286,11 @@ export default function CharacterDetailModal({
                           : "bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/30"
                       }`}
                     >
-                      {characterIdea.firstSeenAs.toUpperCase()}
+                      {(ideaT?.firstSeenAs || characterIdea.firstSeenAs).toUpperCase()}
                     </span>
                     {characterIdea?.role && (
                       <span className="inline-block px-2.5 py-1 text-xs font-medium rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
-                        {characterIdea.role}
+                        {ideaT?.role || characterIdea.role}
                       </span>
                     )}
                     {unitData?.tags?.includes("Boss") && (
@@ -244,23 +307,34 @@ export default function CharacterDetailModal({
                   {race && <InfoItem label="Race" value={race} />}
                   <InfoItem
                     label="Gender"
-                    value={portraitMetadata?.gender || characterIdea?.gender}
+                    value={ideaT?.gender || characterIdea?.gender}
                   />
                   <InfoItem
                     label="Age"
-                    value={portraitMetadata?.age || characterIdea?.age}
+                    value={ideaT?.age || characterIdea?.age}
                   />
-                  {affinity && <InfoItem label="Affinity" value={affinity} />}
-                  {portraitMetadata?.skinColor && (
-                    <InfoItem label="Skin" value={portraitMetadata.skinColor} />
+                  {affinity && (
+                    <InfoItem label="Affinity" value={ideaT?.affinity || affinity} />
                   )}
                   {characterIdea?.classDirection && (
                     <InfoItem
                       label="Class direction"
-                      value={characterIdea.classDirection}
+                      value={ideaT?.classDirection || characterIdea.classDirection}
                     />
                   )}
                 </InfoGrid>
+                {unitData?.tags && unitData.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-2">
+                    {unitData.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2 py-0.5 text-[10px] rounded bg-muted text-muted-foreground border font-medium"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </Section>
 
               {characterIdea?.personality && (
@@ -268,51 +342,11 @@ export default function CharacterDetailModal({
                   title="Personality"
                   icon={<Sparkles className="h-4 w-4" />}
                 >
-                  <p className="text-sm text-foreground/90 leading-relaxed italic">
-                    {characterIdea.personality}
-                  </p>
-                </Section>
-              )}
-
-              {portraitMetadata && (
-                <Section title="Appearance" icon={<Palette className="h-4 w-4" />}>
-                  <InfoGrid>
-                    {portraitMetadata.vibe && (
-                      <InfoItem label="Vibe" value={portraitMetadata.vibe} highlight />
-                    )}
-                    {portraitMetadata.hairColor && (
-                      <InfoItem label="Hair" value={portraitMetadata.hairColor} />
-                    )}
-                    {portraitMetadata.eyeColor && (
-                      <InfoItem label="Eyes" value={portraitMetadata.eyeColor} />
-                    )}
-                    {portraitMetadata.clothing && (
-                      <InfoItem
-                        label="Clothing"
-                        value={portraitMetadata.clothing}
-                        highlight
-                      />
-                    )}
-                    {portraitMetadata.headgear && (
-                      <InfoItem label="Headgear" value={portraitMetadata.headgear} />
-                    )}
-                    {portraitMetadata.facialHair && (
-                      <InfoItem label="Facial hair" value={portraitMetadata.facialHair} />
-                    )}
-                    {portraitMetadata.accessories && (
-                      <InfoItem
-                        label="Accessories"
-                        value={portraitMetadata.accessories}
-                      />
-                    )}
-                    {portraitMetadata.distinctiveFeatures && (
-                      <InfoItem
-                        label="Distinctive features"
-                        value={portraitMetadata.distinctiveFeatures}
-                        highlight
-                      />
-                    )}
-                  </InfoGrid>
+                  <LoreText
+                    translated={ideaT?.personality}
+                    original={characterIdea.personality}
+                    className="text-sm text-foreground/90 leading-relaxed italic"
+                  />
                 </Section>
               )}
 
@@ -321,44 +355,138 @@ export default function CharacterDetailModal({
                   title="Physical Description"
                   icon={<ScrollText className="h-4 w-4" />}
                 >
-                  <p className="text-sm text-foreground/90 leading-relaxed">
-                    {characterIdea.physicalDescription}
-                  </p>
+                  <LoreText
+                    translated={ideaT?.physicalDescription}
+                    original={characterIdea.physicalDescription}
+                    className="text-sm text-foreground/90 leading-relaxed"
+                  />
                 </Section>
               )}
 
-              {inGameDesc && (
+              {/* 🆕 Подробное AI-досье внешности + portrait prompt */}
+              <Section title="Appearance (AI)" icon={<Palette className="h-4 w-4" />}>
+                {appearanceDossier ? (
+                  <div className="space-y-2">
+                    <DossierRow label="Summary" translated={dT?.summary} original={appearanceDossier.summary} />
+                    <DossierRow label="Face" translated={dT?.face} original={appearanceDossier.face} />
+                    <DossierRow label="Build" translated={dT?.build} original={appearanceDossier.build} />
+                    <DossierRow label="Skin" translated={dT?.skin} original={appearanceDossier.skin} />
+                    <DossierRow label="Hair" translated={dT?.hair} original={appearanceDossier.hair} />
+                    <DossierRow label="Eyes" translated={dT?.eyes} original={appearanceDossier.eyes} />
+                    <DossierRow label="Clothing / Armor" translated={dT?.clothing} original={appearanceDossier.clothing} />
+                    <DossierRow label="Accessories" translated={dT?.accessories} original={appearanceDossier.accessories} />
+                    <DossierRow label="Distinctive features" translated={dT?.distinctiveFeatures} original={appearanceDossier.distinctiveFeatures} />
+                    <DossierRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
+                    <DossierRow label="Vibe" translated={dT?.vibe} original={appearanceDossier.vibe} />
+
+                    <div className="mt-3 rounded-md border bg-background p-3">
+                      <div className="flex items-center justify-between gap-2 mb-1.5">
+                        <span className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+                          Portrait prompt (EN — for image generator)
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-xs"
+                          onClick={copyPortraitPrompt}
+                        >
+                          {promptCopied ? (
+                            <><Check className="h-3.5 w-3.5 mr-1" /> Copied</>
+                          ) : (
+                            <><Copy className="h-3.5 w-3.5 mr-1" /> Copy</>
+                          )}
+                        </Button>
+                      </div>
+                      <p className="text-xs text-foreground/90 leading-relaxed whitespace-pre-line">
+                        {appearanceDossier.portraitPrompt}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={appearanceBusy || !onGenerateAppearance}
+                        onClick={() => runGenerateAppearance(true)}
+                      >
+                        {appearanceBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5 mr-1" />
+                        )}
+                        Regenerate
+                      </Button>
+                      {appearanceError && (
+                        <span className="text-xs text-red-500">{appearanceError}</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <p className="text-xs text-muted-foreground">
+                      Detailed AI appearance dossier (face, build, skin, hair, eyes,
+                      clothing, distinctive features, palette) plus a ready-to-use
+                      portrait prompt. Generate it to feed a portrait generator.
+                    </p>
+                    <Button
+                      size="sm"
+                      disabled={appearanceBusy || !onGenerateAppearance}
+                      onClick={() => runGenerateAppearance(false)}
+                    >
+                      {appearanceBusy ? (
+                        <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                      ) : (
+                        <Wand2 className="h-3.5 w-3.5 mr-1" />
+                      )}
+                      Generate appearance
+                    </Button>
+                    {appearanceError && (
+                      <p className="text-xs text-red-500">{appearanceError}</p>
+                    )}
+                  </div>
+                )}
+              </Section>
+
+              {showInGameDesc && (
                 <Section
                   title="In-Game Description"
                   icon={<Quote className="h-4 w-4" />}
                 >
-                  <p className="text-sm text-muted-foreground italic border-l-2 border-muted-foreground/30 pl-3">
-                    {inGameDesc}
-                  </p>
+                  <LoreText
+                    translated={ideaT?.inGameDescription}
+                    original={inGameDescOriginal}
+                    className="text-sm text-muted-foreground italic border-l-2 border-muted-foreground/30 pl-3"
+                  />
                 </Section>
               )}
 
               {characterIdea?.description && (
                 <Section title="Description" icon={<Sparkles className="h-4 w-4" />}>
-                  <p className="text-sm text-foreground/90 leading-relaxed">
-                    {characterIdea.description}
-                  </p>
+                  <LoreText
+                    translated={ideaT?.description}
+                    original={characterIdea.description}
+                    className="text-sm text-foreground/90 leading-relaxed"
+                  />
                 </Section>
               )}
 
               {characterIdea?.backstory && (
                 <Section title="Backstory" icon={<Heart className="h-4 w-4" />}>
-                  <p className="text-sm text-foreground/90 leading-relaxed italic">
-                    {characterIdea.backstory}
-                  </p>
+                  <LoreText
+                    translated={ideaT?.backstory}
+                    original={characterIdea.backstory}
+                    className="text-sm text-foreground/90 leading-relaxed italic"
+                  />
                 </Section>
               )}
 
               {characterIdea?.motivation && (
                 <Section title="Motivation" icon={<Target className="h-4 w-4" />}>
-                  <p className="text-sm text-foreground/90 leading-relaxed">
-                    {characterIdea.motivation}
-                  </p>
+                  <LoreText
+                    translated={ideaT?.motivation}
+                    original={characterIdea.motivation}
+                    className="text-sm text-foreground/90 leading-relaxed"
+                  />
                 </Section>
               )}
 
@@ -379,12 +507,31 @@ export default function CharacterDetailModal({
                           {classInfo.movement_group}
                         </span>
                       )}
+                      {typeof classInfo.max_level === "number" && (
+                        <span className="text-xs text-muted-foreground">
+                          Max Lv. {classInfo.max_level}
+                        </span>
+                      )}
                     </div>
                     {classInfo.desc && (
                       <p className="text-xs text-muted-foreground whitespace-pre-line">
                         {classInfo.desc}
                       </p>
                     )}
+                    {classInfo.promotes_from &&
+                      (Array.isArray(classInfo.promotes_from)
+                        ? classInfo.promotes_from.length > 0
+                        : true) && (
+                        <p className="text-xs text-muted-foreground">
+                          Promotes from:{" "}
+                          {(Array.isArray(classInfo.promotes_from)
+                            ? classInfo.promotes_from
+                            : [classInfo.promotes_from]
+                          )
+                            .map(prettifyNid)
+                            .join(", ")}
+                        </p>
+                      )}
                     {classInfo.turns_into && classInfo.turns_into.length > 0 && (
                       <p className="text-xs text-muted-foreground">
                         Promotes to:{" "}
@@ -413,6 +560,7 @@ export default function CharacterDetailModal({
                   <StatsGrid
                     bases={unitData!.bases!}
                     growths={unitData?.growths}
+                    capMods={unitData?.stat_cap_modifiers}
                     basesTitle="Base stats"
                     growthsTitle="Growth rates"
                   />
@@ -484,28 +632,17 @@ export default function CharacterDetailModal({
 
               {characterIdea?.deathQuote && (
                 <Section title="Death Quote" icon={<Quote className="h-4 w-4" />}>
-                  <blockquote
+                  <LoreText
+                    translated={ideaT?.deathQuote}
+                    original={characterIdea.deathQuote}
+                    quote
                     className={`text-sm italic border-l-2 pl-3 ${
                       isDead
                         ? "border-red-500/60 text-red-600 dark:text-red-400"
                         : "border-muted-foreground/30 text-muted-foreground"
                     }`}
-                  >
-                    “{characterIdea.deathQuote}”
-                  </blockquote>
+                  />
                 </Section>
-              )}
-
-              {portraitMetadata?.originalName && (
-                <div className="pt-3 border-t text-xs text-muted-foreground">
-                  Portrait file:{" "}
-                  <code className="text-[10px] bg-muted px-1.5 py-0.5 rounded">
-                    {portraitMetadata.originalName}.png
-                  </code>
-                  <div className="mt-1 text-[10px] italic opacity-70">
-                    (Using unit name: {characterIdea?.firstName || unitData?.nid})
-                  </div>
-                </div>
               )}
             </div>
           </div>
@@ -578,14 +715,78 @@ function InfoItem({
   );
 }
 
+/** 🆕 Строка досье: перевод основным текстом + английский под спойлером. */
+function DossierRow({
+  label,
+  translated,
+  original,
+}: {
+  label: string;
+  translated?: string;
+  original?: string;
+}) {
+  if (!original && !translated) return null;
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+        {label}
+      </div>
+      <LoreText
+        translated={translated}
+        original={original}
+        className="text-sm text-foreground/90 leading-relaxed"
+      />
+    </div>
+  );
+}
+
+/**
+ * 🆕 Переведённый лор основным текстом + английский оригинал под спойлером
+ * (паттерн WorldLorePanel.LoreText). Если перевода нет — показывает оригинал.
+ */
+function LoreText({
+  translated,
+  original,
+  className,
+  quote,
+}: {
+  translated?: string;
+  original?: string;
+  className?: string;
+  quote?: boolean;
+}) {
+  const primary = translated || original;
+  if (!primary) return null;
+  const showOriginal = !!translated && !!original && translated !== original;
+  const Tag = quote ? "blockquote" : "p";
+  const wrap = (s: string) => (quote ? `“${s}”` : s);
+  return (
+    <div>
+      <Tag className={className}>{wrap(primary)}</Tag>
+      {showOriginal && (
+        <details className="mt-1.5">
+          <summary className="text-[10px] text-muted-foreground cursor-pointer select-none hover:text-foreground">
+            Original (English)
+          </summary>
+          <Tag className={`${className ?? ""} opacity-70 mt-1`}>
+            {wrap(original!)}
+          </Tag>
+        </details>
+      )}
+    </div>
+  );
+}
+
 function StatsGrid({
   bases,
   growths,
+  capMods,
   basesTitle,
   growthsTitle,
 }: {
   bases: Record<string, number>;
   growths?: Record<string, number>;
+  capMods?: Record<string, number>;
   basesTitle: string;
   growthsTitle: string;
 }) {
@@ -608,6 +809,14 @@ function StatsGrid({
             {growths && typeof growths[k] === "number" && (
               <div className="text-[9px] text-muted-foreground">
                 {growths[k]}%
+              </div>
+            )}
+            {capMods && typeof capMods[k] === "number" && capMods[k] !== 0 && (
+              <div
+                className="text-[9px] text-amber-600 dark:text-amber-400"
+                title="Stat cap modifier"
+              >
+                cap {capMods[k] > 0 ? `+${capMods[k]}` : capMods[k]}
               </div>
             )}
           </div>

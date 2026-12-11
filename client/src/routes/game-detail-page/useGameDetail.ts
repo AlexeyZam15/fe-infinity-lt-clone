@@ -569,6 +569,7 @@ export function useGameDetail() {
           poFilePath: string | null;
           moFilePath: string | null;
           eventsTranslated: number;
+          charactersTranslated?: number;
         }>("translate-locale", {
           method: "POST",
           body: {
@@ -578,8 +579,24 @@ export function useGameDetail() {
           },
         });
         if (result.success) {
+          // 🆕 Перезапрашиваем игру, чтобы карточки персонажей сразу показали
+          // перевод лора (characterIdea_translated) без перезагрузки страницы.
+          if (nid) {
+            try {
+              const fresh = await apiCall<{
+                success: boolean;
+                game?: Game;
+                error?: string;
+              }>(`games/${nid}`);
+              if (fresh.success && fresh.game) {
+                setData(fresh);
+              }
+            } catch {
+              // не фатально — перевод уже сохранён на сервере
+            }
+          }
           alert(
-            `Translation completed successfully!\n${result.message}\nTotal translated: ${result.translatedCount} strings\n- UI strings: ${result.translatedCount - (result.eventsTranslated || 0)}\n- Event strings: ${result.eventsTranslated || 0}\nRestart the game to see changes.`
+            `Translation completed successfully!\n${result.message}\nTotal translated: ${result.translatedCount} strings\n- UI strings: ${result.translatedCount - (result.eventsTranslated || 0)}\n- Event strings: ${result.eventsTranslated || 0}\n- Character profiles: ${result.charactersTranslated || 0}\nRestart the game to see changes.`
           );
         } else {
           alert(`Translation failed:\n${result.message}`);
@@ -592,7 +609,7 @@ export function useGameDetail() {
         setLoadingAction(null);
       }
     },
-    [data]
+    [data, nid]
   );
 
   const handleResumeCreation = useCallback(async () => {

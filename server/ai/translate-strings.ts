@@ -13,6 +13,32 @@ export interface TranslateStringsOptions {
   maxCount?: number;
 }
 
+// ============================================================================
+// 🆕 Guard «не переводить уже переведённое».
+// events.json хранит перевод прямо в _source (движок исполняет его), поэтому
+// при повторном Translate экстрактор может подать уже русские строки как
+// «английские». Для кириллических целевых языков строка, уже содержащая
+// кириллицу, считается готовым переводом и пропускается без LLM.
+// ============================================================================
+const CYRILLIC_TARGET_LANGS = new Set(["ru", "uk", "bg", "be", "sr", "mk"]);
+
+function baseLang(lang: string): string {
+  return lang.toLowerCase().split(/[_-]/)[0];
+}
+
+function hasCyrillic(s: string): boolean {
+  return /[\u0400-\u04FF]/.test(s);
+}
+
+function isAlreadyInTargetLanguage(s: string, targetLanguage: string): boolean {
+  if (CYRILLIC_TARGET_LANGS.has(baseLang(targetLanguage))) {
+    return hasCyrillic(s);
+  }
+  // Для не-кириллических целей надёжно определить «уже переведено» по скрипту
+  // нельзя — переводим как обычно.
+  return false;
+}
+
 function chunkByBudget(strings: string[], maxChars: number, maxCount: number): string[][] {
   const chunks: string[][] = [];
   let current: string[] = [];
@@ -154,6 +180,7 @@ Rules:
  * главы продолжился на английском вместо падения.
  *
  * Оптимизации:
+ * - guard «уже переведено»: строки на целевом кириллическом языке пропускаются;
  * - дедупликация (одинаковые строки переводятся один раз);
  * - чанки по бюджету символов, а не по фиксированному числу строк.
  */
@@ -170,19 +197,32 @@ export async function translateStrings(
 
   logger.info(`[translateStrings] Starting translation of ${strings.length} strings to ${targetLanguage}`);
 
-  // Дедупликация: переводим только уникальные непустые строки.
+  // Дедупликация: переводим только уникальные непустые строки, которые ещё НЕ
+  // на целевом языке. Уже переведённые не попадают в unique → при разворачивании
+  // обратно вернутся как есть (indexOf.get(s) === undefined → s).
   const unique: string[] = [];
   const indexOf = new Map<string, number>();
+  let skippedAlreadyTranslated = 0;
   for (const s of strings) {
     if (s.trim() === "") continue;
+    if (isAlreadyInTargetLanguage(s, targetLanguage)) {
+      skippedAlreadyTranslated++;
+      continue;
+    }
     if (!indexOf.has(s)) {
       indexOf.set(s, unique.length);
       unique.push(s);
     }
   }
 
+  if (skippedAlreadyTranslated > 0) {
+    logger.info(
+      `[translateStrings] Skipped ${skippedAlreadyTranslated} string(s) already in ${targetLanguage} — no LLM call for them`,
+    );
+  }
+
   if (unique.length === 0) {
-    logger.info("[translateStrings] Nothing to translate (all strings empty)");
+    logger.info("[translateStrings] Nothing to translate (all strings empty or already in target language)");
     return [...strings];
   }
 
@@ -222,7 +262,8 @@ export async function translateStrings(
     return [...strings];
   }
 
-  // Разворачиваем обратно в исходный порядок/длину (включая пустые строки).
+  // Разворачиваем обратно в исходный порядок/длину (включая пустые строки и
+  // уже переведённые — они не попали в indexOf и вернутся как есть).
   const result = strings.map((s) => {
     const idx = indexOf.get(s);
     return idx === undefined ? s : translatedUnique[idx];

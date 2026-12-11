@@ -351,6 +351,16 @@ async function translateGameEvents(
     }
     const canon: string[] = enCanon ?? event._source_original ?? event._source;
     if (!Array.isArray(canon)) continue;
+
+    // 🆕 Английского канона в файле нет (уже потерялся из-за старых багов),
+    // но есть кириллический массив — событие УЖЕ на целевом языке.
+    // Переиспользуем как есть без LLM и НЕ затираем _source_original русским.
+    if (cyr && !enCanon && Array.isArray(ruExisting)) {
+      appliedSources.set(i, [...ruExisting]);
+      reusedEvents++;
+      continue;
+    }
+
     englishCanons.set(i, enCanon ?? canon);
 
     // Переиспользуем готовый перевод только если он на целевом языке,
@@ -554,7 +564,12 @@ async function translateEngineUiStrings(
     });
     needed.forEach((s, i) => {
       const t = translated[i];
-      if (t && t !== s) cache.bySource[s] = t;
+      // 🆕 Кэшируем и идентичные переводы коротких токенов без пробелов
+      // (акронимы/метки вроде "MVP", "HP"): модель оставляет их как есть, и
+      // раньше условие t !== s не давало им попасть в кэш → повторный LLM каждый
+      // клик. Длинные строки с пробелами, вернувшиеся идентичными, считаем
+      // сбоем перевода и НЕ кэшируем (попробуем снова в следующий раз).
+      if (t && (t !== s || !/\s/.test(s))) cache.bySource[s] = t;
     });
   } else {
     logger.info(`[translate-locale] Engine UI: all ${sources.length} strings already cached — no LLM call`);

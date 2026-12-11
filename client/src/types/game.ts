@@ -48,6 +48,22 @@ export interface CharacterIdea {
   [key: string]: any;
 }
 
+// 🆕 Подробное AI-досье внешности (канон EN; перевод — display-only копия)
+export interface AppearanceDossier {
+  summary: string;
+  face: string;
+  build: string;
+  skin: string;
+  hair: string;
+  eyes: string;
+  clothing: string;
+  accessories: string;
+  distinctiveFeatures: string;
+  palette: string;
+  vibe: string;
+  portraitPrompt: string;
+}
+
 // [Usable, Starting Exp, Max Exp]. Ранги: E=1, D=31, C=71, B=121, A=181, S=251
 export type WeaponExperienceTuple = [boolean | number, number, number];
 
@@ -77,6 +93,13 @@ export interface Character {
   unitData: UnitData;
   portraitMetadata: PortraitMetadata;
   introducedInChapter?: number;
+  // 🆕 Display-only перевод лора (канон characterIdea остаётся английским)
+  characterIdea_translated?: Partial<CharacterIdea>;
+  characterIdea_translated_lang?: string;
+  // 🆕 AI-досье внешности + перевод
+  appearanceDossier?: AppearanceDossier;
+  appearanceDossier_translated?: Partial<AppearanceDossier>;
+  appearanceDossier_lang?: string;
 }
 
 // ⚠️ Сервер исторически хранит {name, role}, клиентские записи — {characterNid,

@@ -21,6 +21,7 @@ import type {
   UnitData,
   ClassInfo,
   GameRoster,
+  AppearanceDossier,
 } from "@/types/game";
 import CharacterDetailModal from "./CharacterDetailModal";
 import UnitDetailModal from "./UnitDetailModal";
@@ -228,6 +229,12 @@ export default function CharactersPanel({
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
 
+  // 🆕 Свежесгенерированные досье внешности (по nid) — поверх БД-снапшота,
+  // чтобы карточка показала результат сразу, без перезагрузки страницы.
+  const [appearanceByNid, setAppearanceByNid] = useState<
+    Record<string, { dossier: AppearanceDossier; translated?: Partial<AppearanceDossier> }>
+  >({});
+
   // Ростер проекта: units.json + classes.json + метаданные фактических портретов
   const [roster, setRoster] = useState<GameRoster | null>(null);
   // 🆕 Bump после замены портрета → перезапрос ростера (гидратация подтянет
@@ -263,6 +270,31 @@ export default function CharactersPanel({
     setRosterVersion((v) => v + 1);
     setSessionVersion(Date.now());
   }, []);
+
+  // 🆕 Генерация досье внешности (кнопка в карточке). Сервер идемпотентен:
+  // при том же языке и force=false LLM не вызывается.
+  const handleGenerateAppearance = useCallback(
+    async (unitNid: string, force?: boolean) => {
+      const res = await apiCall<{
+        success: boolean;
+        dossier?: AppearanceDossier;
+        dossierTranslated?: Partial<AppearanceDossier>;
+        error?: string;
+      }>("appearance-dossier", {
+        method: "POST",
+        body: { gameNid: game.nid, unitNid, force },
+      });
+      if (res.success && res.dossier) {
+        setAppearanceByNid((m) => ({
+          ...m,
+          [unitNid]: { dossier: res.dossier!, translated: res.dossierTranslated },
+        }));
+      } else if (!res.success) {
+        throw new Error(res.error || "Failed to generate appearance");
+      }
+    },
+    [game.nid]
+  );
 
   // ==========================================================================
   // 🆕 ГИДРАТАЦИЯ живыми данными проекта.
@@ -465,6 +497,18 @@ export default function CharactersPanel({
     if (!selectedCharacterLive || !protagonistNid) return false;
     return getUnitNid(selectedCharacterLive) === protagonistNid;
   }, [selectedCharacterLive, protagonistNid]);
+
+  // 🆕 Досье выбранного персонажа: свежая генерация поверх БД-снапшота
+  const selectedAppearance = useMemo(() => {
+    if (!selectedCharacterLive) return undefined;
+    const nid = getUnitNid(selectedCharacterLive);
+    return (
+      appearanceByNid[nid] ?? {
+        dossier: selectedCharacterLive.appearanceDossier,
+        translated: selectedCharacterLive.appearanceDossier_translated,
+      }
+    );
+  }, [selectedCharacterLive, appearanceByNid]);
 
   const genericTotal = useMemo(
     () => genericGroups.reduce((sum, g) => sum + g.count, 0),
@@ -720,6 +764,21 @@ export default function CharactersPanel({
           deadRecord={selectedDeadRecord}
           isProtagonist={selectedIsProtagonist}
           classInfo={classByNid.get(selectedCharacterLive.unitData?.klass ?? "")}
+          factionName={
+            selectedCharacterLive.unitData?.faction
+              ? factionByNid.get(selectedCharacterLive.unitData.faction)?.name
+              : undefined
+          }
+          factionDesc={
+            selectedCharacterLive.unitData?.faction
+              ? factionByNid.get(selectedCharacterLive.unitData.faction)?.desc
+              : undefined
+          }
+          appearanceDossier={selectedAppearance?.dossier}
+          appearanceDossierTranslated={selectedAppearance?.translated}
+          onGenerateAppearance={(force) =>
+            handleGenerateAppearance(getUnitNid(selectedCharacterLive), force)
+          }
           onClose={() => setSelectedCharacter(null)}
           getPortraitUrl={getPortraitUrl}
           gameNid={game.nid}

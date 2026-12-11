@@ -1,5 +1,7 @@
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import translateLocale from "@/ai/translate-locale.ts";
+import { getGameByNid, insertGame } from "@/db/games.ts";
+import { translateCharacterLore } from "@/ai/translate-character-lore.ts";
 
 export async function handleTranslateLocale(req: Request): Promise<Response> {
   const logger = getCurrentLogger();
@@ -46,7 +48,26 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
       gameNid,
     });
 
-    return new Response(JSON.stringify(result), {
+    // 🆕 Перевод лора персонажей в БД (display-only копия characterIdea_translated).
+    // Не зависит от успеха перевода событий/UI —独立的 шаг, не фатальный.
+    let charactersTranslated = 0;
+    if (gameNid) {
+      try {
+        const game = getGameByNid(gameNid);
+        if (game && game.characters && game.characters.length > 0) {
+          charactersTranslated = await translateCharacterLore(game.characters, targetLocale);
+          if (charactersTranslated > 0) {
+            insertGame(game);
+          }
+        }
+      } catch (err) {
+        logger.error("Character lore translation failed — continuing", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    return new Response(JSON.stringify({ ...result, charactersTranslated }), {
       status: result.success ? 200 : 500,
       headers: {
         "Content-Type": "application/json",
@@ -62,6 +83,7 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
         translatedCount: 0,
         poFilePath: null,
         eventsTranslated: 0,
+        charactersTranslated: 0,
       }),
       {
         status: 500,

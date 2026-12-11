@@ -41,10 +41,12 @@ export function getUsableWeaponRanks(
 }
 
 // ============================================================================
-// Раса: species из portraitMetadata, иначе — вывод из текстов персонажа.
-// Старые human-портреты не имеют species, но physicalDescription/backstory
-// почти всегда содержат расу ("tiny, pale green Grot", "A manic Mek", ...).
+// Раса: вывод ТОЛЬКО из сгенерированных текстов персонажа. Данные портрета
+// (portraitMetadata.species) намеренно НЕ используются — арт может не совпадать
+// с лором персонажа. physicalDescription/backstory почти всегда содержат расу
+// ("tiny, pale green Grot", "A manic Mek", ...).
 // Порядок: от более специфичных к более общим (Grot раньше Orc и т.д.).
+// Ничего не найдено → undefined (строка Race скрывается).
 // ============================================================================
 const RACE_PATTERNS: [RegExp, string][] = [
   [/\bhobgoblins?\b/i, "Hobgoblin"],
@@ -81,9 +83,6 @@ const RACE_PATTERNS: [RegExp, string][] = [
 ];
 
 export function inferRace(character: Character): string | undefined {
-  const species = character.portraitMetadata?.species?.trim();
-  if (species) return species.charAt(0).toUpperCase() + species.slice(1);
-
   const text = [
     character.characterIdea?.physicalDescription,
     character.unitData?.desc,

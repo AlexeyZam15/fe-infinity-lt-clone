@@ -6,6 +6,8 @@ import {
   runWithLlmCacheContext,
 } from "@/ai/lib/llm-call-cache.ts";
 import { translateStrings } from "@/ai/translate-strings.ts";
+import { translateCharacterLore } from "@/ai/translate-character-lore.ts";
+import { attachAppearanceDossiers } from "@/ai/gen-appearance-dossier.ts";
 import { getGameByNid, insertGame } from "@/db/games.ts";
 import writeChapter from "@/game-engine-io/write-chapter/write-chapter.ts";
 import writeStubChapter from "@/game-engine-io/write-chapter/write-stub-chapter.ts";
@@ -301,6 +303,27 @@ export async function createNextChapter(params: {
 
         stopHeartbeat();
 
+        // 🆕 Подробные AI-досье внешности новых персонажей (display-only).
+        // Параллельно + нефатально; per-call кэш делает повтор дешёвым.
+        // Кладём ДО savePendingChapter, чтобы pending уже содержал досье и
+        // при resume они не перегенерировались.
+        try {
+          chapterGenerationProgress.set(gameNid, {
+            step: 16,
+            message: "Generating appearance dossiers",
+          });
+          await attachAppearanceDossiers(result.chapter.newCharacters ?? [], {
+            worldName: game.worldSummary?.worldName,
+            worldDescription: game.worldSummary?.description,
+            tone: game.tone,
+            targetLanguage,
+          });
+        } catch (err) {
+          logger.error("Appearance dossier generation failed — continuing without dossiers", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+
         // Сохраняем ДО записи/перевода — чтобы при падении можно было продолжить
         await savePendingChapter({
           gameNid,
@@ -325,6 +348,16 @@ export async function createNextChapter(params: {
           }
         } catch (err) {
           logger.error("Translation failed — continuing with English only", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+
+        // 🆕 Перевод лора новых персонажей (display-only копия в БД).
+        // Канон characterIdea остаётся английским; карточка показывает перевод.
+        try {
+          await translateCharacterLore(chapter.newCharacters ?? [], targetLanguage);
+        } catch (err) {
+          logger.error("Character lore translation failed — continuing with English only", {
             error: err instanceof Error ? err.message : String(err),
           });
         }

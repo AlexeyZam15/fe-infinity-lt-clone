@@ -220,6 +220,10 @@ export async function handleRequest(req: Request): Promise<Response> {
     response = await handleTranslateLocale(req);
   } else if (req.method === "POST" && url.pathname === "/translate-json") {
     response = await handleTranslateJson(req);
+  } else if (req.method === "POST" && url.pathname === "/appearance-dossier") {
+    // 🆕 Подробное AI-досье внешности персонажа + portrait prompt
+    const { handleAppearanceDossier } = await import("./appearance-dossier.ts");
+    response = await handleAppearanceDossier(req);
   } else if (req.method === "POST" && url.pathname === "/repair-game") {
     try {
       const { handleRepairGame } = await import("./repair-game.ts");
