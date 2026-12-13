@@ -27,6 +27,8 @@ export interface PortraitEntry {
   inTsSource: boolean;
   inCheckpoint: boolean;
   addedAt?: string | null;
+  // 🆕 mtime библиотечного PNG — точечный cache-bust вместо общего listVersion
+  imageMtimeMs?: number | null;
 }
 
 export interface ListResponse {
@@ -42,6 +44,9 @@ export interface AddResponse {
   width?: number;
   height?: number;
   warnings?: string[];
+  // 🆕 mtime свежезаписанного PNG
+  imageMtimeMs?: number | null;
+  note?: string;
   error?: string;
 }
 

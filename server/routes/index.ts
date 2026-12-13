@@ -265,6 +265,10 @@ export async function handleRequest(req: Request): Promise<Response> {
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/assign") {
     const { handlePortraitManagerAssign } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerAssign(req);
+  // 🆕 Версия библиотеки портретов — поллинг для живого обновления картинок
+  } else if (req.method === "GET" && url.pathname === "/portrait-library-version") {
+    const { handlePortraitLibraryVersion } = await import("./portrait-library-version.ts");
+    response = await handlePortraitLibraryVersion(req);
   // 🆕 NEW: Serve portrait PNG files (включая class icons через ?klass=)
   } else if (
     req.method === "GET" && url.pathname.startsWith("/portraits/")

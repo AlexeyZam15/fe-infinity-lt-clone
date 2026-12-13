@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import apiCall from "@/lib/api-call";
-import { getApiBase } from "@/lib/unit-display";
 import {
   choosePortraitsFolder,
   pickPortraitPng,
@@ -47,14 +46,21 @@ import PortraitDossier from "./components/portrait-dossier";
 // ============================================================================
 // Менеджер портретов: страница (/#/portraits) и пикер замены портрета.
 // Досье = форма. Выбор PNG стартует в папке портретов (см. portrait-file-picker).
+//
+// 🆕 Картинки берутся из /portrait-manager/image?crop=1 на абсолютном origin
+//    бэкенда: (а) мимо Vite-proxy, (б) только библиотека, без копий из *.ltproj.
+// 🆕 Cache-bust точечный (по mtime конкретного портрета), а не всей сетки.
+// 🆕 Save раскатывает PNG + offsets в *.ltproj — список проектов приходит в warnings.
 // ============================================================================
+const DETAIL_IMG_MAX_RETRIES = 3;
+
 export function PortraitManager({ selection, embedded = false }: PortraitManagerProps) {
   const navigate = useNavigate();
-  const apiBase = getApiBase();
 
   const [portraits, setPortraits] = useState<PortraitEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  const [listVersion, setListVersion] = useState(Date.now());
+  // name → версия картинки (mtime). Пусто = берём imageMtimeMs из списка.
+  const [imageVersions, setImageVersions] = useState<Record<string, number>>({});
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<StatusMessage | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -82,6 +88,10 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
 
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const [detailImgFailed, setDetailImgFailed] = useState(false);
+  const [detailRetry, setDetailRetry] = useState(0);
+  const detailRetryRef = useRef(0);
+  const detailTimerRef = useRef<number | undefined>(undefined);
+  const reloadTimerRef = useRef<number | undefined>(undefined);
   const [copied, setCopied] = useState(false);
 
   const [editorMode, setEditorMode] = useState<EditorMode>(null);
@@ -94,7 +104,6 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
   const [dims, setDims] = useState<ImageDims | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [autoFraming, setAutoFraming] = useState(false);
-  // 🆕 OS-диалог выбора PNG в полёте
   const [pickingImage, setPickingImage] = useState(false);
 
   const setFormField = useCallback(
@@ -115,11 +124,31 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
     }
   }, [search, genderFilter, ageFilter, speciesFilter, issuesOnly, sortKey]);
 
-  // 🆕 Заранее проверяем серверный OS-пикер (без открытия диалога), чтобы
-  // на клике сразу идти по рабочей ветке и не терять user activation.
   useEffect(() => {
     probeServerPortraitPicker();
   }, []);
+
+  useEffect(() => () => {
+    window.clearTimeout(detailTimerRef.current);
+    window.clearTimeout(reloadTimerRef.current);
+  }, []);
+
+  const resetDetailRetry = useCallback(() => {
+    window.clearTimeout(detailTimerRef.current);
+    detailRetryRef.current = 0;
+    setDetailRetry(0);
+  }, []);
+
+  const libraryImageUrl = useCallback((name: string, version: number, retry = 0) => {
+    const base = `${backendOrigin()}/portrait-manager/image?crop=1&name=${encodeURIComponent(name)}&v=${version}`;
+    return retry > 0 ? `${base}&r=${retry}` : base;
+  }, []);
+
+  const versionFor = useCallback(
+    (entry: PortraitEntry) =>
+      imageVersions[entry.metadata.originalName] ?? entry.imageMtimeMs ?? 0,
+    [imageVersions],
+  );
 
   const loadList = useCallback(async () => {
     setLoading(true);
@@ -130,21 +159,24 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
         maxRetries: 6,
       });
       setPortraits(res.portraits ?? []);
-      setListVersion(Date.now());
+      setImageVersions({});
       setFailedImages(new Set());
+      resetDetailRetry();
+      setDetailImgFailed(false);
     } catch (err) {
       setStatus({ kind: "error", title: "Failed to load portraits", text: err instanceof Error ? err.message : String(err) });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [resetDetailRetry]);
 
   useEffect(() => {
     loadList();
   }, [loadList]);
 
-  const scheduleReload = useCallback(() => {
-    setTimeout(() => loadList(), 2500);
+  const scheduleReload = useCallback((delayMs = 400) => {
+    window.clearTimeout(reloadTimerRef.current);
+    reloadTimerRef.current = window.setTimeout(() => loadList(), delayMs);
   }, [loadList]);
 
   const handleFile = useCallback((file: File) => {
@@ -163,7 +195,6 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
     reader.readAsDataURL(file);
   }, []);
 
-  // 🆕 Открыть пикер PNG. Ошибки НЕ глотаются — показываются в status-alert.
   const handlePickImage = useCallback(async () => {
     if (pickingImage) return;
     setPickingImage(true);
@@ -285,7 +316,7 @@ Copies inside existing game projects are NOT touched.`)) {
     setDeleting(name);
     try {
       await apiCall("portrait-manager/delete", { method: "POST", body: { originalName: name } });
-      setStatus({ kind: "success", title: `Portrait "${name}" deleted`, text: "Server reloads in ~1s; the list refreshes automatically." });
+      setStatus({ kind: "success", title: `Portrait "${name}" deleted`, text: "Library updated instantly — no server restart. Project copies are kept." });
       scheduleReload();
       return true;
     } catch (err) {
@@ -377,7 +408,19 @@ Copies inside existing game projects are NOT touched.`)) {
   useEffect(() => {
     setDetailImgFailed(false);
     setCopied(false);
-  }, [selectedName]);
+    resetDetailRetry();
+  }, [selectedName, resetDetailRetry]);
+
+  const handleDetailImgError = useCallback(() => {
+    if (detailRetryRef.current >= DETAIL_IMG_MAX_RETRIES) {
+      setDetailImgFailed(true);
+      return;
+    }
+    detailRetryRef.current += 1;
+    const attempt = detailRetryRef.current;
+    window.clearTimeout(detailTimerRef.current);
+    detailTimerRef.current = window.setTimeout(() => setDetailRetry(attempt), 400 * attempt);
+  }, []);
 
   const stepSelection = useCallback((delta: number) => {
     if (navList.length === 0) return;
@@ -500,7 +543,7 @@ Copies inside existing game projects are NOT touched.`)) {
         setStatus({
           kind: "success",
           title: `Portrait "${name}" added`,
-          text: `Image ${res.width}×${res.height}, vector saved. Server reloads in ~1s; the list refreshes automatically.${warn}`,
+          text: `Image ${res.width}×${res.height}, vector saved. Library updated instantly — no server restart.${warn}`,
         });
         closeDossier();
       } else {
@@ -509,18 +552,32 @@ Copies inside existing game projects are NOT touched.`)) {
           body: { originalName: name, metadata, ...(imageBase64 ? { imageBase64 } : {}) },
         });
         const warn = res.warnings?.length ? " " + res.warnings.join(" ") : "";
+        const nextVersion = res.imageMtimeMs ?? Date.now();
         setPortraits((prev) =>
           prev.map((p) =>
             p.metadata.originalName === name
-              ? { ...p, metadata: res.portrait ?? metadata, hasImage: p.hasImage || !!imageBase64 }
+              ? {
+                ...p,
+                metadata: res.portrait ?? metadata,
+                hasImage: p.hasImage || !!imageBase64,
+                imageMtimeMs: res.imageMtimeMs ?? p.imageMtimeMs ?? null,
+              }
               : p,
           ),
         );
-        setListVersion(Date.now());
+        setImageVersions((prev) => ({ ...prev, [name]: nextVersion }));
+        setFailedImages((prev) => {
+          if (!prev.has(name)) return prev;
+          const next = new Set(prev);
+          next.delete(name);
+          return next;
+        });
+        setDetailImgFailed(false);
+        resetDetailRetry();
         setStatus({
           kind: "success",
           title: `Portrait "${name}" updated`,
-          text: `Server reloads in ~1s; the list refreshes automatically. Game projects keep their old copies — re-assign the portrait to refresh them.${warn}`,
+          text: `Library and game projects updated — no server restart, no re-assign needed. Reload an already open game page (F5) to see the new face; restart the game/editor if it is running.${warn}`,
         });
         resetEditorState();
       }
@@ -530,7 +587,7 @@ Copies inside existing game projects are NOT touched.`)) {
     } finally {
       setSubmitting(false);
     }
-  }, [editorMode, selected, form, imageBase64, closeDossier, resetEditorState, scheduleReload]);
+  }, [editorMode, selected, form, imageBase64, closeDossier, resetEditorState, resetDetailRetry, scheduleReload]);
 
   const copySelectedJson = useCallback(async () => {
     if (!selected) return;
@@ -570,7 +627,7 @@ Copies inside existing game projects are NOT touched.`)) {
 
   const dossierMeta = isNew ? formToMeta(form) : selected?.metadata ?? null;
   const detailImgSrc = selected
-    ? `${apiBase}/portraits/${encodeURIComponent(selected.metadata.originalName)}.png?v=${listVersion}`
+    ? libraryImageUrl(selected.metadata.originalName, versionFor(selected), detailRetry)
     : "";
   const detailImgOk = !!selected && selected.hasImage && !detailImgFailed;
   const selectedIsCurrent = !!selection && !!selected &&
@@ -728,7 +785,7 @@ Copies inside existing game projects are NOT touched.`)) {
               <PortraitCard
                 key={p.metadata.originalName}
                 entry={p}
-                imgSrc={`${apiBase}/portraits/${encodeURIComponent(p.metadata.originalName)}.png?v=${listVersion}`}
+                imgSrc={libraryImageUrl(p.metadata.originalName, versionFor(p))}
                 imgFailed={failedImages.has(p.metadata.originalName)}
                 onImgError={() => setFailedImages((s) => new Set(s).add(p.metadata.originalName))}
                 onInspect={() => setSelectedName(p.metadata.originalName)}
@@ -756,7 +813,7 @@ Copies inside existing game projects are NOT touched.`)) {
         editor={editorApi}
         detailImgSrc={detailImgSrc}
         detailImgOk={detailImgOk}
-        onDetailImgError={() => setDetailImgFailed(true)}
+        onDetailImgError={handleDetailImgError}
         error={status?.kind === "error" ? status : null}
         nav={{ index: navIndex, total: navList.length, step: stepSelection }}
         copied={copied}

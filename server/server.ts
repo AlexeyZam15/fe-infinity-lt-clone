@@ -3,6 +3,7 @@ import { getEnvironmentDescription, isElectronEnvironment } from "./lib/env-dete
 import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { handleRequest } from "./routes/index.ts";
 import { initVectorDbForElectron } from "./vector-db/init-electron.ts";
+import { applyPortraitLibraryOverlay } from "./portrait-processing/portrait-library-store.ts";
 
 // Log environment information
 console.log(`Starting server - ${getEnvironmentDescription()}`);
@@ -18,6 +19,17 @@ async function initializeServer() {
     await initializeDatabase();
     databaseInitialized = true;
     console.log("Database initialized successfully");
+
+    // 🆕 Runtime-правки библиотеки портретов поверх TS-источника.
+    // Файл data/portrait-library.json не является модулем → --watch не рестартует сервер.
+    try {
+      const library = applyPortraitLibraryOverlay();
+      console.log(
+        `Portrait library ready (${library.upserts} runtime upsert(s), ${library.deleted} runtime deletion(s))`,
+      );
+    } catch (error) {
+      console.error("Portrait library overlay failed:", error);
+    }
 
     // Initialize vector database for Electron environment
     if (isElectronEnvironment()) {

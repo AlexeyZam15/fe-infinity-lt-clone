@@ -1,72 +1,53 @@
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
 import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 
+// ============================================================================
+// Запись TS-источника библиотеки портретов.
+// ⚠️ Рантайм (Portrait Manager) эту функцию БОЛЬШЕ НЕ вызывает: файл входит в
+// граф модулей и его запись перезапускала `deno run --watch`.
+// Runtime-правки живут в data/portrait-library.json (portrait-library-store.ts).
+// Здесь — только ручной экспорт: `deno task portraits:export-ts`.
+// Запись атомарная (tmp + rename) и пропускается, если контент не изменился.
+// ============================================================================
 export default function writeAllPortraitOptions(
-  portraitMetadatas: PortraitMetadata[]
-): void {
+  portraitMetadatas: PortraitMetadata[],
+): boolean {
   const outputPath = getPathWithinServer(
-    "portrait-processing/all-portrait-options.ts"
+    "portrait-processing/all-portrait-options.ts",
   );
   const outputContent = `import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 
-  export const allPortraitOptions: PortraitMetadata[] = ${JSON.stringify(
-    portraitMetadatas,
-    null,
-    2
-  )};`;
+export const allPortraitOptions: PortraitMetadata[] = ${
+    JSON.stringify(portraitMetadatas, null, 2)
+  };
+`;
 
-  Deno.writeTextFileSync(outputPath, outputContent);
+  try {
+    if (Deno.readTextFileSync(outputPath) === outputContent) return false;
+  } catch {
+    // файла нет — пишем
+  }
+
+  const tmpPath = `${outputPath}.tmp`;
+  Deno.writeTextFileSync(tmpPath, outputContent);
+  try {
+    Deno.renameSync(tmpPath, outputPath);
+  } catch {
+    // Windows: файл может держать антивирус/индексатор — fallback на копию
+    Deno.copyFileSync(tmpPath, outputPath);
+    try {
+      Deno.removeSync(tmpPath);
+    } catch { /* ignore */ }
+  }
+  return true;
 }
 
 if (import.meta.main) {
-  writeAllPortraitOptions([
-    {
-      gender: "male",
-      age: "mature adult",
-      hairColor: "silver",
-      eyeColor: "red",
-      vibe: "mysterious, regal, enigmatic",
-      clothing: "dark robe with gold accents",
-      originalName: "2",
-      blinkingOffset: [32, 24],
-      smilingOffset: [32, 40],
-    },
-    {
-      gender: "female",
-      age: "young adult",
-      hairColor: "purple",
-      eyeColor: "purple",
-      vibe: "confident, bold, adventurous",
-      clothing: "red and gold outfit",
-      accessories: "earrings, headband",
-      originalName: "3",
-      blinkingOffset: [24, 24],
-      smilingOffset: [24, 40],
-    },
-    {
-      gender: "male",
-      age: "young adult",
-      hairColor: "red",
-      eyeColor: "yellow",
-      vibe: "mysterious, confident, regal",
-      clothing: "fur-lined cloak",
-      accessories: "earrings",
-      originalName: "1",
-      blinkingOffset: [24, 24],
-      smilingOffset: [24, 40],
-    },
-    {
-      gender: "female",
-      age: "young adult",
-      hairColor: "teal",
-      eyeColor: "purple",
-      vibe: "mystical,elegant,calm",
-      clothing: "white and gold outfit",
-      accessories: "headband, earrings",
-      originalName: "0",
-      blinkingOffset: [24, 32],
-      smilingOffset: [24, 48],
-    },
-  ]);
+  // Раньше здесь был демо-массив из 4 портретов, который ЗАТИРАЛ всю библиотеку.
+  console.log(
+    "[write-all-portrait-options] This module is a library — nothing was written.",
+  );
+  console.log(
+    "To refresh the TS source from the live library run: deno task portraits:export-ts",
+  );
 }
-

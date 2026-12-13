@@ -1,6 +1,8 @@
 {
   "tasks": {
-    "server": "deno run --allow-all --watch server.ts"
+    "server": "deno run --allow-all --watch --watch-exclude=portrait-processing/all-portrait-options.ts server.ts",
+    "portraits:export-ts": "deno run --allow-all portrait-processing/portrait-library-store.ts export-ts",
+    "portraits:sync-projects": "deno run --allow-all portrait-processing/sync-portrait-to-projects.ts"
   },
   "imports": {
     "@ai-sdk/anthropic": "npm:@ai-sdk/anthropic@^1.2.10",
@@ -18,4 +20,3 @@
     "zod": "npm:zod@4.0.17"
   }
 }
-

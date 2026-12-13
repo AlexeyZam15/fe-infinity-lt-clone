@@ -1,10 +1,24 @@
-// Portrait Manager: add / update / delete / assign / image / pick-file.
+// ============================================================================
+// Portrait Manager: list / add / update / delete / auto-frame / pick-file.
+// assign и image вынесены в отдельные модули и реэкспортируются ниже,
+// поэтому routes/index.ts менять не нужно.
+//
+// Рантайм НЕ пишет all-portrait-options.ts (это рестартило --watch) — правки
+// уходят в data/portrait-library.json через portrait-library-store.
+// Замена картинки/offsets раскатывается в *.ltproj (sync-portrait-to-projects).
+// ============================================================================
 import { Image } from "imagescript";
 import { ensureDir } from "@std/fs";
 import { join } from "@std/path";
 import { PortraitMetadataSchema, type PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 import { allPortraitOptions } from "@/portrait-processing/all-portrait-options.ts";
-import writeAllPortraitOptions from "@/portrait-processing/write-all-portrait-options.ts";
+import {
+  applyPortraitLibraryOverlay,
+  removePortraitFromLibrary,
+  upsertPortraitInLibrary,
+} from "@/portrait-processing/portrait-library-store.ts";
+import { syncPortraitToProjects, type PortraitSyncResult } from "@/portrait-processing/sync-portrait-to-projects.ts";
+import { invalidatePortraitImageCache } from "@/portrait-processing/library-portrait-image.ts";
 import { savePortraitMetadataToCheckpoint, deletePortraitMetadataFromCheckpoint } from "@/portrait-processing/portrait-metadata-checkpoint.ts";
 import buildPortraitEmbeddingText from "@/portrait-processing/build-portrait-embedding-text.ts";
 import autoFramePortrait from "@/portrait-processing/auto-frame-portrait.ts";
@@ -13,14 +27,17 @@ import { getVectorStore } from "@/vector-db/init.ts";
 import type { VectorType } from "@/vector-db/types/vector-type.ts";
 import shortUuid from "@/lib/short-uuid.ts";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
-import { getPathWithinLtMaker } from "@/file-io/get-path-within-lt-maker.ts";
-import { getGameByNid, insertGame } from "@/db/games.ts";
+
+export { handlePortraitManagerAssign } from "./portrait-manager-assign.ts";
+export { handlePortraitManagerImage } from "@/portrait-processing/library-portrait-image.ts";
 
 const PORTRAITS_DIR = getPathWithinServer("assets/portraits");
 const SEED_DIR = getPathWithinServer("vector-db/seed-data");
 const CHECKPOINT_FILE = getPathWithinServer("data/portrait-checkpoints/portrait-metadata.json");
 const ADDED_DATES_FILE = getPathWithinServer("data/portrait-checkpoints/portrait-added-dates.json");
 const PORTRAIT_VECTOR_TYPES: VectorType[] = ["portraits-male", "portraits-female"];
+
+applyPortraitLibraryOverlay();
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -45,18 +62,6 @@ function bytesToBase64(buf: Uint8Array): string {
 function vectorTypeFor(gender: string): VectorType {
   return gender === "male" ? "portraits-male" : "portraits-female";
 }
-let persistTimer: number | undefined;
-function schedulePersist(): void {
-  clearTimeout(persistTimer);
-  persistTimer = setTimeout(() => {
-    try {
-      writeAllPortraitOptions(allPortraitOptions);
-      console.log("[portrait-manager] all-portrait-options.ts persisted — --watch will reload the server");
-    } catch (err) {
-      console.error("[portrait-manager] Failed to persist all-portrait-options.ts:", err);
-    }
-  }, 1000);
-}
 async function readSeed(type: VectorType): Promise<Record<string, unknown>[]> {
   try { return JSON.parse(await Deno.readTextFile(join(SEED_DIR, `${type}.json`))); } catch { return []; }
 }
@@ -65,6 +70,12 @@ async function writeSeed(type: VectorType, vectors: Record<string, unknown>[]): 
 }
 async function fileExists(path: string): Promise<boolean> {
   try { await Deno.stat(path); return true; } catch { return false; }
+}
+async function imageMtimeMs(path: string): Promise<number | null> {
+  try {
+    const st = await Deno.stat(path);
+    return st.isFile ? (st.mtime?.getTime() ?? null) : null;
+  } catch { return null; }
 }
 async function readAddedDates(): Promise<Record<string, string>> {
   try {
@@ -88,9 +99,34 @@ async function findLibraryMetadata(name: string): Promise<PortraitMetadata | nul
   return null;
 }
 
+// Раскатка в проекты: PNG + offsets. Никогда не роняет основной запрос.
+async function pushToProjects(
+  name: string,
+  meta: PortraitMetadata,
+  force: boolean,
+): Promise<{ results: PortraitSyncResult[]; warnings: string[] }> {
+  const warnings: string[] = [];
+  let results: PortraitSyncResult[] = [];
+  try {
+    results = await syncPortraitToProjects(name, meta, { force });
+  } catch (err) {
+    warnings.push(`⚠ Project sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    return { results, warnings };
+  }
+  const copied = results.filter((r) => r.copied && !r.error).map((r) => r.project);
+  const offsetsOnly = results.filter((r) => r.offsetsUpdated && !r.copied && !r.error).map((r) => r.project);
+  if (copied.length) warnings.push(`PNG refreshed in: ${copied.join(", ")}.`);
+  if (offsetsOnly.length) warnings.push(`Offsets refreshed in: ${offsetsOnly.join(", ")}.`);
+  for (const f of results.filter((r) => r.error)) {
+    warnings.push(`⚠ Could not refresh ${f.project}: ${f.error}`);
+  }
+  return { results, warnings };
+}
+
 // GET /portrait-manager/list
 export async function handlePortraitManagerList(): Promise<Response> {
   try {
+    applyPortraitLibraryOverlay();
     const store = await getVectorStore();
     const vectorNames = new Set<string>();
     for (const t of PORTRAIT_VECTOR_TYPES) {
@@ -121,7 +157,7 @@ export async function handlePortraitManagerList(): Promise<Response> {
           if (st.isFile) { hasImage = true; mtimeMs = st.mtime?.getTime() ?? null; }
         } catch { /* no png */ }
         const addedAt = addedDates[name] ?? (mtimeMs !== null ? new Date(mtimeMs).toISOString() : null);
-        return { ...e, hasImage, hasVector: vectorNames.has(name), addedAt };
+        return { ...e, hasImage, hasVector: vectorNames.has(name), addedAt, imageMtimeMs: mtimeMs };
       }),
     );
     portraits.sort((a, b) => a.metadata.originalName.localeCompare(b.metadata.originalName));
@@ -155,7 +191,9 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
     try { embedding = await createEmbedding({ text }); }
     catch (err) { return jsonResponse({ success: false, error: `Embedding failed (is the local proxy running on :5000?): ${err instanceof Error ? err.message : String(err)}. Nothing was saved.` }, 502); }
     await ensureDir(PORTRAITS_DIR);
-    await Deno.writeFile(join(PORTRAITS_DIR, `${name}.png`), bytes);
+    const imagePath = join(PORTRAITS_DIR, `${name}.png`);
+    await Deno.writeFile(imagePath, bytes);
+    invalidatePortraitImageCache(name);
     const store = await getVectorStore();
     const type = vectorTypeFor(meta.gender);
     const id = shortUuid();
@@ -165,10 +203,22 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
     seed.push({ id, embedding, text, metadata });
     await writeSeed(type, seed);
     await savePortraitMetadataToCheckpoint(`${name}.png`, meta);
-    allPortraitOptions.push(meta);
+    upsertPortraitInLibrary(meta);
     try { const d = await readAddedDates(); d[name] = new Date().toISOString(); await writeAddedDates(d); } catch (e) { console.warn("[portrait-manager] addedAt:", e); }
-    schedulePersist();
-    return jsonResponse({ success: true, portrait: meta, vectorId: id, width, height, warnings, note: "Server reloads in ~1s." });
+    const sync = await pushToProjects(name, meta, true);
+    warnings.push(...sync.warnings);
+    const mtimeMs = await imageMtimeMs(imagePath);
+    return jsonResponse({
+      success: true,
+      portrait: meta,
+      vectorId: id,
+      width,
+      height,
+      warnings,
+      imageMtimeMs: mtimeMs,
+      syncedProjects: sync.results.filter((r) => r.copied && !r.error).map((r) => r.project),
+      note: "Library updated live — no server restart.",
+    });
   } catch (err) {
     return jsonResponse({ success: false, error: String(err) }, 500);
   }
@@ -212,7 +262,11 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       try { embedding = await createEmbedding({ text }); }
       catch (err) { return jsonResponse({ success: false, error: `Embedding failed: ${err instanceof Error ? err.message : String(err)}. Nothing was saved.` }, 502); }
     }
-    if (bytes) { await ensureDir(PORTRAITS_DIR); await Deno.writeFile(imagePath, bytes); }
+    if (bytes) {
+      await ensureDir(PORTRAITS_DIR);
+      await Deno.writeFile(imagePath, bytes);
+      invalidatePortraitImageCache(name);
+    }
     for (const t of PORTRAIT_VECTOR_TYPES) {
       const before = store.vectors[t].length;
       store.vectors[t] = store.vectors[t].filter((v) => v.metadata?.originalName !== name);
@@ -231,9 +285,20 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
     seed.push({ id, embedding, text, metadata });
     await writeSeed(type, seed);
     await savePortraitMetadataToCheckpoint(`${name}.png`, meta);
-    if (idx >= 0) allPortraitOptions[idx] = meta; else allPortraitOptions.push(meta);
-    schedulePersist();
-    return jsonResponse({ success: true, portrait: meta, width: width || undefined, height: height || undefined, warnings, note: "Server reloads in ~1s. Game projects keep old copies." });
+    upsertPortraitInLibrary(meta);
+    const sync = await pushToProjects(name, meta, !!bytes);
+    warnings.push(...sync.warnings);
+    const mtimeMs = await imageMtimeMs(imagePath);
+    return jsonResponse({
+      success: true,
+      portrait: meta,
+      width: width || undefined,
+      height: height || undefined,
+      warnings,
+      imageMtimeMs: mtimeMs,
+      syncedProjects: sync.results.filter((r) => r.copied && !r.error).map((r) => r.project),
+      note: "Library and project copies updated — no server restart.",
+    });
   } catch (err) {
     return jsonResponse({ success: false, error: String(err) }, 500);
   }
@@ -245,7 +310,7 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
     const body = await req.json().catch(() => null);
     const name = cleanName(body?.originalName);
     if (!name) return jsonResponse({ success: false, error: "Invalid originalName" }, 400);
-    const idx = allPortraitOptions.findIndex((m) => m.originalName === name);
+    const inLibrary = allPortraitOptions.some((m) => m.originalName === name);
     const imagePath = join(PORTRAITS_DIR, `${name}.png`);
     const hadImage = await fileExists(imagePath);
     const store = await getVectorStore();
@@ -262,12 +327,12 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
       }
     }
     const hadCheckpoint = await deletePortraitMetadataFromCheckpoint(`${name}.png`);
-    if (idx < 0 && !hadImage && !hadCheckpoint && removedVectors === 0) return jsonResponse({ success: false, error: `Portrait "${name}" not found` }, 404);
-    if (idx >= 0) allPortraitOptions.splice(idx, 1);
+    if (!inLibrary && !hadImage && !hadCheckpoint && removedVectors === 0) return jsonResponse({ success: false, error: `Portrait "${name}" not found` }, 404);
+    removePortraitFromLibrary(name);
+    invalidatePortraitImageCache(name);
     if (hadImage) await Deno.remove(imagePath).catch(() => {});
     try { const d = await readAddedDates(); if (d[name]) { delete d[name]; await writeAddedDates(d); } } catch (e) { console.warn("[portrait-manager] addedAt:", e); }
-    schedulePersist();
-    return jsonResponse({ success: true, removedVectors, note: "Copies inside *.ltproj NOT touched." });
+    return jsonResponse({ success: true, removedVectors, note: "Library updated live — no server restart. Copies inside *.ltproj NOT touched." });
   } catch (err) {
     return jsonResponse({ success: false, error: String(err) }, 500);
   }
@@ -289,30 +354,10 @@ export async function handlePortraitManagerAutoFrame(req: Request): Promise<Resp
   }
 }
 
-// GET /portrait-manager/image?name=X — raw PNG (no crop)
-export async function handlePortraitManagerImage(req: Request): Promise<Response> {
-  const url = new URL(req.url);
-  const name = cleanName(url.searchParams.get("name"));
-  if (!name) return jsonResponse({ success: false, error: "Invalid name" }, 400);
-  try {
-    const bytes = await Deno.readFile(join(PORTRAITS_DIR, `${name}.png`));
-    return new Response(bytes, { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } });
-  } catch {
-    return jsonResponse({ success: false, error: `PNG for "${name}" not found` }, 404);
-  }
-}
-
-// ============================================================================
-// 🆕 POST /portrait-manager/pick-file
-// Spawns the NATIVE Windows OpenFileDialog with InitialDirectory = the portraits
-// folder, so the OS dialog starts THERE even from a plain browser (the server
-// runs on the same machine). Returns { canceled, filePath, fileName, base64 }.
-// Non-Windows → { unsupported:true } so the client falls back to the FS API.
-// ============================================================================
+// POST /portrait-manager/pick-file (legacy cold picker; роутер использует
+// тёплый пикер из lib/native-portrait-picker.ts)
 export async function handlePortraitManagerPickFile(): Promise<Response> {
-  if (Deno.build.os !== "windows") {
-    return jsonResponse({ success: true, unsupported: true });
-  }
+  if (Deno.build.os !== "windows") return jsonResponse({ success: true, unsupported: true });
   const initial = PORTRAITS_DIR.replace(/'/g, "''");
   const script = `
 $ErrorActionPreference = 'Stop'
@@ -343,76 +388,6 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(
     return jsonResponse({ success: true, canceled: false, filePath, fileName, base64: bytesToBase64(bytes) });
   } catch (err) {
     console.error("[portrait-manager] pick-file failed:", err);
-    return jsonResponse({ success: false, error: String(err) }, 500);
-  }
-}
-
-// POST /portrait-manager/assign
-interface UnitJsonRow { nid?: string; portrait_nid?: string; [k: string]: unknown }
-interface PortraitJsonRow { nid: string; blinking_offset: [number, number]; smiling_offset: [number, number]; info_offset: number; [k: string]: unknown }
-export async function handlePortraitManagerAssign(req: Request): Promise<Response> {
-  try {
-    const body = await req.json().catch(() => null);
-    if (!body) return jsonResponse({ success: false, error: "Invalid JSON body" }, 400);
-    const directory = typeof body.directory === "string" ? body.directory.trim() : "";
-    if (!directory || !directory.endsWith(".ltproj") || directory.includes("..") || directory.includes("/") || directory.includes("\\")) return jsonResponse({ success: false, error: "Invalid directory" }, 400);
-    const unitNid = typeof body.unitNid === "string" ? body.unitNid.trim() : "";
-    if (!unitNid || /[\/\\]|\.\.|\0/.test(unitNid)) return jsonResponse({ success: false, error: "Invalid unitNid" }, 400);
-    const name = cleanName(body.portraitName);
-    if (!name) return jsonResponse({ success: false, error: "Invalid portraitName" }, 400);
-    const projectPath = getPathWithinLtMaker(directory);
-    try { const st = await Deno.stat(projectPath); if (!st.isDirectory) throw new Error(); } catch { return jsonResponse({ success: false, error: `Project "${directory}" not found` }, 404); }
-    const libraryPng = join(PORTRAITS_DIR, `${name}.png`);
-    if (!(await fileExists(libraryPng))) return jsonResponse({ success: false, error: `Portrait "${name}" has no PNG` }, 404);
-    const meta = await findLibraryMetadata(name);
-    const blinkingOffset: [number, number] = meta?.blinkingOffset ?? [0, 0];
-    const smilingOffset: [number, number] = meta?.smilingOffset ?? [0, 0];
-    const unitsPath = getPathWithinLtMaker(`${directory}/game_data/units.json`);
-    let units: UnitJsonRow[];
-    try { const p = JSON.parse(await Deno.readTextFile(unitsPath)); if (!Array.isArray(p)) throw new Error(); units = p; }
-    catch (err) { return jsonResponse({ success: false, error: `Cannot read units.json: ${err}` }, 404); }
-    const unit = units.find((u) => u?.nid === unitNid);
-    if (!unit) return jsonResponse({ success: false, error: `Unit "${unitNid}" not found` }, 404);
-    const previousPortraitNid = typeof unit.portrait_nid === "string" ? unit.portrait_nid : null;
-    if (previousPortraitNid === name) return jsonResponse({ success: true, unchanged: true, portraitNid: name, metadata: meta ?? null, gameUpdated: false, previousPortraitNid });
-    const destDir = getPathWithinLtMaker(`${directory}/resources/portraits`);
-    await ensureDir(destDir);
-    await Deno.copyFile(libraryPng, join(destDir, `${name}.png`));
-    const portraitsJsonPath = join(destDir, "portraits.json");
-    const entry: PortraitJsonRow = { nid: name, blinking_offset: blinkingOffset, smiling_offset: smilingOffset, info_offset: 0 };
-    let rows: PortraitJsonRow[] = [];
-    try { const p = JSON.parse(await Deno.readTextFile(portraitsJsonPath)); if (Array.isArray(p)) rows = p; } catch { /* create */ }
-    const ri = rows.findIndex((p) => p?.nid === name);
-    if (ri >= 0) rows[ri] = { ...rows[ri], ...entry }; else rows.push(entry);
-    await Deno.writeTextFile(portraitsJsonPath, JSON.stringify(rows, null, 2));
-    unit.portrait_nid = name;
-    await Deno.writeTextFile(unitsPath, JSON.stringify(units, null, 2));
-    let gameUpdated = false;
-    const gameNid = typeof body.gameNid === "string" ? body.gameNid.trim() : "";
-    if (gameNid) {
-      try {
-        const game = getGameByNid(gameNid);
-        if (game) {
-          for (const c of game.characters ?? []) {
-            if (c?.unitData?.nid === unitNid || c?.characterIdea?.firstName === unitNid) {
-              c.unitData = { ...c.unitData, portrait_nid: name };
-              if (meta) c.portraitMetadata = meta;
-            }
-          }
-          const used = new Set(game.usedPortraits ?? []);
-          used.add(name);
-          if (previousPortraitNid && previousPortraitNid !== name) {
-            const still = (game.characters ?? []).some((c) => c?.unitData?.portrait_nid === previousPortraitNid || c?.portraitMetadata?.originalName === previousPortraitNid);
-            if (!still) used.delete(previousPortraitNid);
-          }
-          game.usedPortraits = [...used];
-          insertGame(game);
-          gameUpdated = true;
-        }
-      } catch (err) { console.error("[portrait-manager] DB assign:", err); }
-    }
-    return jsonResponse({ success: true, portraitNid: name, metadata: meta ?? null, gameUpdated, previousPortraitNid });
-  } catch (err) {
     return jsonResponse({ success: false, error: String(err) }, 500);
   }
 }

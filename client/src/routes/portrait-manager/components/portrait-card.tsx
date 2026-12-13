@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { Check, Eye, ImageIcon, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -22,6 +23,10 @@ interface PortraitCardProps {
   };
 }
 
+// 🆕 Транзиентные сбои загрузки (сервер занят/рестарт/сеть) не должны оставлять
+// карточку с иконкой-заглушкой: несколько попыток с backoff, потом onImgError.
+const MAX_IMG_RETRIES = 3;
+
 export default function PortraitCard({
   entry,
   imgSrc,
@@ -34,6 +39,31 @@ export default function PortraitCard({
   selection,
 }: PortraitCardProps) {
   const m = entry.metadata;
+  const [src, setSrc] = useState(imgSrc);
+  const attemptRef = useRef(0);
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    window.clearTimeout(timerRef.current);
+    attemptRef.current = 0;
+    setSrc(imgSrc);
+  }, [imgSrc]);
+
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  const handleImgError = () => {
+    if (attemptRef.current >= MAX_IMG_RETRIES) {
+      onImgError();
+      return;
+    }
+    attemptRef.current += 1;
+    const attempt = attemptRef.current;
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      setSrc(`${imgSrc}${imgSrc.includes("?") ? "&" : "?"}r=${attempt}-${Date.now()}`);
+    }, 350 * attempt);
+  };
+
   return (
     <Card
       className={`group relative overflow-hidden transition-colors hover:border-primary/60 ${
@@ -50,11 +80,11 @@ export default function PortraitCard({
           <div className="relative flex h-24 items-end justify-center overflow-hidden rounded bg-muted/40">
             {entry.hasImage && !imgFailed ? (
               <img
-                src={imgSrc}
+                src={src}
                 alt={m.originalName}
                 className="max-h-24 object-contain [image-rendering:pixelated] transition-transform duration-200 group-hover:scale-105"
                 loading="lazy"
-                onError={onImgError}
+                onError={handleImgError}
               />
             ) : (
               <ImageIcon className="h-8 w-8 self-center text-muted-foreground/50" />

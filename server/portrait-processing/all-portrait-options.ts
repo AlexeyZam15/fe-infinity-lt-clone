@@ -5335,46 +5335,124 @@ import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
       48
     ]
   },
-	{
-	  "gender": "male",
-	  "age": "mature adult",
-	  "species": "orc",
-	  "skinColor": "green",
-	  "hairColor": "bald",
-	  "eyeColor": "red",
-	  "vibe": "brutal, fierce, aggressive",
-	  "clothing": "brown leather armor with fur shoulder pad",
-	  "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw",
-	  "originalName": "orc_portrait_gba",
-	  "blinkingOffset": [22, 12],
-	  "smilingOffset": [20, 26]
-	},
-	{
-	  "gender": "male",
-	  "age": "mature adult",
-	  "species": "orc",
-	  "skinColor": "olive green",
-	  "hairColor": "bald",
-	  "eyeColor": "dark",
-	  "vibe": "brutal, fierce, aggressive",
-	  "clothing": "bare-chested, muscular torso",
-	  "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, muscular build",
-	  "originalName": "orc_portrait",
-	  "blinkingOffset": [28, 12],
-	  "smilingOffset": [28, 25]
-	},
-	{
-	  "gender": "male",
-	  "age": "young adult",
-	  "species": "goblin",
-	  "skinColor": "green",
-	  "hairColor": "bald",
-	  "eyeColor": "yellow",
-	  "vibe": "sneaky, cunning, mischievous",
-	  "clothing": "tattered brown leather vest",
-	  "distinctiveFeatures": "large pointed ears, sharp teeth, long pointed nose",
-	  "originalName": "goblin_portrait_gba",
-	  "blinkingOffset": [14, 20],
-	  "smilingOffset": [13, 40]
-	}
+  {
+    "gender": "male",
+    "age": "mature adult",
+    "species": "orc",
+    "skinColor": "green",
+    "hairColor": "bald",
+    "eyeColor": "red",
+    "vibe": "brutal, fierce, aggressive",
+    "clothing": "brown leather armor with fur shoulder pad",
+    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw",
+    "originalName": "orc_portrait_gba",
+    "blinkingOffset": [
+      22,
+      12
+    ],
+    "smilingOffset": [
+      20,
+      26
+    ]
+  },
+  {
+    "gender": "male",
+    "age": "mature adult",
+    "species": "orc",
+    "skinColor": "olive green",
+    "hairColor": "bald",
+    "eyeColor": "dark",
+    "vibe": "brutal, fierce, aggressive",
+    "clothing": "bare-chested, muscular torso",
+    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, muscular build",
+    "originalName": "orc_portrait",
+    "blinkingOffset": [
+      28,
+      12
+    ],
+    "smilingOffset": [
+      28,
+      25
+    ]
+  },
+  {
+    "gender": "male",
+    "age": "young adult",
+    "species": "goblin",
+    "skinColor": "green",
+    "hairColor": "bald",
+    "eyeColor": "yellow",
+    "vibe": "sneaky, cunning, mischievous",
+    "clothing": "tattered brown leather vest",
+    "distinctiveFeatures": "large pointed ears, sharp teeth, long pointed nose",
+    "originalName": "goblin_portrait_gba",
+    "blinkingOffset": [
+      14,
+      20
+    ],
+    "smilingOffset": [
+      13,
+      40
+    ]
+  },
+  {
+    "originalName": "flamer_sheet",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "dark brown",
+    "eyeColor": "pale gray",
+    "vibe": "menacing, volatile, battle-crazed",
+    "clothing": "dark olive tactical jacket with high collar, respirator hanging at neck",
+    "smilingOffset": [
+      24,
+      36
+    ],
+    "blinkingOffset": [
+      24,
+      23
+    ],
+    "species": "human",
+    "skinColor": "weathered tan",
+    "distinctiveFeatures": "glowing orange ember-like marks on face and neck, soot-darkened eyes, short cropped hair, flamethrower nozzle over shoulder"
+  },
+  {
+    "originalName": "grog_sheet",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "bald",
+    "eyeColor": "amber yellow",
+    "vibe": "brutal, savage, menacing",
+    "clothing": "bare-chested, muscular torso",
+    "smilingOffset": [
+      25,
+      25
+    ],
+    "blinkingOffset": [
+      25,
+      14
+    ],
+    "species": "orc",
+    "skinColor": "olive green",
+    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build"
+  },
+  {
+    "originalName": "pyre_sheet",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "gray-brown",
+    "eyeColor": "dark brown",
+    "vibe": "stern, grizzled, battle-hardened",
+    "clothing": "dark brown heavy coat with high raised collar, studded chest strap",
+    "smilingOffset": [
+      26,
+      36
+    ],
+    "blinkingOffset": [
+      26,
+      23
+    ],
+    "species": "human",
+    "skinColor": "ruddy tan",
+    "distinctiveFeatures": "buzz cut, deep angry scowl, weathered ruddy complexion, sword hilt over shoulder"
+  }
 ];

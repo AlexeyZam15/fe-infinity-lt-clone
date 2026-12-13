@@ -1,5 +1,7 @@
 # Project Structure Documentation
+
 ## Root Directory Overview
+
 ```text
 C:\fe-infinity-lt-clone\fe-infinity-lt\
 ├── client/                  # Frontend: React + Vite + TypeScript
@@ -64,7 +66,8 @@ client/
 │   │   └── settings/
 │   │       └── api-key-settings.tsx             # Управление API-ключами
 │   ├── lib/
-│   │   ├── api-call.ts                          # HTTP-клиент с авторизацией (Electron IPC / прямой localhost:8000)
+│   │   ├── api-call.ts                          # 🆕 HTTP-клиент + шина живого обновления: после успешных мутаций /portrait-manager/{add,update,delete,assign} публикует событие portrait-library-changed
+│   │   ├── portrait-live-refresh.ts             # 🆕 🔑 Живое обновление портретов без перезагрузки: BroadcastChannel + MutationObserver + DOM-bump + polling GET /portrait-library-version
 │   │   ├── portrait-file-picker.ts              # 🆕 🔑 Выбор PNG: Electron IPC → серверный OS-диалог → FS API fallback; probe + явные ошибки
 │   │   ├── use-generation-progress.ts           # useGenerationProgress + useGameCreationProgress (polling 1s)
 │   │   ├── use-portrait-frame.ts                # Хук размеров фрейма портрета (HEAD)
@@ -90,14 +93,14 @@ client/
 | `WorldLorePanel.tsx` | Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
 | `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
 | `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (resume из pending-кэша **и** per-call LLM-кэша) |
-| `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName`; после замены портрета — `handlePortraitChanged` (rosterVersion + sessionVersion bump). 🆕 Генерация досье внешности (`handleGenerateAppearance` → `POST /appearance-dossier`) |
+| `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName`; после замены портрета — `handlePortraitChanged` (rosterVersion + sessionVersion bump). 🆕 Генерация досье внешности (`handleGenerateAppearance` → `POST /appearance-dossier`). 🆕 Портреты обновляются **живо** без перезагрузки страницы через шину `portrait-live-refresh` (DOM-bump + MutationObserver) |
 | `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — досье внешности с кнопками Generate / Regenerate + **Copy portrait prompt** (English, для image-генератора). Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
 | `PortraitPickerDialog.tsx` | 🆕 Пикер замены = сам менеджер портретов в диалоге (`embedded` + `selection`): баннер «Replacing portrait for X», ✓ quick assign на карточке, «Use this portrait» в досье, подсветка current; монтируется только при открытии (свежий список) |
 | `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
 | `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (имя фиксировано, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields, автодетект offsets (`/auto-frame`, только 128×112), валидация, предупреждения о размерах |
 | `portrait-file-picker.ts` | 🆕 🔑 Цепочка выбора PNG: Electron IPC `dialog:open-portrait` → серверный OS-диалог (`POST /portrait-manager/pick-file`, тёплый PowerShell) → FS API / скрытый input. `probeServerPortraitPicker()` при монтировании менеджера; ошибки **не глотаются** (бросаются в status-alert); таймаут 3 мин; hidden-input не висит при потере user activation |
 | `unit-display.ts` | Общие хелперы: `prettifyNid`, `STAT_KEYS`, `getUsableWeaponRanks`, `inferRace` (🆕 только из текстов лора — `portraitMetadata.species` НЕ используется), `isObstacleKlass`, `classPortraitUrl`/`unitPortraitUrl`, `getApiBase` (file:// → localhost:8000), `levelRangeLabel`, `chapterLabel`, `tierLabel`, `teamLabel` |
-| `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />` |
+| `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />`; URL портрета содержит `?v=sessionVersion` для cache-bust, но дополнительно подхватывает DOM-bump от шины живого обновления |
 | `chapter-generator-loader.tsx` | `mode="game"` — 8 шагов, `mode="chapter"` — 17 шагов; индекс клампится в `[0, steps.length-1]` |
 
 ---
@@ -142,12 +145,13 @@ server/
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
 │
 ├── routes/
-│   ├── index.ts                            # Главный роутер (+ /game-roster, /portrait-manager/*, 🆕 /appearance-dossier)
+│   ├── index.ts                            # Главный роутер (+ /game-roster, /portrait-manager/*, /appearance-dossier, /portrait-library-version)
 │   ├── create-game.ts                      # POST /create-game, POST /resume-game (+ checkpoint'ы, прогресс, ошибки)
 │   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (кроп 96×80) + ?klass=X (class icons 80×72 из icons80)
 │   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
 │   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: list / add / update / delete / auto-frame / image / assign (+ legacy cold pick-file)
-│   ├── appearance-dossier.ts              # 🆕 POST /appearance-dossier — генерация/возврат досье внешности персонажа
+│   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — генерация/возврат досье внешности персонажа
+│   ├── portrait-library-version.ts         # 🆕 GET /portrait-library-version — версия библиотеки портретов (для живого polling)
 │   ├── generate-next-chapter.ts            # POST /generate-next-chapter
 │   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter (снос уровня/событий/stub/suspend → createNextChapter)
 │   ├── draft-chapter-idea.ts               # POST /draft-chapter-idea (ChapterIdea + displayTranslation, feedback)
@@ -170,8 +174,8 @@ server/
 │   ├── gen-villager-dialogues-batch.ts     # Batch диалогов (~75% экономии токенов)
 │   ├── translate-strings.ts                # 🔑 Пакетный перевод строк: дедупликация + бюджет символов (8000 / 120 строк)
 │   ├── translate-locale.ts                 # 🔑 Перевод .pot → .po → .mo + events.json + translations.json + ENGINE_UI_STRINGS + 🆕 лор персонажей
-│   ├── engine-ui-strings.ts               # 🔑 Курируемый список UI-строк движка + UI_TRANSLATION_OVERRIDES
-│   ├── translate-character-lore.ts        # 🆕 Перевод лора персонажей (characterIdea_translated), идемпотентный, с маркером языка
+│   ├── engine-ui-strings.ts                # 🔑 Курируемый список UI-строк движка + UI_TRANSLATION_OVERRIDES
+│   ├── translate-character-lore.ts         # 🆕 Перевод лора персонажей (characterIdea_translated), идемпотентный, с маркером языка
 │   ├── gen-appearance-dossier.ts           # 🆕 Генерация досье внешности персонажа (structured + перевод) + attachAppearanceDossiers
 │   ├── choose-top-level-music.ts
 │   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
@@ -340,7 +344,6 @@ interface ChapterIdea {
   boss: CharacterIdea,                          // firstSeenAs='boss', всегда враг
   newPlayableUnits?, newNonBattleCharacters?,
   enemyFaction: EnemyFaction,
-
   // 🆕 Верность концепту
   conceptBeats?: ConceptBeat[]                  // Атомарный чек-лист требований концепта
   battleBeats?: BattleBeat[]                    // Исполняемые внутримбоевые моменты
@@ -352,7 +355,6 @@ interface ChapterIdea {
   loadoutPolicy?: { weaponlessStart?, scavengeWeaponInBattle? }
   economyPolicy?: { currency?, grantMoney?, openMarket?, convoy? }
   endOfChapterChoice?: { displayText, options } // Только нелинейные главы
-
   displayTranslation?: ChapterDisplayTranslation
 }
 ```
@@ -397,9 +399,9 @@ interface ChapterIdea {
 - `enemy_death` → `unit_death`
 - `itemAction='give'/'take'` → `give_item;<recipient>;<resolvedNid>` (itemNid резолвится через `processEventItems` с
   convoy-пробой, чтобы не затереть получателя)
-
-Диалоги для битов генерируются в **одном** `batchGenerateNarrativeEvents`-вызове как `battleBeatConversations` (Record<
-nid, conversation>).
+  Диалоги для битов генерируются в **одном** `batchGenerateNarrativeEvents`-вызове как `battleBeatConversations` (
+  Record<
+  nid, conversation>).
 
 ### Победа по концепту
 
@@ -408,9 +410,9 @@ nid, conversation>).
 - `defeat_boss` → `game.check_dead("${bossNid}")` + `win_game`
 - `rout_all_enemies` / `protect_unit` → `len(game.get_enemy_units()) == 0`
 - `survive_turns` → `turn_change` + `game.turncount >= N`
-
-Objective-строки берутся из `ENGINE_UI_STRINGS` (`"Defeat boss"`, `"Defeat all enemies"`, `"Survive"`, `"Party dies"`),
-поэтому они переводимы.
+  Objective-строки берутся из `ENGINE_UI_STRINGS` (`"Defeat boss"`, `"Defeat all enemies"`, `"Survive"`,
+  `"Party dies"`),
+  поэтому они переводимы.
 
 ### Экономика и оружие под концепт
 
@@ -436,7 +438,6 @@ Objective-строки берутся из `ENGINE_UI_STRINGS` (`"Defeat boss"`,
 тех персонажей, кто **нигде больше не используется** (нет в оставшихся главах и на их картах). `deadCharacters` тоже
 очищается от смертей удалённой главы. `create-next-chapter.ts` сливает ростер через `mergeCharacters` (по nid) вместо
 конкатенации — дублей больше не возникает.
-
 ---
 
 ## 🌐 Переводы событий: `_source` как источник правды для движка
@@ -512,7 +513,7 @@ Objective-строки берутся из `ENGINE_UI_STRINGS` (`"Defeat boss"`,
 
 ### Три источника переводов
 
-1. **Родные записи `translations.json`** — те, что уже есть в файле (описания настроек, shop-строки, record headers и
+1. **Родные записи `translations.json`** — те, что уже есть в файле (описания настроек, shop-строк, record headers и
    т.п.). Редакторские строки из `base.pot` пропускаются.
 2. **`ENGINE_UI_STRINGS`** (`engine-ui-strings.ts`) — курируемый список игровых меток: меню титульника, внутриигровое
    меню, магазин, статы, типы оружия и т.д. ~200 строк.
@@ -847,8 +848,8 @@ hint-панель: почти во всю ширину; narration читаетс
    Кэш %TEMP%\cyrfonts переиспользуется (повторный запуск = 0 API-запросов).
    Опциональный $env:GITHUB_TOKEN против лимита 60 запросов/час.
 1b. Variable → статический Regular: ensure_regular.py (fontTools.varLib.instancer,
-   все оси pinned к дефолту, wght=400) → <family>.reg.ttf.
-   Если fonttools недоступен — ставится как есть (default-инстанс) с предупреждением.
+    все оси pinned к дефолту, wght=400) → <family>.reg.ttf.
+    Если fonttools недоступен — ставится как есть (default-инстанс) с предупреждением.
 2. Установка (если $Chosen задан; '' = только превью):
    цели = resources/fonts/CyrillicFont.ttf во ВСЕХ *.ltproj (включая default.ltproj — шаблон!)
    + рекурсивные сканы server/ и electron/ на мастер-копии.
@@ -927,16 +928,16 @@ hint-панель: почти во всю ширину; narration читаетс
    └─ Массив PortraitMetadata[]: originalName, gender, age, species, skinColor, hairColor,
       eyeColor, vibe, clothing, headgear, accessories, distinctiveFeatures,
       blinkingOffset, smilingOffset
-      │
-      ▼ OpenAI Embeddings API
+   │
+   ▼ OpenAI Embeddings API
 2️⃣ CHECKPOINT (кэшированные AI-метаданные)
    📄 server/data/portrait-checkpoints/portrait-metadata.json (125 KB)
-      │
-      ▼ Векторизация через create-embedding.ts
+   │
+   ▼ Векторизация через create-embedding.ts
 3️⃣ SEED DATA (исходные векторы в git)
    📁 server/vector-db/seed-data/portraits-{male,female}.json
-      │
-      ▼ Копируются в data/ при старте
+   │
+   ▼ Копируются в data/ при старте
 4️⃣ RUNTIME DATA (рабочие копии для similarity search)
    📁 server/vector-db/data/ → in-memory storage (vector-store.ts)
 ```
@@ -945,7 +946,7 @@ hint-панель: почти во всю ширину; narration читаетс
 
 ```text
 GET /portraits/Snirk.png?unitNid=Snirk&v=1733525443210
-      ▼
+   ▼
 server/routes/get-portrait.ts
 1. Резолв через units.json → { nid: "Snirk", portrait_nid: "orc_portrait_gba" }
 2. Поиск PNG в проектах LT Maker → fallback server/assets/portraits/
@@ -974,7 +975,7 @@ if not image:  # Generic class portrait
 Сервер повторяет это в `get-portrait.ts` (ветка `?klass=`):
 
 ```text
-GET /portraits/_class.png?klass=Soldier&project=_spore-to-warlord.ltproj&v=T
+GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
 1. loadClassIcons(project): classes.json → Map<nid, {icon_nid, icon_index}>; кэш по mtime файла
 2. findClassIconFile: скан ВСЕХ *.ltproj (запрошенный проект — первым) → resources/icons80/<icon_nid>.png
 3. Кроп imagescript: (icon_index[0]*80, icon_index[1]*72, 80, 72); единичная иконка ≤80×72 с индексом (0,0) — как есть
@@ -1175,7 +1176,7 @@ appearanceDossier_lang?: string;                    // язык перевода
       (атлас 128×112 или одиночный фрейм 96×80)
 3. ⚡ ЭМБЕДДИНГ (до записей!)
    └─ createEmbedding({ text: buildPortraitEmbeddingText(meta) })
-      Если прокси на :5000 не отвечает → 502, НИЧЕГО не сохранено
+   Если прокси на :5000 не отвечает → 502, НИЧЕГО не сохранено
 4. PNG → server/assets/portraits/<name>.png
    └─ ensureDir + Deno.writeFile
 5. Вектор → vector-db/data/ + seed-data/
@@ -1188,8 +1189,11 @@ appearanceDossier_lang?: string;                    // язык перевода
 8. addedAt → data/portrait-checkpoints/portrait-added-dates.json ({ name: ISO })
 9. schedulePersist() — setTimeout 1000ms → writeAllPortraitOptions(allPortraitOptions)
    ⚠️ deno task server запускается с --watch, поэтому запись TS-источника ПЕРЕЗАПУСКАЕТ сервер.
-      Пишем отложенно: HTTP-ответ уже ушёл, in-memory обновление уже применено. После рестарта
-      сервер поднимается с диска консистентно (checkpoint + TS-источник + seed-data + assets).
+   Пишем отложенно: HTTP-ответ уже ушёл, in-memory обновление уже применено. После рестарта
+   сервер поднимается с диска консистентно (checkpoint + TS-источник + seed-data + assets).
+10. 🆕 После успешной записи api-call публикует событие `portrait-library-changed`
+    через BroadcastChannel + CustomEvent → все открытые страницы игры обновляют
+    портреты **без перезагрузки** (DOM-bump `?v=` у `<img src*="/portraits/">`).
 ```
 
 ### 🆕 Пайплайн редактирования (`handlePortraitManagerUpdate`)
@@ -1205,7 +1209,9 @@ appearanceDossier_lang?: string;                    // язык перевода
 6. Старые векторы (оба gender-типа) удаляются из runtime + seed-data; новый добавляется (oldId переиспользуется)
 7. Checkpoint + in-memory replace/push
 8. schedulePersist() (тот же отложенный --watch-рестарт)
-   ⚠️ Копии в *.ltproj НЕ обновляются — чтобы освежить портрет в игре, нужно re-assign («Use this portrait»).
+9. 🆕 api-call публикует событие `portrait-library-changed` — живые страницы
+   игры и модалки показывают новый арт без перезагрузки
+⚠️ Копии в *.ltproj НЕ обновляются — чтобы освежить портрет в игре, нужно re-assign («Use this portrait»).
 ```
 
 ### Пайплайн удаления (`handlePortraitManagerDelete`)
@@ -1216,8 +1222,10 @@ appearanceDossier_lang?: string;                    // язык перевода
 3. Удаление векторов из vector-db/data/ и seed-data/ (filter по metadata.originalName)
 4. Удаление из checkpoint (deletePortraitMetadataFromCheckpoint) + addedAt
 5. schedulePersist() — перезапись TS-источника (с тем же --watch-рестартом)
-   ⚠️ Копии портрета внутри существующих *.ltproj НЕ трогаются — работающие игры продолжают работать.
-      Если портрет назначен юниту через редактор, он остаётся в units.json.
+6. 🆕 Публикация события `portrait-library-changed` — все открытые вкладки
+   увидят, что портрета больше нет (URL даст 404 → fallback на `<User/>`)
+⚠️ Копии портрета внутри существующих *.ltproj НЕ трогаются — работающие игры продолжают работать.
+Если портрет назначен юниту через редактор, он остаётся в units.json.
 ```
 
 ### 🆕 Пайплайн назначения (`handlePortraitManagerAssign`)
@@ -1233,6 +1241,7 @@ appearanceDossier_lang?: string;                    // язык перевода
 8. БД (если передан gameNid): characters[].unitData.portrait_nid + portraitMetadata = meta,
    usedPortraits add(name) / remove(previous, если больше не используется) → insertGame
 9. Ответ: { portraitNid, metadata, gameUpdated, previousPortraitNid }
+10. 🆕 После ответа api-call публикует событие → живая страница игры обновляется
 ```
 
 Клиент после assign: `onAssigned` → `handlePortraitChanged` (CharactersPanel) → `rosterVersion + 1` +
@@ -1290,6 +1299,93 @@ appearanceDossier_lang?: string;                    // язык перевода
 
 ---
 
+## 🆕 Живое обновление портретов без перезагрузки страницы
+
+### Проблема
+
+`CharactersPanel` и модалки ставят URL портрета один раз при монтировании:
+
+```
+/portraits/<name>.png?unitNid=<unit>&v=<sessionVersion>
+```
+
+`sessionVersion` бампится **только** при assign'е (`handlePortraitChanged`). Если пользователь заменяет
+**сам PNG** в Portrait Manager, файл на диске новый, ETag новый, но URL в DOM не меняется → браузер
+держит старую картинку. Раньше требовался F5, чтобы увидеть новый арт.
+
+### Решение — шина `portrait-live-refresh`
+
+Архитектура не требует правок `CharactersPanel`, `CharacterDetailModal`, `portrait-image.tsx` и других
+потребителей портретов. Все работают на существующем `?v=`-паттерне, шина дописывает новые версии прямо в DOM.
+
+```text
+🆕 client/src/lib/portrait-live-refresh.ts (синглтон)
+   │
+   ├── BroadcastChannel('portrait-library') — синхронизация между вкладками
+   ├── CustomEvent('portrait-library-changed') — синхронизация внутри вкладки
+   ├── MutationObserver — ловит картинки, смонтированные после события
+   │                      (открытие модалок, ленивые сетки)
+   └── Polling GET /portrait-library-version каждые 5 с
+       — ловит правки из других процессов (CLI-синк, Electron, другой браузер)
+       и изменения копий в *.ltproj
+```
+
+**Триггеры публикации события:**
+
+- `api-call.ts` — после успешного `POST /portrait-manager/{add,update,delete,assign}` автоматически публикует
+  событие через `notifyPortraitsChanged(names)`.
+- `window.__refreshPortraits()` — ручной триггер из консоли разработчика.
+  **Применение новой версии:**
+
+1. Событие `portrait-library-changed` приходит с `version = max(Date.now(), targetVersion + 1)`.
+2. Шина ищет все `<img>` в DOM, у которых `src` содержит `/portraits/`.
+3. Парсит `?v=<current>` из URL; если current < target → подменяет на `?v=<target>`.
+4. Браузер видит новый URL → запрашивает новую картинку у сервера (ETag mismatch → 200 вместо 304).
+5. Для изображений, которые появятся **позже** (открытие модалки через 200 мс), MutationObserver
+   применит ту же версию при вставке в DOM.
+   **Коллизия с `sessionVersion`:** React не переписывает `src` атрибут, пока проп не изменился. Поэтому
+   DOM-правка шины живёт до следующего собственного bump'а компонента (после assign), который всегда ≥ targetVersion.
+
+### Эндпоинт `/portrait-library-version`
+
+```
+GET /portrait-library-version?since=<ms>&directory=_spore-to-warlord.ltproj
+→ {
+    success: true,
+    version: <max mtime всех PNG>,
+    since: <повтор query>,
+    count: <число PNG>,
+    dirs: <число отсканированных директорий>,
+    changed: [<имена, чей mtime > since>]   // без .png
+  }
+```
+
+Сканирует:
+
+- `server/assets/portraits/` (библиотека — всегда);
+- `<lt-maker-dir>/*.ltproj/resources/portraits/` (копии проектов);
+- если передан `directory` — только указанный проект + библиотека.
+  **Клиентский поллинг (в `portrait-live-refresh.ts`):**
+- интервал 5 с, только когда вкладка видимая (`visibilityState === 'visible'`);
+- фокус и возвращение из background запускают немедленный poll;
+- первый ответ = базовая линия (не бампим ничего);
+- если `changed.length > 0` → `targetVersion = max(targetVersion, data.version, Date.now())` → DOM-bump.
+
+### Что покрывает
+
+| Сценарий | Результат |
+|----------|-----------|
+| Замена картинки в пикере поверх страницы игры | ✅ мгновенно |
+| Менеджер в соседней вкладке того же браузера | ✅ мгновенно (BroadcastChannel) |
+| Менеджер в Electron / другом браузере, CLI-синк | ✅ ≤5 с (polling) |
+| Портрет назначен другому юниту (assign) | ✅ (свой bump + шина) |
+| Модалка персонажа/дженерика, открытая **после** замены | ✅ (MutationObserver) |
+| Портрета раньше **не было** → карточка показывала `<User/>` | ❌ `<img>` в DOM нет, бампить нечего |
+
+Последний случай лечится только подпиской компонента на шину через `useSyncExternalStore` (ре-рендер вместо
+DOM-правки) — требует правок потребителя.
+---
+
 ## 🖼️ Нативный выбор PNG: OS-диалог в папке портретов
 
 Клик по drop-зоне в досье (Edit/New) открывает **настоящий OS-диалог**, стартующий в
@@ -1312,10 +1408,10 @@ appearanceDossier_lang?: string;                    // язык перевода
 ```text
 stdin  (Deno → PS): строка = base64(UTF-8 initialDir); 'EXIT' — завершение
 stdout (PS → Deno): READY                — процесс готов
-                    OPEN                 — диалог вызван (ShowDialog пошёл)
-                    OK <base64 path>     — файл выбран
-                    CANCEL               — пользователь отменил
-                    ERR <base64 message> — ошибка PowerShell
+                     OPEN                 — диалог вызван (ShowDialog пошёл)
+                     OK <base64 path>     — файл выбран
+                     CANCEL               — пользователь отменил
+                     ERR <base64 message> — ошибка PowerShell
 ```
 
 Base64 с обеих сторон — никаких проблем с кодировками консоли и пробелами/кириллицей в путях.
@@ -1394,7 +1490,7 @@ electron/
 
 `run-game.ts` / `run-editor.ts` делают `Deno.chdir(ltMakerPath)` и спавнят `..\electron\python_embed\python.exe`
 с обёрткой `run_with_embedded_python.py` / `run_editor_with_embedded_python.py` (fire-and-forget). **Не `.venv`!**
-**Нативный пикер портретов:** `dialog:open-portrait` → `resolvePortraitsDir` (dev:
+**Нативный пикер портретов:** `dialog:open-portrait` → `resolvePortraitsDir(hint)` (dev:
 `<repo>/electron/../server/assets/portraits`,
 packaged: `resources/server/...` + hint от renderer) → `dialog.showOpenDialog` → PNG читается в base64 и возвращается
 renderer'у. Renderer-цепочка и fallback — см. «🖼️ Нативный выбор PNG».
@@ -1568,6 +1664,12 @@ lt-maker-fork/
 | `GET` | `/portrait-manager/image?name=X` | 🆕 Сырой PNG без кропа (`no-store`) — Edit-превью полного атласа |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell, старт в папке портретов) → `{ canceled, filePath, fileName, base64 }`; `?probe=1` — готовность без диалога; busy → 409; non-Windows → `{ unsupported:true }` |
 | `POST` | `/portrait-manager/assign` | 🆕 Назначение юниту: `{ directory, gameNid, unitNid, portraitName }` → копия PNG в проект + portraits.json (offsets) + units.json (`portrait_nid`) + БД (characters, usedPortraits) |
+
+### Portrait Live Refresh
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/portrait-library-version` | 🆕 Максимальный mtime PNG в библиотеке и копиях `*.ltproj`. Query `since=<ms>` — baseline; `directory=X.ltproj` (опц.) — ограничивает сканирование. Возвращает `{ success, version, since, count, dirs, changed[] }`. Клиентский polling раз в 5 с из `portrait-live-refresh.ts` |
 
 ### Progress
 
@@ -1791,13 +1893,13 @@ lt-maker-fork/
 
 ```text
 📁 server/data/llm-cache/<gameNid>/<chapterNumber>-<promptHash>/
-├── genChapterIdea-<sha256>.json
-├── choosePortraitsBatch-<sha256>.json
-├── createUnitDatas-<sha256>.json
-├── chooseMapAndMusic-<sha256>.json
-├── batchGenerateNarrativeEvents-<sha256>.json
-├── 🆕 genAppearanceDossier-<sha256>.json
-└── ...
+   ├── genChapterIdea-<sha256>.json
+   ├── choosePortraitsBatch-<sha256>.json
+   ├── createUnitDatas-<sha256>.json
+   ├── chooseMapAndMusic-<sha256>.json
+   ├── batchGenerateNarrativeEvents-<sha256>.json
+   ├── 🆕 genAppearanceDossier-<sha256>.json
+   └── ...
 interface LlmCacheContext {
   gameNid: string;
   chapterNumber: number;
@@ -1984,7 +2086,6 @@ interface WorldSummary {
   worldName_translated?: string;      // display-only
   description_translated?: string;    // display-only
 }
-
 // server/ai/types/initial-game-idea.ts (zod, characterIdeas.min(3))
 interface InitialGameIdea {
   backstory: string;
@@ -1995,7 +2096,6 @@ interface InitialGameIdea {
   additionalNotes?: string;
   additionalNotes_translated?: string;
 }
-
 // server/ai/types/chapter-idea.ts
 interface ConceptBeat {
   beat: string;                                              // Атомарное требование
@@ -2037,7 +2137,6 @@ interface EconomyPolicy {
 }
 type VictoryCondition = "defeat_boss" | "rout_all_enemies" | "survive_turns" |
                         "protect_unit" | "seize_tile" | "reach_tile";
-
 interface ChapterIdea {
   title: string; intro: string; battle: string; outro: string;
   boss: CharacterIdea;                       // firstSeenAs = "boss"
@@ -2058,7 +2157,6 @@ interface ChapterIdea {
   // 🆕 Display-only перевод
   displayTranslation?: ChapterDisplayTranslation;
 }
-
 // ChapterIdeaWithTranslationSchema = ChapterIdeaSchema.extend({ displayTranslation: ...optional() })
 interface ChapterDisplayTranslation {
   title: string; intro: string; battle: string; outro: string;
@@ -2073,7 +2171,6 @@ interface ChapterDisplayTranslation {
   castOverrides?: { firstName: string; reason: string }[];
   conceptBeats?: { beat: string; note?: string }[];
 }
-
 // server/ai/gen-chapter-idea.ts — параметры
 genChapterIdea({
   worldSummary, chapterNumber, tone,
@@ -2085,7 +2182,6 @@ genChapterIdea({
   nonlinear?,          // линейность главы
   narrativeOverview?,  // 🆕 CAMPAIGN BLUEPRINT (автоматически из game.narrativeOverview)
 }): Promise<ChapterIdea>
-
 // server/ai/gen-chapter/types.ts
 interface GenChapterParams {
   projectNameEndingInDotLtProj?: string;  // для resolveKlassNid
@@ -2099,14 +2195,12 @@ interface GenChapterParams {
   approvedIdea?: ChapterIdea;             // 🆕 утверждённый драфт (явный обход store)
 }
 interface GenChapterResult { chapter: Chapter; usedPortraits: string[]; musicToCopy: string[] }
-
 // server/ai/lib/llm-call-cache.ts
 interface LlmCacheContext {
   gameNid: string;
   chapterNumber: number;
   promptKey: string;   // trim(chapterPrompt) + [linearity:linear|nonlinear]
 }
-
 // server/ai/lib/approved-draft-store.ts
 interface ApprovedDraft {
   projectName: string;
@@ -2117,7 +2211,6 @@ interface ApprovedDraft {
   narrativeOverview?: string;            // концепт кампании (для fallback)
   savedAt: string;
 }
-
 // server/types/portraits/portrait-metadata.ts
 interface PortraitMetadata {
   originalName: string;
@@ -2128,7 +2221,6 @@ interface PortraitMetadata {
   headgear?: string; facialHair?: string; accessories?: string; distinctiveFeatures?: string;
   blinkingOffset: [number, number]; smilingOffset: [number, number];
 }
-
 // server/types/character/unit-data.ts
 type WeaponExperience = [boolean, number, number]; // [Usable, Starting Exp, Max Exp=251]
 // Ранги: E=1, D=31, C=71, B=121, A=181, S=251
@@ -2143,14 +2235,12 @@ interface UnitData {
   portrait_nid: string;
   stat_cap_modifiers?: Record<string, number>;
 }
-
 // 🆕 server/ai/types/appearance-dossier.ts
 interface AppearanceDossier {
   summary: string; face: string; build: string; skin: string; hair: string;
   eyes: string; clothing: string; accessories: string; distinctiveFeatures: string;
   palette: string; vibe: string; portraitPrompt: string;
 }
-
 // Character (финальный)
 interface Character {
   characterIdea: CharacterIdea;
@@ -2163,7 +2253,6 @@ interface Character {
   appearanceDossier_translated?: Partial<AppearanceDossier>;
   appearanceDossier_lang?: string;
 }
-
 // client/src/types/game.ts
 interface Game {
   nid: string; title: string; originalTitle?: string; directory: string;
@@ -2174,7 +2263,6 @@ interface Game {
   deadCharacters?: DeadCharacterRecord[];
   previousChapterMusic?: string[][];
 }
-
 // client: CharacterIdea с индексной сигнатурой
 interface CharacterIdea {
   firstName: string; fullName?: string;
@@ -2185,13 +2273,11 @@ interface CharacterIdea {
   physicalDescription?: string; inGameDescription?: string; deathQuote?: string;
   [key: string]: any;
 }
-
 // client: tolerant DeadCharacterRecord
 interface DeadCharacterRecord {
   characterNid?: string; firstName?: string; name?: string; role?: string;
   chapter?: number; cause?: string;
 }
-
 // client: Chapter дополнен фракцией и идеей
 interface EnemyFactionInfo { nid: string; name: string; desc?: string; icon_nid?: string }
 interface Chapter {
@@ -2201,7 +2287,6 @@ interface Chapter {
   idea?: ChapterIdea;             // 🆕 полная идея главы
   tilemap?;
 }
-
 // client: 🆕 типы ростера (GET /game-roster)
 type WeaponExperienceTuple = [boolean | number, number, number];
 interface ClassInfo {
@@ -2218,7 +2303,6 @@ interface GameRoster {
   classes: ClassInfo[];
   portraits?: Record<string, PortraitMetadata>;
 }
-
 // client: 🆕 типы менеджера портретов
 interface PortraitEntry {
   metadata: PortraitMeta;
@@ -2242,7 +2326,6 @@ interface DossierEditorApi {
   submit: () => void; submitting: boolean; cancel: () => void;
   pickImage: () => void; onFile: (file: File) => void; onPreviewError: () => void;
 }
-
 // server/types/events/event.ts
 interface Event {
   name: string;
@@ -2310,6 +2393,8 @@ Creation** |
 - Gender-фильтр действует только на персонажей; поиск матчит также класс/фракцию дженериков.
 - 🆕 После замены портрета (`handlePortraitChanged`): `rosterVersion + 1` → перезапрос ростера, `sessionVersion`
   bump → cache-bust всех URL; лицо обновляется синхронно.
+- 🆕 Живое обновление: при изменении PNG в менеджере (даже без assign) шина `portrait-live-refresh`
+  подставляет новый `?v=` всем `<img src*="/portraits/">` в DOM без перезагрузки страницы.
 
 ---
 
@@ -2412,16 +2497,16 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - 🆕 `[genInitialGameIdea] Attempt N/3 failed the cast contract`
 - 🆕 `[genInitialGameIdea] Normalized initial roster`
 - 🆕 `[createUnitDatas] Duplicate character idea skipped`
+  **Portrait Manager логи:** `[portrait-management] all-portrait-options.ts persisted — --watch will reload the server`,
+  `[portrait-management] Failed to persist all-portrait-options.ts: …`.
+  **🆕 Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
+  `[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
+  `[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
+  `[portrait-picker] pick canceled`, `[portrait-picker] pick failed: …`, `[portrait-picker] powershell exited, code: …`,
+  `[portrait-picker][powershell] <stderr>` — ошибки самого PowerShell.
+  Диагностика шрифтов движка — отдельно: `LT_FONT_DEBUG=1` → строки калибровки `FONT …` в stdout движка +
+  дампы глифов в `font_debug/` (см. «🔤 Кириллица и TTF-фоллбэк»).
 
-**Portrait Manager логи:** `[portrait-management] all-portrait-options.ts persisted — --watch will reload the server`,
-`[portrait-management] Failed to persist all-portrait-options.ts: …`.
-**🆕 Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
-`[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
-`[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
-`[portrait-picker] pick canceled`, `[portrait-picker] pick failed: …`, `[portrait-picker] powershell exited, code: …`,
-`[portrait-picker][powershell] <stderr>` — ошибки самого PowerShell.
-Диагностика шрифтов движка — отдельно: `LT_FONT_DEBUG=1` → строки калибровки `FONT …` в stdout движка +
-дампы глифов в `font_debug/` (см. «🔤 Кириллица и TTF-фоллбэк»).
 ---
 
 ## ⚙️ Конфигурация embedding
@@ -2523,6 +2608,16 @@ const localClient = new OpenAI({
 | **Нормализация: дедуп + снятие 'boss'** | `ai/gen-initial-game-idea.ts` | После всех ретраев детерминированно убирает дубли и 'boss' с ростера |
 | **STILL no 'ally' — громкий warn** | `ai/gen-initial-game-idea.ts` | Если 'ally' так и нет после ретраев, логируется явно |
 
+### Волна 4: Живое обновление портретов без перезагрузки
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **`portrait-live-refresh.ts`** 🆕 | `client/src/lib/` | BroadcastChannel + CustomEvent + MutationObserver + DOM-bump: подставляет новый `?v=` всем `<img src*="/portraits/">` без перезагрузки страницы |
+| **`notifyPortraitsChanged` в `api-call.ts`** 🆕 | `client/src/lib/api-call.ts` | После успешных мутаций `/portrait-manager/{add,update,delete,assign}` публикует событие — все открытые вкладки и модалки обновляются автоматически |
+| **`/portrait-library-version`** 🆕 | `server/routes/` | Эндпоинт версии библиотеки: максимальный mtime PNG в библиотеке и копиях `*.ltproj`. Клиентский polling раз в 5 с для живого обновления из других процессов |
+| **`CharactersPanel` без перезагрузки** | `client/src/routes/game-detail-page/components/CharactersPanel.tsx` | После Save в менеджере карточки портретов на странице игры обновляют арт мгновенно; fallback-иконки `<User/>` для удалённых портретов тоже появляются без F5 |
+| **`portrait-image.tsx` прозрачно обновляется** | `client/src/components/ui/portrait-image.tsx` | DOM-bump живёт параллельно React-рендерам; собственный bump компонента никогда не откатывается назад |
+
 ### Предыдущие волны (до работы над верностью)
 
 | Что | Где | Зачем |
@@ -2538,7 +2633,7 @@ const localClient = new OpenAI({
 | **Class icons дженериков** | `get-portrait.ts`, `unit-display.ts` | `icons80/<icon_nid>.png` кроп 80×72 |
 | **GET /game-roster** | `server/routes/get-game-roster.ts` | Живые units.json + classes.json + индекс портретов |
 | **Pixelify Sans — текущий кириллический шрифт** | `resources/fonts/CyrillicFont.ttf`, `bmpfont.py` | `CYR_SIZE_DELTA=-2`, `CYR_CAP_HEIGHT=7` — чистый кегль |
-| **Flow-автопагинация всех диалогов** | `dialog_box.py` | `|` → пробелы, пагинация каждые N строк, wait только при полном боксе |
+| **Flow-автопагинация всех диалогов** | `dialog_box.py` | `\|` → пробелы, пагинация каждые N строк, wait только при полном боксе |
 | **Портретные диалоги почти во всю ширину** | `dialog_box.py` | Бокс `WINWIDTH-8`, padding 4px |
 | **Левые портреты у края с момента создания** | `event_portrait.py` | `EventPortrait.__init__` прижимает по ink-bbox |
 | **5 новых встроенных speak-стилей** | `speak_style.py` | `hint`, `cinematic`, `narration`, `narration_top`, `clear` |
@@ -2551,4 +2646,4 @@ const localClient = new OpenAI({
 | **`narrativeOverview`** | `Game`, `create-game.ts`, `create-story.tsx`, `GameDetailPage.tsx` | Полный концепт в БД как источник правды |
 | **`originalTitle` для slug** | `create-game.ts`, `initialize-project.ts` | NID/путь из английского названия |
 | **Pending-кэш главы** | `server/data/pending-chapters/` | Падение после genChapter не теряет главу |
-| **Try Again + прогресс с ошибкой** | `ChapterGenerationModal.tsx`, `friendly-error.ts` | `step: -1 / error: true` сразу показывает ошибку в модалке |
+| **Try Again + прогресс с ошибкой** | `ChapterGenerationModal.tsx`, `friendly-error.ts` | `step: -1 / error: true` сразу показывает ошибку в модалке |````
