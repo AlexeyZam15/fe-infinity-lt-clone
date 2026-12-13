@@ -1,0 +1,372 @@
+# Project Structure Documentation
+
+## Root Directory Overview
+
+```text
+C:\fe-infinity-lt-clone\fe-infinity-lt\
+├── client/                  # Frontend: React + Vite + TypeScript
+├── server/                  # Backend: Deno + TypeScript
+├── electron/                # Electron-обёртка для десктопа + embedded Python движка
+├── landing/                 # Landing page (Next.js)
+├── lt-maker-fork/           # Fork of LT Maker editor (Lex Talionis) — отдельный git-репозиторий
+├── docs/                    # 🆕 Тулза документации: сплиттер + склейщик + части
+│   ├── split-docs.ps1       # PROJECT_STRUCTURE.md → docs/parts/01..05 (≤5 частей по группам H2)
+│   ├── merge-docs.py        # docs/parts/*.md → PROJECT_STRUCTURE.md (перезапись) + автооткрытие
+│   └── parts/               # 🆕 Рабочие части документации — правки вносить СЮДА
+│       ├── 01-structure-ui.md
+│       ├── 02-fidelity-i18n.md
+│       ├── 03-engine-fonts-dialogs.md
+│       ├── 04-portraits-roster.md
+│       └── 05-pipeline-data-ops.md
+├── PROJECT_STRUCTURE.md     # 🔑 ЕДИНСТВЕННЫЙ полный документ (склейка частей; дублей нет)
+└── README.md
+```
+
+Шрифтовая тулза и логи-ридер лежат **на уровень выше**, в `C:\fe-infinity-lt-clone\`
+(`install-cyr-font.ps1`, `font_mixer.py`, `read-logs.py`, `font_preview.png`, `font-diag.txt`) — см. раздел
+«🛠️ Шрифтовая тулза». **Тулза документации, в отличие от них, живёт в репо** (`docs/`) и версионируется вместе с кодом.
+
+### 🆕 Документация проекта: `docs/parts/`
+
+Полный документ — **`PROJECT_STRUCTURE.md` в корне репо**. Он разрезан на **5 частей** в `docs/parts/`:
+части — рабочие копии для правок, склейка **перезаписывает сам `PROJECT_STRUCTURE.md`** (второго полного файла нет).
+| Часть | H2-секции |
+|-------|-----------|
+| `01-structure-ui.md` | Root Directory Overview · Frontend (`client/`) · World & Lore Panel · Backend (`server/`) |
+| `02-fidelity-i18n.md` | 🎯 Верность концепту · 🌐 Переводы событий · 🔤 UI-строки движка · 🆕 Перевод лора персонажей · 🎯
+Валидация классов |
+| `03-engine-fonts-dialogs.md` | 🔤 Кириллица и TTF-фоллбэк · 🎨 Главное меню · 💬 Диалоги · 🛠️ Шрифтовая тулза |
+| `04-portraits-roster.md` | 🎨 Портреты и class icons · 🪖 Ростер всех юнитов · 🆕 AI-досье внешности · 🎨 Portrait
+Manager · 🆕 Живое обновление портретов · 🖼️ Нативный выбор PNG · Electron · Landing · LT Maker Fork |
+| `05-pipeline-data-ops.md` | 📡 API Endpoints · 🎯 GET /portraits · 🧠 AI Pipeline · ✏️ Генерация главы · 🌐 Переводы
+канон+display · 💾 Уровни кэша · 📊 Прогресс · 🗄️ БД · 📊 Ключевые типы · 🎮 Incomplete Games · 👥 Characters Panel
+Grouping · 🌐 Slug/NID · 🚀 Запуск · 📝 Логи · ⚙️ embedding · 📦 seed-data · 🆕 Последние изменения |
+
+```powershell
+# Правки в docs\parts\0X-*.md → склейка в PROJECT_STRUCTURE.md (файл открывается сам)
+python C:\fe-infinity-lt-clone\fe-infinity-lt\docs\merge-docs.py
+
+# Обратная нарезка PROJECT_STRUCTURE.md → docs\parts\ (перезаписывает части!)
+powershell -NoProfile -File C:\fe-infinity-lt-clone\fe-infinity-lt\docs\split-docs.ps1
+
+# Склейка со сверкой round-trip против исходника (exit 1 при расхождении)
+python C:\fe-infinity-lt-clone\fe-infinity-lt\docs\merge-docs.py --source C:\fe-infinity-lt-clone\fe-infinity-lt\PROJECT_STRUCTURE.md
+```
+
+Правила и гарантии:
+
+- Части — **чистые срезы** исходника, без служебных шапок/футеров; порядок задаётся префиксами `01..05`,
+  поэтому конкатенация побайтово равна исходнику (`ROUND-TRIP: IDENTICAL`).
+- Границы частей — по подстрокам H2-заголовков: `Верность концепту` · `Кириллица и TTF` · `Портреты: конвейеры` ·
+  `API Endpoints`. Ненайденный маркер → группа пропускается (частей остаётся ≤5).
+- H2 ищется **только вне code-fence** (с учётом длины fence), внешняя fence-обёртка из бэктиков снимается —
+  иначе деревья каталогов и примеры кода рвали бы документ на ложные секции.
+- Преамбула (H1 + текст до первого H2) уходит в часть 01; хвостовые `---` остаются в конце предыдущей части.
+- Сплиттер **сам пишет `merge-docs.py`**, части пишутся UTF-8 без BOM, EOL сохраняются как есть.
+- ⚠️ Повторный сплит **перезаписывает части**: перед ним склей правки и подай `PROJECT_STRUCTURE.md` как исходник.
+- Склейщик: `--no-open` (без открытия), `--out <path>` (альтернативный вывод), `--source <path>` (сверка).
+
+---
+
+## 1. **Frontend (`client/`)** — React + Vite + TypeScript
+
+```text
+client/
+├── src/
+│   ├── routes/
+│   │   ├── home-page.tsx                        # Главная страница, сетка игр + кнопка-иконка Portrait Manager в шапке (справа, симметрично Settings)
+│   │   ├── create-story.tsx                     # Форма создания новой игры (с narrativeOverview)
+│   │   ├── settings-page.tsx                    # Настройки (API keys, тема)
+│   │   ├── portrait-manager-page.tsx            # 🔑 Тонкая обёртка: страница /#/portraits + реэкспорт { PortraitManager } для пикера замены
+│   │   ├── portrait-manager/                    # 🆕 🔑 Менеджер портретов, разнесённый по модулям
+│   │   │   ├── portrait-manager.tsx             # Оркестратор: состояние, фильтры/сортировки, CRUD, selection-режим, editorApi (+ picking)
+│   │   │   ├── types.ts                         # PortraitMeta / PortraitEntry (addedAt) / FormState / DossierEditorApi (+ picking) / PortraitSelectionTarget
+│   │   │   ├── constants.ts                     # EMPTY_FORM, SELECT_CLS/SELECT_SM_CLS, SCROLL_CLS, BACKEND_ORIGIN, VIEW_STORAGE_KEY, AGE_ORDER, VALID_SORTS
+│   │   │   ├── helpers.ts                       # metaToForm / formToMeta / describeAppearance / isPngBytes / bytesToBase64 / backendOrigin / loadLibraryPng / formatAddedDate
+│   │   │   └── components/
+│   │   │       ├── portrait-card.tsx            # Карточка сетки (+ ✓ quick assign в selection-режиме, current-подсветка)
+│   │   │       ├── portrait-dossier.tsx         # 🔑 Досье = форма: просмотр / Edit / New, табы Fields/JSON, drop/click PNG, picking-спиннер
+│   │   │       ├── atlas-map.tsx                # Схема атласа 128×112 с реальными offsets (+ raw-атлас в edit/new)
+│   │   │       └── rows.tsx                     # DetailRow / EditRow / StatusChip
+│   │   └── game-detail-page/
+│   │       ├── GameDetailPage.tsx               # Страница деталей: Story Overview + WorldLorePanel + Actions + Characters
+│   │       ├── useGameDetail.ts                 # Хук состояния игры + фазовый chapter prompt (input → review) + retry + 🆕 refetch после Translate
+│   │       ├── types.ts                         # GameDetailState / GameDetailActions / ChapterPromptPhase
+│   │       └── components/
+│   │           ├── GameDetailHeader.tsx         # Заголовок + обложка
+│   │           ├── GameDetailActions.tsx        # Play, Generate, Delete, Fix, Editor + 2 типа incomplete
+│   │           ├── NewGameModal.tsx             # Модалка прогресса создания игры (только мир/персонажи/музыка)
+│   │           ├── ChapterGenerationModal.tsx   # Модалка прогресса генерации главы + ошибка + Try Again (resume из per-call кэша)
+│   │           ├── ChapterPromptDialog.tsx      # Двухфазный редактор концепта: input → review + Re-draft + Back
+│   │           ├── WorldLorePanel.tsx           # World & Lore: мир, предыстория, plot directions, заметки, музыка
+│   │           ├── ConfirmDialogs.tsx           # Диалоги подтверждения (delete, regenerate)
+│   │           ├── FixGameBugsDialog.tsx        # Диалог автопочинки через AI
+│   │           ├── CharactersPanel.tsx          # 🔑 7 секций (герои + Generic Forces + Other Units), ростер всех юнитов, гидратация из /game-roster, rosterVersion bump после замены портрета, 🆕 генерация досье внешности
+│   │           ├── CharacterDetailModal.tsx     # 🔑 Карточка только из сгенерированных данных + перевод лора (LoreText) + 🆕 Appearance (AI) досье + Copy portrait prompt + Replace portrait
+│   │           ├── PortraitPickerDialog.tsx     # 🆕 Пикер замены портрета = САМ PortraitManager в диалоге (selection-режим)
+│   │           └── UnitDetailModal.tsx          # 🆕 Модалка дженерика/юнита без профиля: класс, фракция, ×N, статы класса
+│   ├── components/
+│   │   ├── ui/
+│   │   │   ├── games-grid.tsx                   # Сетка карточек игр (+ incomplete с 2 статусами)
+│   │   │   ├── game-idea-selector.tsx           # Выбор идеи игры
+│   │   │   ├── portrait-image.tsx               # Обёртка для портретов (fallback + единый API)
+│   │   │   ├── chapter-generator-loader.tsx     # Multi-step loader (game: 8 шагов / chapter: 17 шагов) + клампинг
+│   │   │   ├── multi-step-loader.tsx            # Базовый лоадер (value = индекс шага с сервера)
+│   │   │   └── ...
+│   │   ├── magicui/                             # Анимации и эффекты (BlurFade и др.)
+│   │   └── settings/
+│   │       └── api-key-settings.tsx             # Управление API-ключами
+│   ├── lib/
+│   │   ├── api-call.ts                          # 🆕 HTTP-клиент + шина живого обновления: после успешных мутаций /portrait-manager/{add,update,delete,assign} публикует событие portrait-library-changed
+│   │   ├── portrait-live-refresh.ts             # 🆕 🔑 Живое обновление портретов без перезагрузки: BroadcastChannel + MutationObserver + DOM-bump + polling GET /portrait-library-version
+│   │   ├── portrait-file-picker.ts              # 🆕 🔑 Выбор PNG: Electron IPC → серверный OS-диалог → FS API fallback; probe + явные ошибки
+│   │   ├── use-generation-progress.ts           # useGenerationProgress + useGameCreationProgress (polling 1s)
+│   │   ├── use-portrait-frame.ts                # Хук размеров фрейма портрета (HEAD)
+│   │   ├── asset-path.ts                        # Функции путей к ассетам
+│   │   ├── unit-display.ts                      # 🆕 🔑 Хелперы юнитов: ранги оружия E–S, inferRace (только из текстов лора), classPortraitUrl, prettifyNid, isObstacleKlass, getApiBase
+│   │   └── game-ideas.ts                        # Пресеты игровых идей
+│   ├── types/
+│   │   └── game.ts                              # Game, WorldSummary, CharacterIdea, AppearanceDossier, ClassInfo, GameRoster, EnemyFactionInfo, WeaponExperienceTuple, tolerant DeadCharacterRecord
+│   ├── App.tsx
+│   └── main.tsx                                 # 🆕 Хеш-роутер: добавлен роут `/portraits` → PortraitManagerPage
+├── package.json
+├── vite.config.ts
+└── tsconfig.json
+```
+
+### Ключевые фичи UI:
+
+| Компонент | Функциональность |
+|-----------|-----------------|
+| `games-grid.tsx` | Incomplete-игры с `opacity-60` + жёлтым "interrupted" или синим "awaiting first chapter" |
+| `GameDetailActions.tsx` | 2 incomplete-состояния: Resume Creation (amber) / Generate Prologue (blue) |
+| `GameDetailPage.tsx` | Порядок блоков: Header → Story Overview (`narrativeOverview`) → **World & Lore** → Actions + Characters |
+| `WorldLorePanel.tsx` | Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
+| `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
+| `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (resume из pending-кэша **и** per-call LLM-кэша) |
+| `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName`; после замены портрета — `handlePortraitChanged` (rosterVersion + sessionVersion bump). 🆕 Генерация досье внешности (`handleGenerateAppearance` → `POST /appearance-dossier`). 🆕 Портреты обновляются **живо** без перезагрузки страницы через шину `portrait-live-refresh` (DOM-bump + MutationObserver) |
+| `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — досье внешности с кнопками Generate / Regenerate + **Copy portrait prompt** (English, для image-генератора). Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
+| `PortraitPickerDialog.tsx` | 🆕 Пикер замены = сам менеджер портретов в диалоге (`embedded` + `selection`): баннер «Replacing portrait for X», ✓ quick assign на карточке, «Use this portrait» в досье, подсветка current; монтируется только при открытии (свежий список) |
+| `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
+| `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (имя фиксировано, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields, автодетект offsets (`/auto-frame`, только 128×112), валидация, предупреждения о размерах |
+| `portrait-file-picker.ts` | 🆕 🔑 Цепочка выбора PNG: Electron IPC `dialog:open-portrait` → серверный OS-диалог (`POST /portrait-manager/pick-file`, тёплый PowerShell) → FS API / скрытый input. `probeServerPortraitPicker()` при монтировании менеджера; ошибки **не глотаются** (бросаются в status-alert); таймаут 3 мин; hidden-input не висит при потере user activation |
+| `unit-display.ts` | Общие хелперы: `prettifyNid`, `STAT_KEYS`, `getUsableWeaponRanks`, `inferRace` (🆕 только из текстов лора — `portraitMetadata.species` НЕ используется), `isObstacleKlass`, `classPortraitUrl`/`unitPortraitUrl`, `getApiBase` (file:// → localhost:8000), `levelRangeLabel`, `chapterLabel`, `tierLabel`, `teamLabel` |
+| `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />`; URL портрета содержит `?v=sessionVersion` для cache-bust, но дополнительно подхватывает DOM-bump от шины живого обновления |
+| `chapter-generator-loader.tsx` | `mode="game"` — 8 шагов, `mode="chapter"` — 17 шагов; индекс клампится в `[0, steps.length-1]` |
+
+---
+
+## World & Lore Panel (`WorldLorePanel.tsx`)
+
+Показывает **всё, что сгенерировалось на фазе 1** (создание игры, до пролога). Персонажи здесь не отображаются —
+они появляются в `CharactersPanel` после генерации главы.
+
+```text
+World & Lore  [Pre-prologue badge]                        ⌄ (клик по заголовку)
+├── Original title: <game.originalTitle>   (если отличается от title)
+├── 🌍 World            (emerald)  worldName + description
+├── 📜 Backstory        (amber)    initialGameIdea.backstory
+├── 💡 Plot Directions  (purple)   initialGameIdea.plotDirections (список)
+├── 💬 Additional Notes (gray)     initialGameIdea.additionalNotes
+└── 🎵 Main Themes      (rose)     previousChapterMusic.flat() → уникальные, prettifyMusicName()
+```
+
+Правила отображения:
+
+- **Свёрнутость:** раскрыта, пока `chapters.length === 0` (`isPrePrologue`), после генерации пролога — свёрнута.
+- **Пустая панель:** если нет `worldSummary`, `initialGameIdea` и музыки — компонент возвращает `null`.
+- **Переводы:** `LoreText` / `LoreList` показывают `*_translated` основным текстом, английский оригинал — в `<details>`
+  «Original (English)». Для списков перевод сопоставляется **по индексу** с fallback на оригинал пункта.
+- **Прерванное создание:** если `initialGameIdea` нет, а игра ещё pre-prologue — подсказка «resume creation to
+  continue».
+- `prettifyMusicName("memories-of-green")` → `"Memories Of Green"`.
+
+---
+
+## 2. **Backend (`server/`)** — Deno + TypeScript
+
+```text
+server/
+├── main.ts                                 # Точка входа, старт HTTP-сервера
+├── server.ts                               # Роутер
+├── deno.json                               # Tasks: server = deno run --allow-all --watch server.ts (Deno 2.9.8 LTS)
+├── create-next-chapter.ts                  # 🔑 Пайплайн главы: per-call LLM-кэш → gen → досье внешности → pending-кэш → перевод событий + лора → запись → БД → runGame
+├── run-game.ts                             # Запуск движка (fire-and-forget; Windows: electron\python_embed\python.exe + run_with_embedded_python.py)
+├── run-editor.ts                           # Запуск LT Maker (fire-and-forget; тот же embedded Python + run_editor_with_embedded_python.py)
+├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
+│
+├── routes/
+│   ├── index.ts                            # Главный роутер (+ /game-roster, /portrait-manager/*, /appearance-dossier, /portrait-library-version)
+│   ├── create-game.ts                      # POST /create-game, POST /resume-game (+ checkpoint'ы, прогресс, ошибки)
+│   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (кроп 96×80) + ?klass=X (class icons 80×72 из icons80)
+│   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
+│   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: list / add / update / delete / auto-frame / image / assign (+ legacy cold pick-file)
+│   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — генерация/возврат досье внешности персонажа
+│   ├── portrait-library-version.ts         # 🆕 GET /portrait-library-version — версия библиотеки портретов (для живого polling)
+│   ├── generate-next-chapter.ts            # POST /generate-next-chapter
+│   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter (снос уровня/событий/stub/suspend → createNextChapter)
+│   ├── draft-chapter-idea.ts               # POST /draft-chapter-idea (ChapterIdea + displayTranslation, feedback)
+│   ├── run-game.ts                         # POST /run-game
+│   ├── run-editor.ts                       # POST /run-editor
+│   ├── delete-game.ts                      # POST /delete-game
+│   ├── repair-game.ts                      # POST /repair-game
+│   ├── translate-locale.ts                 # POST /translate-locale (+ 🆕 перевод лора персонажей)
+│   ├── translate-json.ts                   # POST /translate-json
+│   └── generation-progress.ts              # GET /generation-progress, /game-creation-progress
+│
+├── ai/
+│   ├── gen-game-idea.ts                    # Генерация идеи игры
+│   ├── gen-world-summary.ts                # Описание мира (+ *_translated)
+│   ├── gen-initial-game-idea.ts            # 🔑 Начальная концепция (+ *_translated), narrativeOverview = PRIMARY BLUEPRINT + CAST CONTRACT + STAGE PLAN + 🆕 валидатор + нормализация
+│   ├── gen-chapter-idea.ts                 # 🔑 ChapterIdea: chapterPrompt + feedback + displayTranslation + 🆕 conceptBeats/battleBeats/castOverrides/campaignStageIndexes/policies + валидаторы + reconciliation
+│   ├── gen-chapter.ts                      # Реэкспорт gen-chapter/gen-chapter.ts
+│   ├── gen-and-save-title-image.ts         # Генерация обложки
+│   ├── gen-villager-dialogue.ts
+│   ├── gen-villager-dialogues-batch.ts     # Batch диалогов (~75% экономии токенов)
+│   ├── translate-strings.ts                # 🔑 Пакетный перевод строк: дедупликация + бюджет символов (8000 / 120 строк)
+│   ├── translate-locale.ts                 # 🔑 Перевод .pot → .po → .mo + events.json + translations.json + ENGINE_UI_STRINGS + 🆕 лор персонажей
+│   ├── engine-ui-strings.ts                # 🔑 Курируемый список UI-строк движка + UI_TRANSLATION_OVERRIDES
+│   ├── translate-character-lore.ts         # 🆕 Перевод лора персонажей (characterIdea_translated), идемпотентный, с маркером языка
+│   ├── gen-appearance-dossier.ts           # 🆕 Генерация досье внешности персонажа (structured + перевод) + attachAppearanceDossiers
+│   ├── choose-top-level-music.ts
+│   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
+│   ├── repair-game.ts
+│   ├── test-monster-portraits.ts
+│   │
+│   ├── create-unit-data/                   # Дизайн юнитов и назначение классов
+│   │   ├── create-unit-data.ts             # Единичный юнит (klass → валидация через resolveKlassNid)
+│   │   ├── create-unit-datas.ts            # 🔑 Batch юнитов + дедуп по имени + loadoutPolicy (weaponless start)
+│   │   ├── batch-design-units.ts           # Batch: класс + boons в одном LLM-вызове
+│   │   ├── batch-decide-classes.ts         # Fallback: только классы
+│   │   ├── batch-gen-stat-boons.ts
+│   │   ├── decide-class-for-non-generic.ts
+│   │   ├── decide-level.ts / decide-stats.ts
+│   │   ├── gen-character-stat-boons.ts
+│   │   ├── get-weapon-exp.ts
+│   │   ├── unit-stats-lookup.ts
+│   │   └── resolve-klass.ts                # 🔑 Валидация klass против classes.json проекта + фоллбэк
+│   │
+│   ├── lib/
+│   │   ├── generate-structured-data.ts     # Единая точка structured-output вызовов (model: "strong" | ...) + per-call кэш
+│   │   ├── llm-call-cache.ts               # Дисковый per-call кэш LLM-вызовов (AsyncLocalStorage контекст)
+│   │   ├── generator-checker.ts            # genAndCheck (валидация/ретраи)
+│   │   └── approved-draft-store.ts         # 🔑 🆕 Хранилище утверждённого драфта + концепта кампании
+│   │
+│   ├── validators/
+│   │   ├── validate-character-mentions.ts
+│   │   ├── validate-distinct-new-characters.ts
+│   │   ├── validate-no-reintroduced-characters.ts
+│   │   ├── validate-player-in-intro.ts
+│   │   ├── validate-concept-coverage.ts    # 🆕 🔑 Чек-лист conceptBeats (дроп ≤ 25%, валидные причины)
+│   │   ├── validate-boss-allegiance.ts     # 🆕 🔑 Босс ≠ друг, босс из enemyFaction
+│   │   ├── validate-cast-allegiance.ts     # 🆕 🔑 Протагонист='ally', roster без 'boss', overrides
+│   │   └── validate-initial-cast.ts        # 🆕 🔑 Ростер: ally есть, boss нет, enemy обоснован
+│   │
+│   ├── types/
+│   │   ├── chapter-idea.ts                 # 🔑 ChapterIdeaSchema + conceptBeats/battleBeats/castOverrides/campaignStageIndexes/policies/initiationTrial + WithTranslation
+│   │   ├── initial-game-idea.ts            # 🔑 Строгие правила для characterIdeas (ally обязателен, boss запрещён)
+│   │   ├── world-summary.ts                # worldName / description (+ *_translated)
+│   │   ├── character-idea.ts
+│   │   ├── enemy-faction.ts
+│   │   └── appearance-dossier.ts           # 🆕 AppearanceDossierSchema + APPEARANCE_DOSSIER_FIELDS
+│   │
+│   ├── gen-chapter/
+│   │   ├── gen-chapter.ts                  # 🔑 Оркестратор: reconciliation ролей + Promise.allSettled + loadoutPolicy + battleBeatConversations
+│   │   ├── types.ts                        # GenChapterParams (chapterPrompt, projectNameEndingInDotLtProj, approvedIdea), GenChapterResult
+│   │   ├── build-events.ts                 # 🔑 Сборка событий: victoryCondition + battleBeatEvents + безоружный старт + экономика под концепт
+│   │   ├── build-level.ts                  # 🔑 Определение protagonistNid (ТОЛЬКО 'ally')
+│   │   └── build-new-characters.ts         # Сборка Character[] с portraitMetadata (Civilian → resolveKlassNid)
+│   │
+│   ├── level/
+│   │   ├── assemble-level.ts               # 🔑 Objective из victoryCondition + party=protagonistNid
+│   │   ├── get-level-units.ts              # 🔑 Дедуп по nid: один персонаж = один юнит на карте
+│   │   └── unit-placement/…
+│   │
+│   └── events/
+│       ├── batch-generate-narrative-events.ts   # 🔑 + battleBeatConversations (в одном LLM-вызове)
+│       ├── assemble-battle-beat-events.ts       # 🆕 🔑 Компилятор внутримбоевых моментов → события
+│       ├── gen-intro-event.ts
+│       ├── gen-outro-event.ts
+│       ├── process-event-items.ts               # 🔑 give_item резолв в валидный nid (convoy-проба)
+│       └── convert-ai-event-to-event.ts
+│
+├── portrait-processing/                    # Обработка портретов
+│   ├── all-portrait-options.ts             # 🔑 PortraitMetadata[] (ИСТОЧНИК ПРАВДЫ; + индекс для /game-roster)
+│   ├── process-all-portraits.ts / gen-portrait-metadata.ts
+│   ├── replace-background-color-in-portraits.ts / auto-frame-portrait.ts
+│   ├── save-vectors-for-all-portraits.ts / write-all-portrait-options.ts
+│   ├── manage-portrait-checkpoints.ts / portrait-metadata-checkpoint.ts
+│   ├── build-portrait-embedding-text.ts    # Текст для эмбеддинга портрета (add/update)
+│   └── get-all-portrait-paths.ts / extract-creators.ts / test-*.ts
+│
+├── map-processing/lib/save-vectors-for-all-maps.ts
+├── music-processing/save-vectors-for-songs.ts
+├── scene-background-processing/save-vectors-for-all-scene-backgrounds.ts
+├── map-region-processing/
+│   ├── get-houses-and-villages-for-map.ts
+│   └── get-house-and-village-events-and-regions.ts
+│
+├── vector-db/
+│   ├── similarity-search.ts / create-embedding.ts / generate-and-store-vector.ts
+│   ├── vector-store.ts / init.ts / init-electron.ts / seed-vectors.ts
+│   ├── save-vectors-for-{portraits,items,maps,music}.ts
+│   ├── types/vector-type.ts
+│   ├── data/                               # Runtime data (рабочие копии)
+│   │   └── ui-translation-cache/          # 🔑 Кэш переводов UI-строк: <lang>.json
+│   └── seed-data/                          # Seed data (исходники для git)
+│
+├── data/                                   # Runtime данные и checkpoint'ы
+│   ├── portrait-checkpoints/
+│   │   ├── portrait-metadata.json          # 125 KB; + fallback-индекс для /game-roster
+│   │   └── portrait-added-dates.json       # 🆕 { name: ISO } — даты добавления для сортировки newest/oldest
+│   ├── pending-chapters/                   # <gameNid>.json — кэш готовой главы (post-genChapter, 🆕 включая досье внешности)
+│   ├── approved-drafts/                    # 🆕 <project>-<chapter>.json — утверждённый драфт главы + концепт кампании
+│   └── llm-cache/                          # Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
+│
+├── game-engine-io/
+│   ├── initialize-project.ts               # Slug из originalTitle; ⚠️ font-логики НЕТ — шрифт наследуется из шаблона default.ltproj
+│   ├── save-default-title-image.ts
+│   ├── delete-suspend-save.ts
+│   ├── read-or-create-json.ts
+│   ├── get-project-class-nids.ts           # 🔑 Читает classes.json проекта (кэширован)
+│   ├── repair-project.ts
+│   ├── create-new-project.ts               # Копирует шаблон default.ltproj (включая resources/fonts/CyrillicFont.ttf)
+│   ├── modify-constant.ts / modify-equation.ts / modify-item.ts
+│   ├── write-chapter/
+│   │   ├── write-chapter.ts                # 🔑 Протягивает targetLanguage до appendEvents + appendParty + assertLevelIntegrity
+│   │   ├── append-events.ts                # 🔑 Применяет перевод к _source + сохраняет EN-канон даже без перевода
+│   │   ├── append-level.ts                 # 🔑 Upsert (не append-duplicate) + fallback не теряет уровень
+│   │   ├── append-party.ts                 # 🆕 🔑 Создание партии протагониста в parties.json
+│   │   ├── append-translations.ts          # UI-строки в game_data/translations.json
+│   │   ├── write-stub-chapter.ts           # Stub главы N+1 после пролога
+│   │   ├── remove-level.ts / remove-events.ts
+│   │   └── remove-stub-level.ts / remove-stub-event.ts
+│   └── write-character/
+│       ├── write-character.ts              # 🔑 Предохранитель: resolveKlassNid перед записью в units.json
+│       ├── write-characters.ts
+│       ├── append-portraits-json.ts
+│       └── append-units.ts
+│
+├── types/
+│   ├── game.ts / chapter.ts / dead-character-record.ts   # ⚠️ DeadCharacterRecord сервера = {name, role}
+│   ├── fe8-class.ts                        # FE8ClassSchema + FE8ClassToLTNidMap
+│   ├── events/event.ts                     # _source + _source_original + _translations
+│   ├── character/character.ts / unit-data.ts             # 🆕 Character: characterIdea_translated + appearanceDossier
+│   ├── level.ts                            # Level.units: дженерики несут klass/faction/level/items
+│   └── portraits/portrait-metadata.ts
+│
+├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.)
+│
+├── lib/
+│   ├── native-portrait-picker.ts           # 🆕 🔑 Тёплый PowerShell-пикер: OS-диалог в папке портретов (READY/OPEN/OK/CANCEL/ERR, watchdog, probe)
+│   ├── short-uuid.ts / sluggify.ts
+│   ├── current-logger.ts                   # setCurrentLogger({ projectName, chapterNumber })
+│   ├── friendly-error.ts                   # toFriendlyError → { title, description } для UI
+│   ├── remove-existing-game.ts
+│   └── formatting/replace-bad-characters.ts
+│
+└── assets/                                 # portraits, generic-portraits (Man1..3/OldMan1/Woman1..2 — жители!), maps, music, items, tilesets, …
+# ⚠️ кириллического TTF здесь НЕТ — единственный источник шрифта: *.ltproj/resources/fonts/
+```
+
+---

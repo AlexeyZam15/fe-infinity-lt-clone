@@ -3,7 +3,6 @@ import getTerrainGridFromMapName from "@/ai/level/unit-placement/get-terrain-gri
 import { testPrologueChapter } from "@/ai/test-data/prologueTestData.ts";
 import { ChapterIdea } from "@/ai/types/chapter-idea.ts";
 import {
-  RecruitableUnitSchema,
   UnitCoords,
   UnitCoordsSchema
 } from "@/ai/types/unit-placement.ts";
@@ -68,16 +67,20 @@ Structure your choice in JSON as:
 {
   "bossRegion": "Exact name from distinctRegions",
   "playerRegions": ["Exact name from distinctRegions"],
-  "recruitableUnitRegions": ["Exact name from distinctRegions"]  // Omit or empty array if no recruitable units (from chapterIdea.newPlayableUnits)
+  "recruitableUnitRegions": ["Exact name from distinctRegions"]  // ALWAYS include this key; use [] if there are no recruitable units (from chapterIdea.newPlayableUnits)
 }
 
 Ensure region names match exactly.
 `;
 
+  // 🆕 .default([]): модель опускает ключ, когда рекрутов нет — это валидный
+  // пустой список, а не ошибка парсинга (раньше падало на 3 попытках).
   const regionChoiceSchema = z.object({
     bossRegion: z.string(),
     playerRegions: z.array(z.string()),
-    recruitableUnitRegions: z.array(z.string()).optional(),
+    recruitableUnitRegions: z.array(z.string()).default([]).describe(
+      "Regions for recruitable (green/red) units. Empty array [] when there are none."
+    ),
   });
 
   // Filter out units with firstSeenAs="ally" as they'll be placed with player units
@@ -114,15 +117,21 @@ IMPORTANT: Ensure the boss and player units are as far away from each other as p
 MAP DIMENSIONS: The map is ${width} tiles wide (x: 0-${width-1}) and ${height} tiles tall (y: 0-${height-1}).
 ALL coordinates MUST be within these bounds: x from 0 to ${width-1}, y from 0 to ${height-1}.
 
-Only include recruitableUnits if chapterIdea.newPlayableUnits is provided.
+ALWAYS include the "recruitableUnits" key in your JSON — use an empty array [] when there are no recruitable units to place. Never omit it.
 Coordinates must lie within their chosen region(s). The sceneOverview might indicate splitting players or green units among multiple spots. Distribute them as appropriate. If you place the boss on a tile that is typically used for a throne, fort, or gate, keep that in mind if relevant.
 DO NOT generate coordinates for characters with firstSeenAs="ally" as they will be placed with player units.
 `;
 
+  // 🆕 .default([]) — то же самое для координат: нет рекрутов = пустой массив.
   const coordsSchema = z.object({
     boss: UnitCoordsSchema,
     playerUnits: z.array(UnitCoordsSchema),
-    recruitableUnits: z.array(RecruitableUnitSchema),
+    recruitableUnits: z.array(z.object({
+      nid: z.string().describe("Exact firstName of a recruitable character from the provided list"),
+      coords: UnitCoordsSchema,
+    })).default([]).describe(
+      "One entry per recruitable unit to place. Empty array [] when there are no recruitable units."
+    ),
   });
 
   // For prologue, do this. Figure out how to bring this in
@@ -173,6 +182,10 @@ DO NOT generate coordinates for characters with firstSeenAs="ally" as they will 
     units: [{ x: clampedBoss.x, y: clampedBoss.y, isBoss: true }],
   })[0];
 
+  if (!correctedBoss) {
+    throw new Error("[unit-coords] No valid tile found for the boss on this map");
+  }
+
   const correctedPlayers = correctUnitPlacement({
     terrainGrid,
     units: clampedPlayerUnits,
@@ -185,26 +198,41 @@ DO NOT generate coordinates for characters with firstSeenAs="ally" as they will 
     region: string;
     coords: UnitCoords;
   }> = [];
+  const seenRecruitableNids = new Set<string>();
 
   // Process non-ally recruitable units
   if (clampedRecruitableUnits.length > 0) {
     clampedRecruitableUnits.forEach((ru, index) => {
       const matchingUnit = nonAllyRecruitableUnits.find(unit => unit.firstName === ru.nid);
       if (!matchingUnit) {
-        throw new Error(
-          `Recruitable unit with NID "${ru.nid}" does not match any unit's firstName in filtered nonAllyRecruitableUnits`
+        // 🆕 Галлюцинация имени не должна убивать главу — пропускаем с warn.
+        logger.warn(
+          `[unit-coords] Recruitable nid "${ru.nid}" is not in the provided list — skipped`,
+          { knownRecruitables: nonAllyRecruitableUnits.map(u => u.firstName) }
         );
+        return;
       }
+      if (seenRecruitableNids.has(ru.nid)) return;
+      seenRecruitableNids.add(ru.nid);
+
       const correctedRecruitable = correctUnitPlacement({
         terrainGrid,
         units: [{ x: ru.coords.x, y: ru.coords.y }],
         existingPositions: correctedPlayers,
       })[0];
 
+      if (!correctedRecruitable) {
+        logger.warn(`[unit-coords] No valid tile for recruitable "${ru.nid}" — skipped`);
+        return;
+      }
+
       correctedRecruitableUnits.push({
         nid: ru.nid,
         firstSeenAs: matchingUnit.firstSeenAs,
-        region: recruitableUnitRegions[index % recruitableUnitRegions.length], // Use mod to handle if there are more units than regions
+        // 🆕 Фоллбэк: регионов может не быть (пустой список) — раньше index % 0 давал undefined.
+        region: recruitableUnitRegions.length > 0
+          ? recruitableUnitRegions[index % recruitableUnitRegions.length]
+          : (playerRegions[0] ?? bossRegion),
         coords: { x: correctedRecruitable.x, y: correctedRecruitable.y },
       });
     });
@@ -248,6 +276,11 @@ DO NOT generate coordinates for characters with firstSeenAs="ally" as they will 
         }],
         existingPositions: allExistingPositions,
       })[0];
+
+      if (!availablePosition) {
+        logger.warn(`[unit-coords] No valid tile for ally "${allyUnit.firstName}" — skipped`);
+        return;
+      }
 
       correctedRecruitableUnits.push({
         nid: allyUnit.firstName,
