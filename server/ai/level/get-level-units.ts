@@ -52,21 +52,48 @@ export default async function getLevelUnits({
       chapterNumber,
     });
 
-  // Валидные классы проекта для дженериков.
   const validClassNids = projectNameEndingInDotLtProj
     ? await getProjectClassNids(projectNameEndingInDotLtProj)
     : [];
 
   const units: Level["units"] = [];
 
-  // Add player units
-  existingPlayerUnitDatas.forEach((ud, index) => {
-    // don't add non battle characters to map
-    if (chapterIdea.newNonBattleCharacters?.some(nc => nc.firstName === ud.nid)) {
-      return;
+  // 🆕 Один nid — один юнит на карте. Раньше один и тот же персонаж мог
+  // прийти трижды: из initial-ростера, из newPlayableUnits и из
+  // recruitableUnits (ветка firstSeenAs === 'ally').
+  const placedNids = new Set<string>();
+
+  // 🆕 Дедуп ДО расстановки, иначе индексы координат разъезжаются.
+  const nonBattleNids = new Set(
+    (chapterIdea.newNonBattleCharacters ?? []).map((nc) => nc.firstName)
+  );
+  const playerDatas: UnitData[] = [];
+  for (const ud of existingPlayerUnitDatas) {
+    if (nonBattleNids.has(ud.nid)) continue;
+    if (placedNids.has(ud.nid)) {
+      logger.warn("[get-level-units] Duplicate player unit skipped", {
+        nid: ud.nid,
+        chapterNumber,
+      });
+      continue;
+    }
+    placedNids.add(ud.nid);
+    playerDatas.push(ud);
+  }
+
+  playerDatas.forEach((ud, index) => {
+    const coord = playerUnitCoords[index];
+    if (!coord) {
+      logger.warn(
+        "[get-level-units] No discrete coords for player unit — leaving placement to the engine",
+        { nid: ud.nid, index, available: playerUnitCoords.length }
+      );
     }
     if (chapterNumber === 0) {
-      logger.debug("adding player unit data with discrete coords for prologue", { index, coords: playerUnitCoords[index] })
+      logger.debug("adding player unit data with discrete coords for prologue", {
+        index,
+        coords: coord,
+      });
     }
     units.push({
       nid: ud.nid,
@@ -74,42 +101,64 @@ export default async function getLevelUnits({
       ai: "None",
       roam_ai: null,
       ai_group: null,
-      // For prologue units must be discretely placed, otherwise null and the game will let you place the characters in the pre-battle
-      starting_position: chapterNumber === 0 ? [playerUnitCoords[index].x, playerUnitCoords[index].y] : null,
+      // В прологе юниты расставлены дискретно, иначе null — игра даст
+      // расставить их в pre-battle формации.
+      starting_position: coord ? [coord.x, coord.y] : null,
       starting_traveler: null,
       generic: false,
     });
   });
 
-  // Add boss
-  units.push({
-    nid: bossUnitData.nid,
-    team: "enemy",
-    ai: "Guard",
-    roam_ai: null,
-    ai_group: "",
-    starting_position: [bossCoords.x, bossCoords.y],
-    starting_traveler: null,
-    generic: false,
-  });
+  // Босс
+  if (placedNids.has(bossUnitData.nid)) {
+    logger.error(
+      "[get-level-units] Boss nid already placed as a player unit — skipping duplicate",
+      { nid: bossUnitData.nid, chapterNumber }
+    );
+  } else {
+    placedNids.add(bossUnitData.nid);
+    units.push({
+      nid: bossUnitData.nid,
+      team: "enemy",
+      ai: "Guard",
+      roam_ai: null,
+      ai_group: "",
+      starting_position: [bossCoords.x, bossCoords.y],
+      starting_traveler: null,
+      generic: false,
+    });
+  }
 
-  logger.info('adding recruitable units in get-level-units', { recruitableUnits })
+  logger.info("adding recruitable units in get-level-units", { recruitableUnits });
 
-  // add recruitable units
-  recruitableUnits.forEach((ru) => {
+  for (const ru of recruitableUnits) {
+    if (placedNids.has(ru.nid)) {
+      logger.warn("[get-level-units] Recruitable unit already on map — skipped", {
+        nid: ru.nid,
+        firstSeenAs: ru.firstSeenAs,
+      });
+      continue;
+    }
+    placedNids.add(ru.nid);
     units.push({
       nid: ru.nid,
-      team: ru.firstSeenAs === "allied NPC" ? "other" : ru.firstSeenAs === 'ally' ? 'player' : "enemy",
-      ai: ru.firstSeenAs === 'ally' ? "None" : "Defend",
+      team:
+        ru.firstSeenAs === "allied NPC"
+          ? "other"
+          : ru.firstSeenAs === "ally"
+          ? "player"
+          : "enemy",
+      ai: ru.firstSeenAs === "ally" ? "None" : "Defend",
       roam_ai: null,
       ai_group: "",
       starting_position: [ru.coords.x, ru.coords.y],
       starting_traveler: null,
       generic: false,
     });
-  });
+  }
 
-  // Add generic enemies. Comment this out to skip generics for quick testing
+  // Дженерики
+  const genericNids = new Set<string>();
   genericEnemies.forEach((ge) => {
     if (!ge.class) {
       throw new Error(`No class found for generic enemy ${ge}`);
@@ -119,9 +168,7 @@ export default async function getLevelUnits({
       fe8Class: ge.class,
     });
 
-    // For now just hard code items
     ge.startingItems = ge.startingItems ?? [];
-    // insert items at beginning of array before special items
     ge.startingItems.unshift(
       ...decideUnitWeapons({
         fe8Class: ge.class,
@@ -131,8 +178,12 @@ export default async function getLevelUnits({
       })
     );
 
+    let nid = shortUuid();
+    while (genericNids.has(nid) || placedNids.has(nid)) nid = shortUuid();
+    genericNids.add(nid);
+
     units.push({
-      nid: shortUuid(),
+      nid,
       team: "enemy",
       ai: ge.aiGroup,
       level,
@@ -149,9 +200,6 @@ export default async function getLevelUnits({
     });
   });
 
-  // TODO: green units
-
-  // Create formation regions for player units
   const formationRegions: Level["regions"] = playerUnitCoords.map(
     (pos, index) => ({
       nid: (index + 1).toString(),
@@ -170,6 +218,7 @@ export default async function getLevelUnits({
   logger.info("getLevelUnits completed", {
     duration,
     unitCount: units.length,
+    uniqueNonGeneric: placedNids.size,
     formationRegions: formationRegions.length,
   });
 

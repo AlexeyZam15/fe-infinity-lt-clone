@@ -13,6 +13,7 @@ import writeChapter from "@/game-engine-io/write-chapter/write-chapter.ts";
 import writeStubChapter from "@/game-engine-io/write-chapter/write-stub-chapter.ts";
 import runGame from "@/run-game.ts";
 import { getCurrentLogger, setCurrentLogger } from "@/lib/current-logger.ts";
+import { Character } from "@/types/character/character.ts";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,16 +49,15 @@ const UI_STEP_MESSAGES: Record<number, string> = {
 
 // genChapter reportProgress(0..6) → индекс UI-этапа
 const GEN_STEP_TO_UI: Record<number, number> = {
-  0: 4,   // Drafting chapter storyline
-  1: 5,   // Crafting new character profiles
-  2: 6,   // Batch: portraits / units / map+music / narrative
-  3: 11,  // Building the map layout
-  4: 14,  // Building events (recruitment / boss fight)
-  5: 16,  // Finalizing
+  0: 4,
+  1: 5,
+  2: 6,
+  3: 11,
+  4: 14,
+  5: 16,
   6: 16,
 };
 
-// Долгие фазы: медленно двигаем этапы внутри диапазона, чтобы UI жил
 const GEN_HEARTBEAT: Record<number, { start: number; end: number; everyMs: number }> = {
   2: { start: 6, end: 10, everyMs: 25000 },
   3: { start: 11, end: 13, everyMs: 10000 },
@@ -65,9 +65,7 @@ const GEN_HEARTBEAT: Record<number, { start: number; end: number; everyMs: numbe
 };
 
 // ============================================================================
-// Кэш ГОТОВОЙ главы на диск: если пайплайн упал ПОСЛЕ genChapter,
-// повторный запуск продолжит с сохранённого результата, а не заново.
-// Более тонкий уровень — per-call кэш в ai/lib/llm-call-cache.ts.
+// Кэш ГОТОВОЙ главы на диск
 // ============================================================================
 const SERVER_DIR = fileURLToPath(new URL(".", import.meta.url));
 const PENDING_DIR = join(SERVER_DIR, "data", "pending-chapters");
@@ -108,6 +106,51 @@ async function clearPendingChapter(gameNid: string): Promise<void> {
   } catch {
     // файла нет — ок
   }
+}
+
+// ============================================================================
+// 🆕 Слияние ростера БЕЗ дублей.
+// Раньше [...game.characters, ...chapter.newCharacters] удваивал ростер при
+// каждой перегенерации (regenerate не чистил персонажей удалённой главы).
+// ============================================================================
+function characterNid(c: Character): string {
+  return c?.unitData?.nid ?? c?.characterIdea?.firstName ?? "";
+}
+
+function mergeCharacters(
+  existing: Character[],
+  incoming: Character[],
+  chapterNumber: number
+): { characters: Character[]; added: number; updated: number } {
+  const characters = [...existing];
+  const indexByNid = new Map<string, number>();
+  characters.forEach((c, i) => {
+    const nid = characterNid(c);
+    if (nid && !indexByNid.has(nid)) indexByNid.set(nid, i);
+  });
+
+  let added = 0;
+  let updated = 0;
+
+  for (const nc of incoming) {
+    const nid = characterNid(nc);
+    if (!nid) continue;
+    const idx = indexByNid.get(nid);
+    if (idx === undefined) {
+      indexByNid.set(nid, characters.length);
+      characters.push({
+        ...nc,
+        introducedInChapter: nc.introducedInChapter ?? chapterNumber,
+      });
+      added++;
+    } else {
+      // Старые display-only поля (перевод лора, досье) сохраняются.
+      characters[idx] = { ...characters[idx], ...nc };
+      updated++;
+    }
+  }
+
+  return { characters, added, updated };
 }
 
 // ============================================================================
@@ -227,14 +270,10 @@ export async function createNextChapter(params: {
     const isPrologue = game.chapters.length === 0;
     const chapterNumber = game.chapters.length;
 
-    // Линейность — часть ключа кэша: переключение галки инвалидирует старый
-    // pending-результат (в т.ч. старые кэши без суффикса — они не совпадут).
     const promptKey = `${(chapterPrompt ?? "").trim()}\n[linearity:${nonlinear ? "nonlinear" : "linear"}]`;
 
     setCurrentLogger({ projectName: projectNameEndingInDotLtProj, chapterNumber });
 
-    // Контекст per-call кэша: каждый успешный LLM-вызов внутри genChapter
-    // сразу пишется на диск, поэтому падение на любом батче не теряет работу.
     const cacheContext = { gameNid, chapterNumber, promptKey };
     const cachedCalls = await countCachedCalls(cacheContext);
 
@@ -304,9 +343,6 @@ export async function createNextChapter(params: {
         stopHeartbeat();
 
         // 🆕 Подробные AI-досье внешности новых персонажей (display-only).
-        // Параллельно + нефатально; per-call кэш делает повтор дешёвым.
-        // Кладём ДО savePendingChapter, чтобы pending уже содержал досье и
-        // при resume они не перегенерировались.
         try {
           chapterGenerationProgress.set(gameNid, {
             step: 16,
@@ -324,7 +360,6 @@ export async function createNextChapter(params: {
           });
         }
 
-        // Сохраняем ДО записи/перевода — чтобы при падении можно было продолжить
         await savePendingChapter({
           gameNid,
           chapterNumber,
@@ -334,10 +369,9 @@ export async function createNextChapter(params: {
         });
       }
 
-      // genChapter возвращает { chapter, usedPortraits, musicToCopy }, а не главу!
       const { chapter, usedPortraits, musicToCopy } = result;
 
-      // === Шаг 2: перевод (НЕфатальный — упал, продолжаем на английском) ===
+      // === Шаг 2: перевод (НЕфатальный) ===
       chapterGenerationProgress.set(gameNid, { step: 16, message: "Applying translations" });
       if (targetLanguage && targetLanguage !== 'en' && targetLanguage !== 'none') {
         try {
@@ -352,8 +386,6 @@ export async function createNextChapter(params: {
           });
         }
 
-        // 🆕 Перевод лора новых персонажей (display-only копия в БД).
-        // Канон characterIdea остаётся английским; карточка показывает перевод.
         try {
           await translateCharacterLore(chapter.newCharacters ?? [], targetLanguage);
         } catch (err) {
@@ -366,7 +398,6 @@ export async function createNextChapter(params: {
       // === Шаг 3: запись в движок ===
       chapterGenerationProgress.set(gameNid, { step: 16, message: "Writing chapter to game engine" });
 
-      // Для пролога — копируем topLevelMusics + музыку главы
       const musicToCopyAll = isPrologue
         ? [...(game.previousChapterMusic || []).flat(), ...musicToCopy]
         : [...musicToCopy];
@@ -378,7 +409,6 @@ export async function createNextChapter(params: {
         targetLanguage,
       });
 
-      // Для пролога — создаём stub для главы 1
       if (isPrologue) {
         chapterGenerationProgress.set(gameNid, { step: 16, message: "Creating next chapter stub" });
         await writeStubChapter({
@@ -390,12 +420,24 @@ export async function createNextChapter(params: {
 
       // === Шаг 4: обновление игры в БД ===
       game.chapters.push(chapter);
-      game.characters = [...game.characters, ...chapter.newCharacters];
-      // usedPortraits из genChapter уже включает старые — заменяем, не дублируем
+
+      // 🆕 Ростер сливается по nid, а не конкатенируется.
+      const merged = mergeCharacters(
+        game.characters ?? [],
+        chapter.newCharacters ?? [],
+        chapterNumber
+      );
+      game.characters = merged.characters;
+      logger.info("Roster merged after chapter generation", {
+        chapterNumber,
+        added: merged.added,
+        updated: merged.updated,
+        total: game.characters.length,
+      });
+
       game.usedPortraits = Array.from(new Set(usedPortraits));
 
       if (!isPrologue) {
-        // musicToCopy — string[], кладём его одним элементом в string[][]
         game.previousChapterMusic = [...(game.previousChapterMusic || []), musicToCopy];
       }
 
@@ -403,15 +445,11 @@ export async function createNextChapter(params: {
       await clearPendingChapter(gameNid);
     });
 
-    // Глава записана — per-call кэш этого неймспейса больше не нужен.
-    // Важно: чистим именно при успехе, чтобы перегенерация той же главы
-    // с тем же blueprint давала новый результат, а не копию.
     await clearLlmCacheNamespace(cacheContext);
 
     chapterGenerationProgress.set(gameNid, { step: 16, message: "Chapter generation complete" });
     setTimeout(() => { chapterGenerationProgress.delete(gameNid); }, 5000);
 
-    // Для пролога — запускаем игру
     if (isPrologue) {
       runGame(projectNameEndingInDotLtProj);
     }
@@ -420,7 +458,6 @@ export async function createNextChapter(params: {
     const message = error instanceof Error ? error.message : String(error);
     logger.error("Error in createNextChapter", { error: message });
 
-    // error: true — чтобы клиент показал ошибку, а не крутился вечно
     chapterGenerationProgress.set(gameNid, {
       step: -1,
       message: `Error: ${message}`,

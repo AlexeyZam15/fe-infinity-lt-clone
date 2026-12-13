@@ -1,6 +1,5 @@
 import { getPathWithinLtMaker } from "@/file-io/get-path-within-lt-maker.ts";
 import { Event } from "../../types/events/event.ts";
-import readOrCreateJSON from "@/game-engine-io/read-or-create-json.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 
 // Языки с кириллическим письмом: для них можно надёжно отличить перевод
@@ -17,6 +16,10 @@ function hasCyrillic(lines: string[]): boolean {
 
 function isEnglish(lines: string[]): boolean {
   return lines.some((l) => /[A-Za-z]/.test(l)) && !hasCyrillic(lines);
+}
+
+function nonEmpty(c: unknown): c is string[] {
+  return Array.isArray(c) && c.length > 0;
 }
 
 export async function appendEvents({
@@ -42,6 +45,7 @@ export async function appendEvents({
   };
 
   let appliedTranslations = 0;
+  let preservedCanon = 0;
 
   const validatedEvents = newEvents.map((event) => {
     if (!event.name || !event.trigger) {
@@ -56,56 +60,69 @@ export async function appendEvents({
       ...event,
     } satisfies Event;
 
-    // Движок исполняет именно _source. Раньше мы слепо доверяли
-    // _translations[lang] и _source_original, но при инверсии полей
-    // (канон=RU, "перевод"=EN) в _source уезжал английский и диалоги
-    // оставались непереведёнными. Теперь для кириллических языков выбираем
-    // русскую/английскую версию ПО СОДЕРЖИМОМУ, а не по имени поля.
+    // Движок исполняет именно _source. Канон и перевод определяем
+    // ПО СОДЕРЖИМОМУ (кириллица/латиница), а не по имени поля — это
+    // само-лечит инверсию полей от старых багов.
     const translated =
       targetLanguage && merged._translations
         ? merged._translations[targetLanguage]
         : undefined;
 
+    const candidates = [
+      merged._source,
+      merged._source_original,
+      translated,
+    ].filter(nonEmpty);
+
+    const ru = candidates.find(hasCyrillic);
+    const en = candidates.find(isEnglish);
+
+    const isCyrillicTarget =
+      !!targetLanguage && CYRILLIC_LANGS.has(baseLang(targetLanguage));
+
     let sourceOut: string[] | undefined;
     let originalOut: string[] | undefined;
     let translationOut: string[] | undefined;
 
-    if (targetLanguage && CYRILLIC_LANGS.has(baseLang(targetLanguage))) {
-      const candidates = [
-        merged._source,
-        merged._source_original,
-        translated,
-      ].filter((c): c is string[] => Array.isArray(c) && c.length > 0);
-      const ru = candidates.find(hasCyrillic);
-      const en = candidates.find(isEnglish);
-      if (ru && en) {
-        sourceOut = ru;
-        originalOut = en;
-        translationOut = ru;
-      }
-    }
-
-    if (!sourceOut && translated && translated.length > 0) {
+    if (isCyrillicTarget && ru && en) {
+      sourceOut = ru;
+      originalOut = en;
+      translationOut = ru;
+    } else if (nonEmpty(translated)) {
       // Неконтентный фоллбэк (не кириллический язык): доверяем полям.
       sourceOut = translated;
-      originalOut = merged._source_original ?? merged._source;
+      originalOut = en ?? merged._source_original ?? merged._source;
       translationOut = translated;
+    } else {
+      // 🆕 Перевода нет (не запрошен или упал) — канон ВСЁ РАВНО сохраняем.
+      // Раньше _source_original писался только внутри ветки с переводом,
+      // поэтому при сбое перевода английский канон терялся безвозвратно.
+      sourceOut = merged._source;
+      originalOut = en;
     }
 
-    if (sourceOut && originalOut) {
+    const out: Event = { ...merged };
+
+    if (nonEmpty(sourceOut)) out._source = sourceOut;
+
+    // Канон никогда не может быть кириллическим.
+    if (nonEmpty(originalOut) && !hasCyrillic(originalOut)) {
+      const changed =
+        JSON.stringify(merged._source_original ?? null) !==
+        JSON.stringify(originalOut);
+      out._source_original = originalOut;
+      if (changed) preservedCanon++;
+    }
+
+    if (nonEmpty(translationOut) && targetLanguage) {
+      out._translations = {
+        ...(merged._translations ?? {}),
+        [targetLanguage]: translationOut,
+      };
       appliedTranslations++;
-      return {
-        ...merged,
-        _source_original: originalOut,
-        _source: sourceOut,
-        _translations: {
-          ...(merged._translations ?? {}),
-          [targetLanguage as string]: translationOut ?? sourceOut,
-        },
-      } satisfies Event;
     }
 
-    return merged;
+    return out;
   });
 
   if (appliedTranslations > 0) {
@@ -113,18 +130,35 @@ export async function appendEvents({
       `[append-events] Applied "${targetLanguage}" translation to _source for ${appliedTranslations} event(s)`
     );
   }
+  if (preservedCanon > 0) {
+    logger.info(
+      `[append-events] Preserved English canon (_source_original) for ${preservedCanon} event(s)`
+    );
+  }
 
-  const [events, wasFallback] = await readOrCreateJSON<Event[]>(
-    filePath,
-    validatedEvents,
-    projectNameEndingInDotLtProj
-  );
-
-  if (wasFallback) {
-    return;
+  // readOrCreateJSON не используем: его fallback-ветка получает имя проекта
+  // вместо пути и падает на mkdir("").
+  let events: Event[] = [];
+  try {
+    const raw = await Deno.readTextFile(filePath);
+    const parsed = JSON.parse(raw);
+    events = Array.isArray(parsed) ? (parsed as Event[]) : [];
+  } catch (err) {
+    if (!(err instanceof Deno.errors.NotFound)) {
+      throw err;
+    }
+    logger.info("[append-events] events.json not found — creating it", {
+      project: projectNameEndingInDotLtProj,
+    });
   }
 
   events.push(...validatedEvents);
+
+  const dir = filePath.substring(
+    0,
+    Math.max(filePath.lastIndexOf("/"), filePath.lastIndexOf("\\"))
+  );
+  if (dir) await Deno.mkdir(dir, { recursive: true });
   await Deno.writeTextFile(filePath, JSON.stringify(events, null, 2));
 }
 

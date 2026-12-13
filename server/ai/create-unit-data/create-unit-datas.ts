@@ -1,4 +1,3 @@
-import createUnitData from "@/ai/create-unit-data/create-unit-data.ts";
 import batchDecideClasses from "@/ai/create-unit-data/batch-decide-classes.ts";
 import batchGenStatBoons from "@/ai/create-unit-data/batch-gen-stat-boons.ts";
 import batchDesignUnits, {
@@ -19,7 +18,7 @@ import {
 import { CharacterIdea } from "@/ai/types/character-idea.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import { UnitData } from "@/types/character/unit-data.ts";
-import { FE8Class, FE8ClassToLTNidMap } from "@/types/fe8-class.ts";
+import { FE8ClassToLTNidMap } from "@/types/fe8-class.ts";
 import { resolveKlassNid } from "@/ai/create-unit-data/resolve-klass.ts";
 import { getProjectClassNids } from "@/game-engine-io/get-project-class-nids.ts";
 
@@ -27,15 +26,43 @@ export default async function createUnitDatas({
   characterIdeas,
   chapterNumber,
   projectNameEndingInDotLtProj,
+  loadoutPolicy,
 }: {
   characterIdeas: CharacterIdea[];
   chapterNumber: number;
   projectNameEndingInDotLtProj?: string;
+  /**
+   * 🆕 Политика стартового снаряжения из концепта главы.
+   * weaponlessStart — персонажи, которые по концепту приходят БЕЗ оружия
+   * («оружие найдёшь на месте»). Оружие им выдаётся событием на старте боя
+   * (build-events) или внутримбоевым битом.
+   */
+  loadoutPolicy?: {
+    weaponlessStart?: string[];
+    scavengeWeaponInBattle?: boolean;
+  };
 }): Promise<UnitData[]> {
   const logger = getCurrentLogger();
   const start = Date.now();
 
-  const playableIdeas = characterIdeas.filter(
+  // 🆕 Дедуп по имени: один персонаж = один UnitData. Раньше Gorgutz приходил
+  // и из initial-ростера, и из newPlayableUnits — получалось ДВА юнита с
+  // разными статами и предметами.
+  const seenNames = new Set<string>();
+  const uniqueIdeas: CharacterIdea[] = [];
+  for (const idea of characterIdeas) {
+    if (!idea?.firstName) continue;
+    if (seenNames.has(idea.firstName)) {
+      logger.warn("[create-unit-datas] Duplicate character idea skipped", {
+        firstName: idea.firstName,
+      });
+      continue;
+    }
+    seenNames.add(idea.firstName);
+    uniqueIdeas.push(idea);
+  }
+
+  const playableIdeas = uniqueIdeas.filter(
     (idea) => idea.firstSeenAs !== "non-playable character"
   );
 
@@ -44,16 +71,13 @@ export default async function createUnitDatas({
     return [];
   }
 
-  // Валидные классы проекта — источник правды для итогового klass.
+  const weaponlessStart = new Set(loadoutPolicy?.weaponlessStart ?? []);
+
   const validClassNids = projectNameEndingInDotLtProj
     ? await getProjectClassNids(projectNameEndingInDotLtProj)
     : [];
 
-  const levelInfo = new Map<
-    string,
-    { isPromoted: boolean; level: number }
-  >();
-
+  const levelInfo = new Map<string, { isPromoted: boolean; level: number }>();
   for (const idea of playableIdeas) {
     let { isPromoted, level } = decideLevel(chapterNumber);
     if (idea.firstSeenAs === "ally" || idea.firstSeenAs === "allied NPC") {
@@ -75,9 +99,10 @@ export default async function createUnitDatas({
   try {
     designs = await batchDesignUnits(designRequests);
   } catch (err) {
-    logger.warn("batchDesignUnits failed, falling back to separate class/boon calls", {
-      error: err,
-    });
+    logger.warn(
+      "batchDesignUnits failed, falling back to separate class/boon calls",
+      { error: err }
+    );
     const classResults = await batchDecideClasses(designRequests);
     const boonResults = await batchGenStatBoons(
       playableIdeas.map((idea) => ({
@@ -94,6 +119,7 @@ export default async function createUnitDatas({
   }
 
   const datas: UnitData[] = [];
+
   for (const idea of playableIdeas) {
     const { isPromoted, level } = levelInfo.get(idea.firstName)!;
     const design = designs.get(idea.firstName);
@@ -107,19 +133,31 @@ export default async function createUnitDatas({
       statBoons,
     });
 
-    const startingItems = [
-      ...decideUnitWeapons({
-        fe8Class: klass,
-        level,
-        isPromoted,
-        isBoss: idea.firstSeenAs === "boss",
-      }),
-      ...decideStartingNonWeaponItems({
-        isBoss: idea.firstSeenAs === "boss",
-        isPromoted,
-        level,
-        chapterNumber,
-      }),
+    const weapons = decideUnitWeapons({
+      fe8Class: klass,
+      level,
+      isPromoted,
+      isBoss: idea.firstSeenAs === "boss",
+    });
+    const nonWeapons = decideStartingNonWeaponItems({
+      isBoss: idea.firstSeenAs === "boss",
+      isPromoted,
+      level,
+      chapterNumber,
+    });
+
+    // 🆕 Безоружный старт по концепту: оружие не выдаётся вообще.
+    const isWeaponless = weaponlessStart.has(idea.firstName);
+    if (isWeaponless) {
+      logger.info(
+        "[create-unit-datas] Weaponless start per concept — weapons withheld",
+        { unit: idea.firstName, withheld: weapons.map(([nid]) => nid) }
+      );
+    }
+
+    const startingItems: [string, boolean][] = [
+      ...(isWeaponless ? [] : weapons),
+      ...nonWeapons,
     ];
 
     const isPlayerUnit =
@@ -178,7 +216,9 @@ export default async function createUnitDatas({
   logger.info("createUnitDatas completed (batched design)", {
     duration,
     count: datas.length,
+    deduped: characterIdeas.length - uniqueIdeas.length,
   });
+
   return datas;
 }
 

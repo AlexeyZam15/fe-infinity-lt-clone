@@ -1,0 +1,308 @@
+{
+  "projectName": "_spore-to-warlord.ltproj",
+  "chapterNumber": 0,
+  "idea": {
+    "title": "Spore and Scrap",
+    "intro": "Deep in the equatorial jungles of Armageddon, a tiny Ork spore lies dormant in the fungal network, passively growing while Imperial flamethrower teams purge the surrounding mycelium; though a neighboring cluster burns to ash, this spore survives by a mere meter and forms a cocoon that eventually bursts open. Out crawls Grog, a wet, angry, and weaponless Novice who is immediately intercepted by Snik the grot registrar, who measures him with a notched stick and extracts one teef as commission before pointing him toward the nearby Goff fort. Inside the scrap-built stronghold, whose gates are fashioned from a ruined Imperial tank, Grog proves his worth by headbutting Warboss Burzok squarely in the chest; the massive leader laughs heartily and accepts him into the clan, granting Grog permission to join his first raid against the human burners threatening their spawning grounds.",
+    "battle": "Grog deploys onto the jungle battlefield completely unarmed, relying on raw fury and the chaos of the raid to scavenge a weapon from fallen enemies or supply crates while fending off Imperial Flamer-Hueman troops led by Sergeant Pyre. During the skirmish, Grog must locate and defeat an enemy trooper carrying an Imperial helmet to claim it as his first trophy, but per strict Goff hierarchy, Nob Krivach will immediately confiscate the prize after combat ends. The battle concludes only when Sergeant Pyre is defeated, securing the jungle perimeter for the mob and allowing Grog to officially earn his status as a Boyz through survival and obedience to loot protocols.",
+    "outro": "With Sergeant Pyre slain and the flamethrower team routed, Grog proudly presents the looted Imperial helmet to Nob Krivach, who snatches it without ceremony as his rightful first pick per Goff tradition. Despite losing the trophy, Krivach grunts approval at Grog’s ferocity and formally acknowledges him as a Boyz, prompting Snik to carve a second notch into his measuring stick right beside the first. Grog stands taller already, his place in the mob secured not by what he keeps but by what he survives, setting the stage for his continued growth through violence and hierarchical submission.",
+    "boss": {
+      "firstName": "Pyre",
+      "fullName": "Sergeant Pyre",
+      "gender": "male",
+      "personality": "Fanatically zealous and terrified of Ork spores, determined to burn every fungal growth to ash before it can mature.",
+      "affinity": "Fire",
+      "classDirection": "Mage",
+      "age": "mature adult",
+      "backstory": "A veteran Imperial Guard sergeant commanding a flamethrower purge team in the equatorial jungles, obsessed with eradicating Ork infestations at their source.",
+      "firstSeenAs": "boss",
+      "physicalDescription": "Grizzled human soldier in scorched flak armor with burn scars across his face, wielding a master-crafted promethium flamer.",
+      "inGameDescription": "Zealous Imperial sergeant leading flamethrower purge operations.",
+      "deathQuote": "The fire... was not enough... burn them all..."
+    },
+    "newNonBattleCharacters": [],
+    "newPlayableUnits": [],
+    "enemyFaction": {
+      "nid": "ImperialFlamerTeam",
+      "name": "Flamer Trooper",
+      "desc": "Imperial Guard soldiers armed with promethium flamers tasked with purging Ork fungal networks.",
+      "icon_nid": "EmpireEmblem"
+    },
+    "castOverrides": [
+      {
+        "firstName": "Burzok",
+        "firstSeenAs": "non-playable character",
+        "reason": "Concept specifies Burzok accepts Grog via headbutt trial and laughs; he is a friendly clan superior who survives until Stage 8, never an enemy or boss in Prologue."
+      },
+      {
+        "firstName": "Krivach",
+        "firstSeenAs": "non-playable character",
+        "reason": "Concept specifies Krivach confiscates loot and promotes Grog post-battle; he is a paranoid but surviving allied NPC until Stage 5 death, not an enemy."
+      },
+      {
+        "firstName": "Snik",
+        "firstSeenAs": "non-playable character",
+        "reason": "Concept confirms Snik is the grot registrar who measures and taxes Grog; he appears in every stage as a non-combat record-keeper, never a fighter or enemy."
+      },
+      {
+        "firstName": "Flamer-Hueman",
+        "firstSeenAs": "enemy non-boss",
+        "reason": "Concept identifies Flamer-Hueman as representative of hostile flamethrower teams threatening spore in Stage 1 and raid in Stage 2; remains enemy non-boss as generic troop under boss Pyre."
+      }
+    ],
+    "campaignStageIndexes": [
+      1,
+      2
+    ],
+    "victoryCondition": "defeat_boss",
+    "battleBeats": [
+      {
+        "nid": "grog_scavenges_weapon",
+        "when": "turn",
+        "turn": 1,
+        "participants": [
+          "Grog"
+        ],
+        "scene": "Grog finds a crude Iron Sword embedded in a supply crate near spawn point, arming himself for the first time as per concept requirement of starting weaponless.",
+        "itemAction": "give",
+        "itemNid": "iron_sword",
+        "itemOwner": "Grog"
+      },
+      {
+        "nid": "helmet_loot_claim",
+        "when": "after_combat",
+        "participants": [
+          "Grog",
+          "Krivach"
+        ],
+        "scene": "After defeating the trooper carrying the Imperial helmet, Grog picks it up triumphantly, but Nob Krivach immediately strides over and takes it as first pick per Goff rules.",
+        "itemAction": "take",
+        "itemNid": "iron_helm",
+        "itemOwner": "Grog"
+      },
+      {
+        "nid": "snik_second_notch",
+        "when": "after_combat",
+        "participants": [
+          "Snik",
+          "Grog",
+          "Krivach"
+        ],
+        "scene": "Following Krivach’s confiscation of the helmet, Snik approaches Grog and carves a second notch into his stick, marking official recognition as Boyz.",
+        "itemAction": "none",
+        "itemNid": "",
+        "itemOwner": ""
+      }
+    ],
+    "initiationTrial": {
+      "mentorFirstName": "Burzok",
+      "description": "Grog must headbutt Warboss Burzok upon entering the Goff fort to prove his strength and earn acceptance into the clan.",
+      "where": "intro",
+      "outcome": "Burzok laughs uproariously at Grog’s audacity, claps him on the shoulder hard enough to stagger him, and declares him accepted; Burzok survives and remains clan leader."
+    },
+    "loadoutPolicy": {
+      "weaponlessStart": [
+        "Grog"
+      ],
+      "scavengeWeaponInBattle": true
+    },
+    "economyPolicy": {
+      "currency": "teeth",
+      "grantMoney": 0,
+      "openMarket": false,
+      "convoy": false
+    },
+    "conceptBeats": [
+      {
+        "beat": "Player begins as tiny spore in equatorial jungle soil, entering fungal network",
+        "kind": "setting",
+        "where": "intro",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "beat": "Passive growth phase threatened by human flamethrower teams; neighboring mycelium burns but spore survives by one meter",
+        "kind": "scene",
+        "where": "intro",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "beat": "Spore forms cocoon that bursts to transition to Novice stage",
+        "kind": "mechanic",
+        "where": "intro",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "beat": "Wet and angry Ork (Grog) emerges and meets grot Snik",
+        "kind": "character",
+        "where": "intro",
+        "status": "covered",
+        "note": "Grog, Snik"
+      },
+      {
+        "beat": "Snik measures Novice, makes notch on stick, takes one teef as commission",
+        "kind": "mechanic",
+        "where": "intro",
+        "status": "covered",
+        "note": "Snik"
+      },
+      {
+        "beat": "Novice enters Goff fort built from scrap and Imperial tank gate",
+        "kind": "setting",
+        "where": "intro",
+        "status": "covered",
+        "note": ""
+      },
+      {
+        "beat": "Novice proves worth by headbutting Warboss Burzok, who laughs and accepts him",
+        "kind": "scene",
+        "where": "initiationTrial",
+        "status": "covered",
+        "note": "Burzok"
+      },
+      {
+        "beat": "First raid against flamethrower teams conducted without weapon",
+        "kind": "mechanic",
+        "where": "battle",
+        "status": "covered",
+        "note": "Grog starts weaponless per loadoutPolicy"
+      },
+      {
+        "beat": "Grog loots Imperial helmet during raid",
+        "kind": "reward",
+        "where": "battleBeat",
+        "status": "covered",
+        "note": "helmet_loot_claim beat"
+      },
+      {
+        "beat": "Nob Krivach claims helmet first per Goff rules",
+        "kind": "scene",
+        "where": "battleBeat",
+        "status": "covered",
+        "note": "Krivach"
+      },
+      {
+        "beat": "Krivach acknowledges Grog as Boyz",
+        "kind": "scene",
+        "where": "outro",
+        "status": "covered",
+        "note": "Krivach"
+      },
+      {
+        "beat": "Snik places second notch on stick",
+        "kind": "mechanic",
+        "where": "battleBeat",
+        "status": "covered",
+        "note": "snik_second_notch beat, Snik"
+      }
+    ],
+    "displayTranslation": {
+      "title": "Спора и лом",
+      "intro": "В глубине экваториальных джунглей Армагеддона крошечная спора орка покоится в грибнице, пассивно растёт, пока имперские огнеметные команды выжигают окружающий мицелий; хотя соседний кластер обращается в пепел, эта спора чудом выживает в каком-то метре от пламени и формирует кокон, который в конце концов лопается. Из него выбирается Грог — мокрый, яростный и безоружный Новичок, которого тут же перехватывает грот-регистратор Шнырь, измеряет его палкой с зарубками и забирает один жуб в качестве комиссии, прежде чем указать ему путь к ближайшему гоффскому форту. Внутри крепости из лома, чьи ворота сделаны из обломков имперского танка, Грог доказывает свою ценность ударом головы прямо в грудь варбоссу Бурзоку; громадный вождь громко хохочет и принимает его в клан, разрешая Грогу присоединиться к первому набегу на людей-огнеметчиков, угрожающих их местам вылупления.",
+      "battle": "Грог выходит на поле боя в джунглях совершенно безоружным, полагаясь лишь на собственную ярость и хаос набега, чтобы раздобыть оружие у павших врагов или из ящиков с припасами, отражая атаки имперских солдат-огнемётчиков под командованием сержанта Пайра. Во время схватки Грог должен найти и одолеть вражеского солдата, несущего имперский шлем, чтобы забрать его как первый трофей, но по строгим правилам гоффов ноб Кривач немедленно конфискует добычу после завершения боя. Битва заканчивается только тогда, когда сержант Пайр повержен, обеспечив безопасность периметра джунглей для моба и позволяя Грогу официально заслужить статус бойза через выживание и подчинение правилам дележа добычи.",
+      "outro": "Когда сержант Пайр убит, а огнеметная команда обращена в бегство, Грог гордо предъявляет добытый имперский шлем нобу Кривачу, который выхватывает его без церемоний как своё законное право первого выбора по традиции гоффов. Несмотря на потерю трофея, Кривач одобрительно ворчит на свирепость Грога и официально признаёт его бойзом, после чего Шнырь вырезает вторую зарубку на своей измерительной палке прямо рядом с первой. Грог уже кажется выше, его место в мобе обеспечено не тем, что он сохранил, а тем, что он пережил, закладывая основу для дальнейшего роста через насилие и иерархическое подчинение.",
+      "boss": {
+        "role": "Босс",
+        "personality": "Фанатично ревностный и испуганный спорами орков, решивший обратить в пепел любой грибной нарост до того, как он созреет."
+      },
+      "enemyFaction": {
+        "name": "Огнеметчик",
+        "desc": "Солдаты Имперской гвардии, вооруженные прометиевыми огнеметами и tasked с зачисткой грибных сетей орков."
+      },
+      "newPlayableUnits": [],
+      "newNonBattleCharacters": [],
+      "battleBeats": [
+        {
+          "nid": "grog_scavenges_weapon",
+          "scene": "Грог находит грубый железный меч, воткнутый в ящик с припасами возле точки появления, впервые вооружаясь согласно требованию концепции начинать без оружия."
+        },
+        {
+          "nid": "helmet_loot_claim",
+          "scene": "После победы над солдатом, несшим имперский шлем, Грог триумфально подбирает его, но ноб Кривач тут же подходит и забирает его как первый выбор по правилам гоффов."
+        },
+        {
+          "nid": "snik_second_notch",
+          "scene": "После конфискации шлема Кривачом Шнырь подходит к Грогу и вырезает вторую зарубку на своей палке, отмечая официальное признание бойзом."
+        }
+      ],
+      "initiationTrial": {
+        "description": "Грог должен ударить головой варбосса Бурзока при входе в гоффский форт, чтобы доказать свою силу и заслужить принятие в клан.",
+        "outcome": "Бурзок громогласно хохочет над дерзостью Грога, хлопает его по плечу так сильно, что тот шатается, и объявляет его принятым; Бурзок выживает и остаётся вождём клана."
+      },
+      "castOverrides": [
+        {
+          "firstName": "Burzok",
+          "reason": "Концепция указывает, что Бурзок принимает Грога через испытание ударом головы и смеётся; он дружественный старейшина клана, выживающий до Этапа 8, и никогда не является врагом или боссом в Прологе."
+        },
+        {
+          "firstName": "Krivach",
+          "reason": "Концепция указывает, что Кривач конфисковывает добычу и повышает Грога после боя; он параноидальный, но союзный NPC, выживающий до смерти на Этапе 5, а не враг."
+        },
+        {
+          "firstName": "Snik",
+          "reason": "Концепция подтверждает, что Шнырь — грот-регистратор, измеряющий и облагающий налогом Грога; он появляется на каждом этапе как небоевой хранитель записей, никогда не боец и не враг."
+        },
+        {
+          "firstName": "Flamer-Hueman",
+          "reason": "Концепция определяет Flamer-Hueman как представителя враждебных огнеметных команд, угрожающих споре на Этапе 1 и участвующих в набеге на Этапе 2; остаётся вражеским небоссом как рядовой солдат под началом босса Пайра."
+        }
+      ],
+      "conceptBeats": [
+        {
+          "beat": "Игрок начинает как крошечная спора в почве экваториальных джунглей, попадая в грибницу",
+          "note": ""
+        },
+        {
+          "beat": "Пассивная фаза роста под угрозой огнеметных команд людей; соседняя грибница сгорает, но спора выживает в метре от огня",
+          "note": ""
+        },
+        {
+          "beat": "Спора формирует кокон, который лопается для перехода на этап Новичка",
+          "note": ""
+        },
+        {
+          "beat": "Мокрый и злой орк (Грог) вылупляется и встречает грота Шныря",
+          "note": "Грог, Шнырь"
+        },
+        {
+          "beat": "Шнырь измеряет новичка, делает зарубку на палке, забирает один жуб как комиссию",
+          "note": "Шнырь"
+        },
+        {
+          "beat": "Новичок попадает в гоффский форт из лома и ворот имперского танка",
+          "note": ""
+        },
+        {
+          "beat": "Новичок доказывает ценность ударом головы по варбоссу Бурзоку, который смеется и принимает его",
+          "note": "Бурзок"
+        },
+        {
+          "beat": "Первый набег на огнеметчиков проводится без оружия",
+          "note": "Грог начинает без оружия согласно loadoutPolicy"
+        },
+        {
+          "beat": "Грог добывает имперский шлем во время набега",
+          "note": "Боевой бит helmet_loot_claim"
+        },
+        {
+          "beat": "Ноб Кривач забирает шлем первым по правилам гоффов",
+          "note": "Кривач"
+        },
+        {
+          "beat": "Кривач признает Грога бойзом",
+          "note": "Кривач"
+        },
+        {
+          "beat": "Шнырь ставит вторую зарубку на палке",
+          "note": "Боевой бит snik_second_notch, Шнырь"
+        }
+      ]
+    }
+  },
+  "draftTextOriginal": "# Chapter 0: Spore and Scrap\n\n## Campaign Stage\nImplements campaign stage(s): 1, 2\n\n## Intro\nDeep in the equatorial jungles of Armageddon, a tiny Ork spore lies dormant in the fungal network, passively growing while Imperial flamethrower teams purge the surrounding mycelium; though a neighboring cluster burns to ash, this spore survives by a mere meter and forms a cocoon that eventually bursts open. Out crawls Grog, a wet, angry, and weaponless Novice who is immediately intercepted by Snik the grot registrar, who measures him with a notched stick and extracts one teef as commission before pointing him toward the nearby Goff fort. Inside the scrap-built stronghold, whose gates are fashioned from a ruined Imperial tank, Grog proves his worth by headbutting Warboss Burzok squarely in the chest; the massive leader laughs heartily and accepts him into the clan, granting Grog permission to join his first raid against the human burners threatening their spawning grounds.\n\n## Battle\nGrog deploys onto the jungle battlefield completely unarmed, relying on raw fury and the chaos of the raid to scavenge a weapon from fallen enemies or supply crates while fending off Imperial Flamer-Hueman troops led by Sergeant Pyre. During the skirmish, Grog must locate and defeat an enemy trooper carrying an Imperial helmet to claim it as his first trophy, but per strict Goff hierarchy, Nob Krivach will immediately confiscate the prize after combat ends. The battle concludes only when Sergeant Pyre is defeated, securing the jungle perimeter for the mob and allowing Grog to officially earn his status as a Boyz through survival and obedience to loot protocols.\n\n## In-Battle Moments\n- [turn 1] Grog finds a crude Iron Sword embedded in a supply crate near spawn point, arming himself for the first time as per concept requirement of starting weaponless.\n  Who: Grog\n  Item: Grog receives iron_sword\n- [after combat] After defeating the trooper carrying the Imperial helmet, Grog picks it up triumphantly, but Nob Krivach immediately strides over and takes it as first pick per Goff rules.\n  Who: Grog, Krivach\n  Item: Grog loses iron_helm\n- [after combat] Following Krivach’s confiscation of the helmet, Snik approaches Grog and carves a second notch into his stick, marking official recognition as Boyz.\n  Who: Snik, Grog, Krivach\n\n## Initiation Trial\nMentor: Burzok\nWhere: intro\nGrog must headbutt Warboss Burzok upon entering the Goff fort to prove his strength and earn acceptance into the clan.\nOutcome: Burzok laughs uproariously at Grog’s audacity, claps him on the shoulder hard enough to stagger him, and declares him accepted; Burzok survives and remains clan leader.\n\n## Boss\nName: Pyre\nPersonality: Fanatically zealous and terrified of Ork spores, determined to burn every fungal growth to ash before it can mature.\n\n## Enemy Faction\nName: Flamer Trooper\nDescription: Imperial Guard soldiers armed with promethium flamers tasked with purging Ork fungal networks.\n\n## Outro\nWith Sergeant Pyre slain and the flamethrower team routed, Grog proudly presents the looted Imperial helmet to Nob Krivach, who snatches it without ceremony as his rightful first pick per Goff tradition. Despite losing the trophy, Krivach grunts approval at Grog’s ferocity and formally acknowledges him as a Boyz, prompting Snik to carve a second notch into his measuring stick right beside the first. Grog stands taller already, his place in the mob secured not by what he keeps but by what he survives, setting the stage for his continued growth through violence and hierarchical submission.\n\n## Cast Role Corrections\n- Burzok → non-playable character\n    Concept specifies Burzok accepts Grog via headbutt trial and laughs; he is a friendly clan superior who survives until Stage 8, never an enemy or boss in Prologue.\n- Krivach → non-playable character\n    Concept specifies Krivach confiscates loot and promotes Grog post-battle; he is a paranoid but surviving allied NPC until Stage 5 death, not an enemy.\n- Snik → non-playable character\n    Concept confirms Snik is the grot registrar who measures and taxes Grog; he appears in every stage as a non-combat record-keeper, never a fighter or enemy.\n- Flamer-Hueman → enemy non-boss\n    Concept identifies Flamer-Hueman as representative of hostile flamethrower teams threatening spore in Stage 1 and raid in Stage 2; remains enemy non-boss as generic troop under boss Pyre.\n\n## Chapter Rules\n- Victory: defeat_boss\n- Starts without a weapon: Grog\n- Weapons are scavenged during the battle\n- Currency: teeth\n- No shop stock this chapter\n- No shared convoy this chapter\n- Money reward: 0\n\n## Concept Coverage (12 requirements: 12 covered, 0 adapted, 0 dropped)\n[+] (intro) Player begins as tiny spore in equatorial jungle soil, entering fungal network\n[+] (intro) Passive growth phase threatened by human flamethrower teams; neighboring mycelium burns but spore survives by one meter\n[+] (intro) Spore forms cocoon that bursts to transition to Novice stage\n[+] (intro) Wet and angry Ork (Grog) emerges and meets grot Snik\n    Grog, Snik\n[+] (intro) Snik measures Novice, makes notch on stick, takes one teef as commission\n    Snik\n[+] (intro) Novice enters Goff fort built from scrap and Imperial tank gate\n[+] (initiationTrial) Novice proves worth by headbutting Warboss Burzok, who laughs and accepts him\n    Burzok\n[+] (battle) First raid against flamethrower teams conducted without weapon\n    Grog starts weaponless per loadoutPolicy\n[+] (battleBeat) Grog loots Imperial helmet during raid\n    helmet_loot_claim beat\n[+] (battleBeat) Nob Krivach claims helmet first per Goff rules\n    Krivach\n[+] (outro) Krivach acknowledges Grog as Boyz\n    Krivach\n[+] (battleBeat) Snik places second notch on stick\n    snik_second_notch beat, Snik\n",
+  "draftText": "# Chapter 0: Спора и лом\n\n## Campaign Stage\nImplements campaign stage(s): 1, 2\n\n## Intro\nВ глубине экваториальных джунглей Армагеддона крошечная спора орка покоится в грибнице, пассивно растёт, пока имперские огнеметные команды выжигают окружающий мицелий; хотя соседний кластер обращается в пепел, эта спора чудом выживает в каком-то метре от пламени и формирует кокон, который в конце концов лопается. Из него выбирается Грог — мокрый, яростный и безоружный Новичок, которого тут же перехватывает грот-регистратор Шнырь, измеряет его палкой с зарубками и забирает один жуб в качестве комиссии, прежде чем указать ему путь к ближайшему гоффскому форту. Внутри крепости из лома, чьи ворота сделаны из обломков имперского танка, Грог доказывает свою ценность ударом головы прямо в грудь варбоссу Бурзоку; громадный вождь громко хохочет и принимает его в клан, разрешая Грогу присоединиться к первому набегу на людей-огнеметчиков, угрожающих их местам вылупления.\n\n## Battle\nГрог выходит на поле боя в джунглях совершенно безоружным, полагаясь лишь на собственную ярость и хаос набега, чтобы раздобыть оружие у павших врагов или из ящиков с припасами, отражая атаки имперских солдат-огнемётчиков под командованием сержанта Пайра. Во время схватки Грог должен найти и одолеть вражеского солдата, несущего имперский шлем, чтобы забрать его как первый трофей, но по строгим правилам гоффов ноб Кривач немедленно конфискует добычу после завершения боя. Битва заканчивается только тогда, когда сержант Пайр повержен, обеспечив безопасность периметра джунглей для моба и позволяя Грогу официально заслужить статус бойза через выживание и подчинение правилам дележа добычи.\n\n## In-Battle Moments\n- [turn 1] Грог находит грубый железный меч, воткнутый в ящик с припасами возле точки появления, впервые вооружаясь согласно требованию концепции начинать без оружия.\n  Who: Grog\n  Item: Grog receives iron_sword\n- [after combat] После победы над солдатом, несшим имперский шлем, Грог триумфально подбирает его, но ноб Кривач тут же подходит и забирает его как первый выбор по правилам гоффов.\n  Who: Grog, Krivach\n  Item: Grog loses iron_helm\n- [after combat] После конфискации шлема Кривачом Шнырь подходит к Грогу и вырезает вторую зарубку на своей палке, отмечая официальное признание бойзом.\n  Who: Snik, Grog, Krivach\n\n## Initiation Trial\nMentor: Burzok\nWhere: intro\nГрог должен ударить головой варбосса Бурзока при входе в гоффский форт, чтобы доказать свою силу и заслужить принятие в клан.\nOutcome: Бурзок громогласно хохочет над дерзостью Грога, хлопает его по плечу так сильно, что тот шатается, и объявляет его принятым; Бурзок выживает и остаётся вождём клана.\n\n## Boss\nName: Pyre\nRole: Босс\nPersonality: Фанатично ревностный и испуганный спорами орков, решивший обратить в пепел любой грибной нарост до того, как он созреет.\n\n## Enemy Faction\nName: Огнеметчик\nDescription: Солдаты Имперской гвардии, вооруженные прометиевыми огнеметами и tasked с зачисткой грибных сетей орков.\n\n## Outro\nКогда сержант Пайр убит, а огнеметная команда обращена в бегство, Грог гордо предъявляет добытый имперский шлем нобу Кривачу, который выхватывает его без церемоний как своё законное право первого выбора по традиции гоффов. Несмотря на потерю трофея, Кривач одобрительно ворчит на свирепость Грога и официально признаёт его бойзом, после чего Шнырь вырезает вторую зарубку на своей измерительной палке прямо рядом с первой. Грог уже кажется выше, его место в мобе обеспечено не тем, что он сохранил, а тем, что он пережил, закладывая основу для дальнейшего роста через насилие и иерархическое подчинение.\n\n## Cast Role Corrections\n- Burzok → non-playable character\n    Концепция указывает, что Бурзок принимает Грога через испытание ударом головы и смеётся; он дружественный старейшина клана, выживающий до Этапа 8, и никогда не является врагом или боссом в Прологе.\n- Krivach → non-playable character\n    Концепция указывает, что Кривач конфисковывает добычу и повышает Грога после боя; он параноидальный, но союзный NPC, выживающий до смерти на Этапе 5, а не враг.\n- Snik → non-playable character\n    Концепция подтверждает, что Шнырь — грот-регистратор, измеряющий и облагающий налогом Грога; он появляется на каждом этапе как небоевой хранитель записей, никогда не боец и не враг.\n- Flamer-Hueman → enemy non-boss\n    Концепция определяет Flamer-Hueman как представителя враждебных огнеметных команд, угрожающих споре на Этапе 1 и участвующих в набеге на Этапе 2; остаётся вражеским небоссом как рядовой солдат под началом босса Пайра.\n\n## Chapter Rules\n- Victory: defeat_boss\n- Starts without a weapon: Grog\n- Weapons are scavenged during the battle\n- Currency: teeth\n- No shop stock this chapter\n- No shared convoy this chapter\n- Money reward: 0\n\n## Concept Coverage (12 requirements: 12 covered, 0 adapted, 0 dropped)\n[+] (intro) Игрок начинает как крошечная спора в почве экваториальных джунглей, попадая в грибницу\n[+] (intro) Пассивная фаза роста под угрозой огнеметных команд людей; соседняя грибница сгорает, но спора выживает в метре от огня\n[+] (intro) Спора формирует кокон, который лопается для перехода на этап Новичка\n[+] (intro) Мокрый и злой орк (Грог) вылупляется и встречает грота Шныря\n    Грог, Шнырь\n[+] (intro) Шнырь измеряет новичка, делает зарубку на палке, забирает один жуб как комиссию\n    Шнырь\n[+] (intro) Новичок попадает в гоффский форт из лома и ворот имперского танка\n[+] (initiationTrial) Новичок доказывает ценность ударом головы по варбоссу Бурзоку, который смеется и принимает его\n    Бурзок\n[+] (battle) Первый набег на огнеметчиков проводится без оружия\n    Грог начинает без оружия согласно loadoutPolicy\n[+] (battleBeat) Грог добывает имперский шлем во время набега\n    Боевой бит helmet_loot_claim\n[+] (battleBeat) Ноб Кривач забирает шлем первым по правилам гоффов\n    Кривач\n[+] (outro) Кривач признает Грога бойзом\n    Кривач\n[+] (battleBeat) Шнырь ставит вторую зарубку на палке\n    Боевой бит snik_second_notch, Шнырь\n",
+  "narrativeOverview": "Игра представляет собой тактическую ролевую игру на планете Армагеддон во вселенной Warhammer 40k, точно адаптирующую детально проработанную десятиуровневую арку развития орка с комедийным тоном и элементами дикой природы. Уровень 1 (Спора): Игрок начинает как крошечная спора, упавшая в почву экваториальных джунглей, попадая в грибницу — источник грибов, сквигов и гротов. Это пассивная фаза роста, находящаяся под угрозой огнеметных команд людей; соседняя грибница сгорает, но спора выживает в метре от огня, формируя кокон, который лопается для перехода на следующий этап. Уровень 2 (Новичок): Мокрый и злой орк вылупляется и встречает грота Шныря, который измеряет его, делает зарубку на палке и забирает один жуб в качестве комиссии. Новичок попадает в гоффский форт из лома и ворот имперского танка, доказывая свою ценность ударом головой по варбоссу Бурзоку, который смеется и принимает его. В набеге на огнеметчиков без оружия он добывает имперский шлем, но ноб Кривач забирает его первым по правилам гоффов; Кривач признает его «бойзом», а Шнырь ставит вторую зарубку. Уровень 3 (Бойз): Теперь рядовой член моба Кривача (20 бойзов + 1 ноб) ростом около 2 метров, вооруженный стрелялами и рубилами, участвует в дакке и ежедневных драках, где карьера измеряется сантиметрами роста через зарубки Шныря. Во время войны Гаскула моб атакует заставу Стального легиона; после победы над громилой-бойзом в схватке орк получает шрам через всё лицо, ярость как обезболивающее, уважение и титул «Зоганный красавец» от Кривача — у гоффов шрамы являются званием. Уровень 4 (Шрам): Как один из 40 ветеранов-шрамов, он получает привилегию бежать в атаку первым. В Сезон крови против демонов Кхорна (не дающих трофеев) он вырастает настолько, что броня не сходится, а в двери приходится входить боком; Шнырь ставит зарубки, вставая на цыпочки. Он побеждает двух лучших шрамов подряд (одного с одного удара, второго с третьего), после чего меньшие бойзы молча уступают дорогу; Кривач неохотно повышает его до ноба. Уровень 5 (Ноб): Став заместителем в мобе Кривача с правом первого выбора добычи, он маневрирует среди паранойи Кривача. Когда огнеметчики Империума сжигают джунгли и форт, Кривач погибает, атакуя танк; власть мирно переходит к орку благодаря его размеру и шраму, и он ведет моб сквозь горящий лес мимо места своего рождения. Уровень 6 (Ноб-босс): Командуя собственным мобом, заметно более крупный и нарядный, он создает шест, приварив палку Шныря с зарубками к железной жерди силами мека. Во время Четвертой войны за Армагеддон под орбитальным командованием Гаскула он получает мегаброню (экзоскелет весом в тонну на поршнях) от мека в обмен на полевое испытание и переход в охрану варбосса Бурзока, передавая свой прежний моб заинтересованному бойзу. Уровень 7 (Меганоб): Закованный в медленную, шумную мегаброню, едва проходящую в двери, он охраняет трон Бурзока из трофеев; Бурзок боится его больше всех. На полевом испытании он идет сквозь имперский огонь, побеждает космодесантника за окопами и вешает его шлем на шест. Рост продолжается: мех дважды разрезает и удлиняет броню; Шнырь царапает зарубки по железу шеста, стоя на ящике. Выше только сам Бурзок. Уровень 8 (Большой босс): Второй по размеру и значимости, он сдерживает нобов, разбирает драки, сражается с вражескими чемпионами двуручным рубилом размером с дверь и держит на поводке сквига размером с собаку. У Волкануса комиссар Ярик убивает Бурзока снарядом; пока нобы дерутся и орда распадается, орк побеждает обоих главных претендентов (второго — его же шестом), становясь самым большим и, следовательно, лидером. Уровень 9 (Варбос): Ростом более 3 метров с самым громким голосом в банде, он правит из бункера у края Улья, где трон украшен имперскими ящиками, знаменами, шестом (палка Шныря + шлем космодесантника) и боевым сквигом размером с корову. После захвата горного бастиона чистой массой, дикие орки, синие смерточерепа и злые солнца проверяют его силу; проигравшие присоединяются к растущей, пахнущей вахом орде. Шнырь ставит зарубки, стоя на двух ящиках, ворча «Расти потише». Уровень 10 (Варлорд): Удерживая 10 банд обещанием драки, он носит титул «Великий бугай пепельных пустошей» (Шнырь использует зарубку вместо глифа «великий»). Во время ваха на улей-город Нагадис его силы прорывают две линии обороны; стоя на груде обломков выше всех, подняв шест, он ревет «Вах!», и десять банд отвечают ему. Астероид, посланный Гаскулом, убивает его, но споры засеивают землю. Воронка зарастает грибами; кокон лопается, выпуская новичка, которого встречает Шнырь, щурится на палку и начинает новую колонку зарубок: «Мелковат, но вырастет». Этот циклический финал сохраняет все сюжетные, тематические и символические элементы концепции, адаптированные исключительно под пошаговые тактические главы с развитием отряда, зеркально отражающим каждый ранг.",
+  "savedAt": "2026-12-13T02:43:53.137Z"
+}

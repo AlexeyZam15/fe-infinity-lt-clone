@@ -3,6 +3,7 @@ import { Character } from "@/types/character/character.ts";
 import { DeadCharacterRecord } from "@/types/dead-character-record.ts";
 import { InitialGameIdea } from "@/ai/types/initial-game-idea.ts";
 import { WorldSummary } from "@/ai/types/world-summary.ts";
+import { ChapterIdea } from "@/ai/types/chapter-idea.ts";
 
 // Event type for progress tracking
 export type ChapterGenerationProgressEvent = {
@@ -15,7 +16,8 @@ export type ChapterGenerationProgressEvent = {
 export type ProgressCallback = (progress: ChapterGenerationProgressEvent) => void;
 
 export interface GenChapterParams {
-  // Имя проекта нужно для валидации классов против classes.json проекта.
+  // Имя проекта нужно для валидации классов против classes.json проекта
+  // и для поиска утверждённого драфта (approved-draft-store).
   projectNameEndingInDotLtProj?: string;
   worldSummary: WorldSummary;
   initialGameIdea: InitialGameIdea;
@@ -34,6 +36,13 @@ export interface GenChapterParams {
   // false/undefined = линейная глава (без endOfChapterChoice),
   // true = нелинейная (с выбором в конце)
   nonlinear?: boolean;
+  /**
+   * 🆕 Утверждённый пользователем драфт ЦЕЛИКОМ (структурой).
+   * Если передан — genChapterIdea НЕ вызывается: концепт не пересоздаётся
+   * вторым LLM-проходом. Если не передан — берётся из approved-draft-store
+   * по (projectName, chapterNumber) при совпадении blueprint-текста.
+   */
+  approvedIdea?: ChapterIdea;
 }
 
 export interface GenChapterResult {

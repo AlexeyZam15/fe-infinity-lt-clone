@@ -13,6 +13,11 @@ export interface BuildNewCharactersResult {
 /**
  * Assembles Character[] from portrait map + unit datas.
  * Includes non-battle characters with minimal dummy UnitData.
+ *
+ * 🆕 Небоевые берутся из ВСЕХ newCharacterIdeas, а не только из
+ * chapterIdea.newNonBattleCharacters. Иначе ростерные персонажи, переведённые
+ * в 'non-playable character' через castOverrides (регистратор, варбосс-привратник,
+ * ноб), говорили в событиях, но не попадали ни в units.json, ни в portraits.json.
  */
 export default async function buildNewCharacters({
   newCharacterIdeas,
@@ -38,23 +43,31 @@ export default async function buildNewCharacters({
     }
     return {
       characterIdea: newCharacterIdeas.find((c) => c.firstName === ud.nid)!,
-      unitData: {
-        ...ud,
-        portrait_nid: ud.nid,
-      },
+      unitData: { ...ud, portrait_nid: ud.nid },
       portraitMetadata: pm,
     };
   });
 
-  // Валидные классы проекта для небоевых персонажей (раньше был хардкод
-  // "Civilian", которого нет в classes.json — это ломало загрузку).
   const validClassNids = projectNameEndingInDotLtProj
     ? await getProjectClassNids(projectNameEndingInDotLtProj)
     : [];
 
-  // Add non-battle characters that don't have unit data
-  const nonBattleChars = (chapterIdea.newNonBattleCharacters ?? []).filter(
-    (nbChar) => !newCharacterUnitDatas.some((ud) => ud.nid === nbChar.firstName)
+  // 🆕 Кандидаты на небоевую запись: помеченные как non-playable в любом
+  // источнике (ростер после overrides + новые персонажи главы), без UnitData.
+  const nonBattleCandidates = new Map<string, CharacterIdea>();
+  for (const idea of newCharacterIdeas) {
+    if (idea?.firstSeenAs === "non-playable character" && idea.firstName) {
+      nonBattleCandidates.set(idea.firstName, idea);
+    }
+  }
+  for (const nb of chapterIdea.newNonBattleCharacters ?? []) {
+    if (nb?.firstName && !nonBattleCandidates.has(nb.firstName)) {
+      nonBattleCandidates.set(nb.firstName, nb);
+    }
+  }
+
+  const nonBattleChars = [...nonBattleCandidates.values()].filter(
+    (nb) => !newCharacterUnitDatas.some((ud) => ud.nid === nb.firstName)
   );
 
   for (const nbChar of nonBattleChars) {
@@ -65,6 +78,7 @@ export default async function buildNewCharacters({
       });
       continue;
     }
+
     const pm = allPortraitOptions.find((p) => p.originalName === portraitNid);
     if (!pm) {
       logger.warn("Could not find portrait metadata for non-battle character", {
@@ -77,7 +91,7 @@ export default async function buildNewCharacters({
     const dummyUnitData: UnitData = {
       nid: nbChar.firstName,
       name: nbChar.firstName,
-      desc: nbChar.personality || "",
+      desc: nbChar.inGameDescription || nbChar.personality || "",
       variant: nbChar.gender === "female" ? "Female" : null,
       level: 1,
       klass: resolveKlassNid("Civilian", validClassNids, {
@@ -119,8 +133,14 @@ export default async function buildNewCharacters({
       unitData: dummyUnitData,
       portraitMetadata: pm,
     });
+
     logger.info("Added non-battle character to newCharacters", {
       characterName: nbChar.firstName,
+      source: (chapterIdea.newNonBattleCharacters ?? []).some(
+        (c) => c.firstName === nbChar.firstName
+      )
+        ? "chapterIdea"
+        : "roster/castOverrides",
     });
   }
 

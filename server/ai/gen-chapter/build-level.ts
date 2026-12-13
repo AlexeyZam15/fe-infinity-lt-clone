@@ -58,12 +58,33 @@ export default async function buildLevel(
     projectNameEndingInDotLtProj,
   } = params;
 
+  // ============================================================
+  // 🆕 В ОТРЯД — ТОЛЬКО 'ally'.
+  // Раньше фильтр шёл по всем живым не-боссам, поэтому в отряд утекали
+  // 'enemy non-boss' (враждебный громила) и 'non-playable character'
+  // (регистратор с HP 1 / MOV 0 / без оружия) — они становились синими
+  // юнитами игрока начиная с главы 1.
+  // ============================================================
+  const partyIdeas = allLivingPlayerCharacterIdeas.filter(
+    (idea) => idea.firstSeenAs === "ally"
+  );
+  const partyNames = new Set(partyIdeas.map((idea) => idea.firstName));
+
   const existingPlayerUnitDatas = existingCharacters
     .map((c) => c.unitData)
-    .filter((c) =>
-      allLivingPlayerCharacterIdeas.some((idea) => idea.firstName === c.nid)
-    )
+    .filter((c) => partyNames.has(c.nid))
     .filter((c) => newCharacterIdeas.every((n) => n.firstName !== c.nid));
+
+  const excludedFromParty = existingCharacters
+    .map((c) => c.unitData.nid)
+    .filter((nid) => !partyNames.has(nid));
+  if (excludedFromParty.length > 0) {
+    logger.info("[build-level] Non-party characters kept out of the player squad", {
+      chapterNumber,
+      excluded: excludedFromParty,
+      party: [...partyNames],
+    });
+  }
 
   if (chapterNumber === 0) {
     existingPlayerUnitDatas.push(
@@ -95,24 +116,29 @@ export default async function buildLevel(
     mapName: chosenMapName,
     chapterNumber,
   });
+
   const doorEventsAndRegions = getDoorEventsAndRegions({
     mapName: chosenMapName,
     chapterNumber,
   });
+
   const breakableWallEventsAndUnits = getBreakableWallEventsAndUnits({
     mapName: chosenMapName,
     chapterNumber,
   });
+
   const snagEventsAndUnits = getSnagEventsAndUnits({
     mapName: chosenMapName,
     chapterNumber,
   });
+
   const houseAndVillageEventsAndRegions =
     await getHouseAndVillageEventsAndRegions({
       mapName: chosenMapName,
       chapterNumber,
       chapterIdea,
     });
+
   const armoryAndVendorEventsAndRegions = getArmoryAndVendorEventsAndRegions({
     mapName: chosenMapName,
     chapterNumber,
@@ -146,9 +172,7 @@ export default async function buildLevel(
   // 3. Первый персонаж вообще (крайний fallback)
   // 4. "Eirika" (если вообще ничего нет)
   const protagonistIdea =
-    allLivingPlayerCharacterIdeas.find(
-      (c) => c.firstSeenAs === "ally"
-    ) ??
+    allLivingPlayerCharacterIdeas.find((c) => c.firstSeenAs === "ally") ??
     newCharacterIdeas.find((c) => c.firstSeenAs === "ally") ??
     allLivingPlayerCharacterIdeas[0] ??
     newCharacterIdeas[0];
