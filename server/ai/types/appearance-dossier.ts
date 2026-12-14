@@ -14,7 +14,7 @@ export const AppearanceDossierSchema = z.object({
   distinctiveFeatures: z.string().describe("Scars, tattoos, unusual traits that make them recognizable"),
   palette: z.string().describe("Dominant color palette (3-5 colors)"),
   vibe: z.string().describe("Overall mood / aesthetic / archetype"),
-  portraitPrompt: z.string().describe("Single consolidated English paragraph prompt for an image generator to create a GBA-style Fire Emblem portrait of this character"),
+  portraitPrompt: z.string().describe("Character-only English visual paragraph for an image generator (GBA Fire Emblem painterly pixel-art, head-and-shoulders, flat solid sage-green background exactly RGB(128,160,128) which must NEVER appear inside the character's own palette — it is the engine transparency key and matching pixels would vanish in-game; species/race, skin, hair, eyes, clothing/armor, accessories, distinctive features, dominant palette, mood). Do NOT include atlas layout, frame coordinates or pixel sizes — the canonical 128x112 atlas layout spec is appended server-side after generation."),
 });
 
 export type AppearanceDossier = z.infer<typeof AppearanceDossierSchema>;

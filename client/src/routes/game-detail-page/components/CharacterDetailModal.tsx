@@ -126,6 +126,8 @@ export default function CharacterDetailModal({
     }
   };
 
+  // 🆕 Копируется EN-канон со спекой атласа 128×112 (лучший вариант для
+  // image-генератора). Копировать можно не раскрывая спойлер промпта.
   const copyPortraitPrompt = async () => {
     if (!appearanceDossier?.portraitPrompt) return;
     try {
@@ -363,7 +365,9 @@ export default function CharacterDetailModal({
                 </Section>
               )}
 
-              {/* 🆕 Подробное AI-досье внешности + portrait prompt */}
+              {/* 🆕 Подробное AI-досье внешности. Промпт по умолчанию СКРЫТ
+                  спойлером (паттерн LoreText «Original (English)»); кнопка
+                  Copy prompt копирует EN-канон со спекой атласа не раскрывая. */}
               <Section title="Appearance (AI)" icon={<Palette className="h-4 w-4" />}>
                 {appearanceDossier ? (
                   <div className="space-y-2">
@@ -379,30 +383,32 @@ export default function CharacterDetailModal({
                     <DossierRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
                     <DossierRow label="Vibe" translated={dT?.vibe} original={appearanceDossier.vibe} />
 
-                    <div className="mt-3 rounded-md border bg-background p-3">
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
-                          Portrait prompt (EN — for image generator)
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 px-2 text-xs"
-                          onClick={copyPortraitPrompt}
-                        >
-                          {promptCopied ? (
-                            <><Check className="h-3.5 w-3.5 mr-1" /> Copied</>
-                          ) : (
-                            <><Copy className="h-3.5 w-3.5 mr-1" /> Copy</>
-                          )}
-                        </Button>
-                      </div>
-                      <p className="text-xs text-foreground/90 leading-relaxed whitespace-pre-line">
+                    {/* 🆕 Спойлер промпта: свёрнут по умолчанию (без open).
+                        При переоткрытии модалки компонент монтируется заново —
+                        спойлер снова свёрнут. */}
+                    <details className="mt-2 rounded-md border bg-background p-3">
+                      <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
+                        Portrait prompt (EN — for image generator)
+                      </summary>
+                      <p className="mt-2 text-xs text-foreground/90 leading-relaxed whitespace-pre-line">
                         {appearanceDossier.portraitPrompt}
                       </p>
-                    </div>
+                    </details>
 
                     <div className="flex items-center gap-2 pt-1">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={copyPortraitPrompt}
+                        disabled={!appearanceDossier.portraitPrompt}
+                        title="Copy the English portrait prompt (with the 128×112 atlas spec) for an image generator"
+                      >
+                        {promptCopied ? (
+                          <><Check className="h-3.5 w-3.5 mr-1" /> Copied</>
+                        ) : (
+                          <><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>
+                        )}
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
@@ -426,7 +432,8 @@ export default function CharacterDetailModal({
                     <p className="text-xs text-muted-foreground">
                       Detailed AI appearance dossier (face, build, skin, hair, eyes,
                       clothing, distinctive features, palette) plus a ready-to-use
-                      portrait prompt. Generate it to feed a portrait generator.
+                      portrait prompt (hidden under a spoiler, copy-ready). Generate
+                      it to feed a portrait generator.
                     </p>
                     <Button
                       size="sm"

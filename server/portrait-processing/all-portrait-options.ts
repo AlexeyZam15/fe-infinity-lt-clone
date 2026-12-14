@@ -1,6 +1,6 @@
 import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 
-  export const allPortraitOptions: PortraitMetadata[] = [
+export const allPortraitOptions: PortraitMetadata[] = [
   {
     "gender": "female",
     "age": "young adult",
@@ -5420,7 +5420,7 @@ import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
     "gender": "male",
     "age": "mature adult",
     "hairColor": "bald",
-    "eyeColor": "amber yellow",
+    "eyeColor": "black",
     "vibe": "brutal, savage, menacing",
     "clothing": "bare-chested, muscular torso",
     "smilingOffset": [
@@ -5439,7 +5439,7 @@ import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
     "originalName": "pyre_sheet",
     "gender": "male",
     "age": "mature adult",
-    "hairColor": "gray-brown",
+    "hairColor": "gray",
     "eyeColor": "dark brown",
     "vibe": "stern, grizzled, battle-hardened",
     "clothing": "dark brown heavy coat with high raised collar, studded chest strap",
@@ -5454,5 +5454,45 @@ import { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
     "species": "human",
     "skinColor": "ruddy tan",
     "distinctiveFeatures": "buzz cut, deep angry scowl, weathered ruddy complexion, sword hilt over shoulder"
+  },
+  {
+    "originalName": "snag_atlas",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "black",
+    "eyeColor": "yellow",
+    "vibe": "brutal, savage, menacing",
+    "clothing": "brown fur pelt over one shoulder, bare muscular torso",
+    "smilingOffset": [
+      36,
+      40
+    ],
+    "blinkingOffset": [
+      36,
+      24
+    ],
+    "accessories": "spiked wooden club",
+    "species": "orc",
+    "skinColor": "olive green",
+    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build"
+  },
+  {
+    "originalName": "Goblin",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "dark brown",
+    "eyeColor": "yellow",
+    "vibe": "stern, gruff, battle-hardened",
+    "clothing": "worn iron pauldron on right shoulder, dark sleeveless leather jerkin, bare chest",
+    "smilingOffset": [
+      24,
+      40
+    ],
+    "blinkingOffset": [
+      24,
+      24
+    ],
+    "species": "goblin",
+    "skinColor": "light green"
   }
 ];

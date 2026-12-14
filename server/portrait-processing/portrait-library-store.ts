@@ -2,7 +2,7 @@
 // Runtime-библиотека портретов поверх all-portrait-options.ts.
 //
 // Базовый (git) источник — portrait-processing/all-portrait-options.ts.
-// Все правки из Portrait Manager пишутся в data/portrait-library.json:
+// Правки из Portrait Manager пишутся в data/portrait-library.json (оверлей):
 // этот файл НЕ входит в граф модулей, поэтому `deno run --watch` его не видит
 // и сервер НЕ перезапускается посреди раздачи картинок.
 //
@@ -10,7 +10,11 @@
 // поэтому все потребители (скоринг, LLM-выбор, /game-roster) видят одну и ту же
 // актуальную библиотеку без рестарта.
 //
-// Ручной экспорт обратно в TS: deno task portraits:export-ts
+// 🆕 АВТОЭКСПОРТ: после каждой мутации (upsert/remove) оверлей сворачивается в
+// TS-источник отложенно (дебаунс ~800 мс). Это безопасно, потому что в deno.json
+// у task `server` стоит --watch-exclude=portrait-processing/all-portrait-options.ts
+// — запись TS больше НЕ перезапускает сервер. Оверлей после успешного экспорта
+// обнуляется (TS снова содержит всё). Ручной экспорт остаётся: deno task portraits:export-ts.
 // ============================================================================
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
 import type { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
@@ -38,6 +42,9 @@ function emptyOverlay(): PortraitLibraryOverlay {
 
 let overlay: PortraitLibraryOverlay = emptyOverlay();
 let applied = false;
+
+// 🆕 Дебаунс автоэкспорта в TS (коалесит серию мутаций в одну запись).
+let exportTimer: number | undefined;
 
 function readOverlayFile(): PortraitLibraryOverlay {
   try {
@@ -118,6 +125,29 @@ export function applyPortraitLibraryOverlay(
   return res;
 }
 
+/**
+ * 🆕 Отложенный автоэкспорт живой библиотеки в TS-источник.
+ * Вызывается ТОЛЬКО из мутаций (upsert/remove), НЕ из writeOverlayFile —
+ * иначе export→writeOverlayFile→export дал бы рекурсию.
+ * Безопасно при --watch-exclude=all-portrait-options.ts (см. deno.json).
+ */
+function scheduleAutoExport(): void {
+  if (exportTimer !== undefined) clearTimeout(exportTimer);
+  exportTimer = setTimeout(() => {
+    exportTimer = undefined;
+    try {
+      const changed = exportPortraitLibraryToTsSource();
+      if (changed) {
+        console.log(
+          `[portrait-library] auto-exported all-portrait-options.ts (${allPortraitOptions.length} portraits)`,
+        );
+      }
+    } catch (e) {
+      console.warn("[portrait-library] auto-export failed:", e);
+    }
+  }, 800);
+}
+
 /** Добавить/заменить портрет в библиотеке и сохранить оверлей на диск. */
 export function upsertPortraitInLibrary(meta: PortraitMetadata): void {
   applyPortraitLibraryOverlay();
@@ -135,6 +165,7 @@ export function upsertPortraitInLibrary(meta: PortraitMetadata): void {
   overlay.deleted = overlay.deleted.filter((n) => n !== meta.originalName);
 
   writeOverlayFile();
+  scheduleAutoExport();
 }
 
 /** Удалить портрет из библиотеки. false — его там не было. */
@@ -149,15 +180,17 @@ export function removePortraitFromLibrary(name: string): boolean {
   if (!overlay.deleted.includes(name)) overlay.deleted.push(name);
 
   writeOverlayFile();
+  scheduleAutoExport();
   return true;
 }
 
-/** Ручной экспорт живой библиотеки в TS-источник (для git). */
+/** Ручной/авто экспорт живой библиотеки в TS-источник (для git). */
 export function exportPortraitLibraryToTsSource(): boolean {
   applyPortraitLibraryOverlay();
   const changed = writeAllPortraitOptions(allPortraitOptions);
   if (changed) {
-    // TS теперь содержит всё — оверлей обнуляем (повторное применение идемпотентно)
+    // TS теперь содержит всё — оверлей обнуляем (повторное применение идемпотентно).
+    // writeOverlayFile здесь НЕ планирует автоэкспорт → рекурсии нет.
     overlay = emptyOverlay();
     writeOverlayFile();
   }

@@ -6,13 +6,22 @@ export interface AutoFrameResult {
 }
 
 /**
- * Replicates the Python auto_frame_portrait logic:
- * - image must be 128x112.
- * - main frame: (0,0)->(96,80)
- * - blink frame: (96,48)->(32,16)
- * - mouth frame: (96,80)->(32,16)
- * We scan the main frame in increments of 8 for sub-frames of 32x16 and
- * measure similarity via XOR (as BigInt).
+ * Canonical 128x112 GBA Fire Emblem / Lex Talionis atlas:
+ *   main (0,0,96,80) · mini (96,0,32,32)
+ *   eyes half-closed (96,32,32,16) · eyes closed (96,48,32,16)
+ *   default mouth (96,64,32,16)
+ *   smile talk row (0,80)/(32,80)/(64,80) · neutral talk row (0,96)/(32,96)/(64,96)
+ *   unused (96,80,32,32)
+ *
+ * Detects where the eye/mouth patches belong on the main frame by scanning
+ * 32x16 sub-frames (step 8) and measuring XOR similarity (as BigInt):
+ *   blinkingOffset ← closed-eyes patch (96,48)
+ *   smilingOffset  ← default-mouth patch (96,64)
+ *
+ * 🆕 FIX: the mouth source used to be (96,80), which in the canonical atlas is
+ * the UNUSED flat-background block — matching it locked onto background instead
+ * of the mouth. The default mouth lives at (96,64). Legacy atlases that keep a
+ * mouth patch at (96,80) are still handled via a flat-patch fallback.
  */
 export default async function autoFramePortrait(
   filePath: string
@@ -28,7 +37,11 @@ export default async function autoFramePortrait(
 
   const mainFrame = image.clone().crop(0, 0, 96, 80);
   const blinkFrame = image.clone().crop(96, 48, 32, 16);
-  const mouthFrame = image.clone().crop(96, 80, 32, 16);
+  let mouthFrame = image.clone().crop(96, 64, 32, 16);
+  // Legacy fallback: if the canonical default-mouth slot is flat/empty, try (96,80).
+  if (isFlatPatch(mouthFrame)) {
+    mouthFrame = image.clone().crop(96, 80, 32, 16);
+  }
 
   function testSimilarity(imgA: Image, imgB: Image): bigint {
     let diff = 0n;
@@ -43,6 +56,17 @@ export default async function autoFramePortrait(
       }
     }
     return diff;
+  }
+
+  // A patch is "flat" when every pixel is identical (unused background block).
+  function isFlatPatch(img: Image): boolean {
+    const first = img.getPixelAt(1, 1) >>> 0;
+    for (let x = 1; x <= 32; x++) {
+      for (let y = 1; y <= 16; y++) {
+        if ((img.getPixelAt(x, y) >>> 0) !== first) return false;
+      }
+    }
+    return true;
   }
 
   // We'll store best similarities as BigInt. Use an arbitrarily large initial value.
@@ -80,4 +104,3 @@ if (import.meta.main) {
   );
   console.log("Final result:", result);
 }
-
