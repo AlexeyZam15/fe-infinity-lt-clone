@@ -11,11 +11,6 @@ const LT_MAKER_DIR = join(PROJECT_ROOT, "..", "lt-maker-fork");
 // ============================================================================
 // КОНФИГУРАЦИЯ КРОПА ПОРТРЕТОВ
 // ============================================================================
-// Lex Talionis / Fire Emblem стандарт:
-//   - Физический размер PNG-файла: 128x112 (атлас с несколькими фреймами)
-//   - Видимая область в игре: 96x80 (левый верхний угол первого фрейма)
-//   - Остальное пространство справа/снизу содержит другие фреймы (моргание, улыбка)
-// ============================================================================
 const PORTRAIT_CROP_WIDTH = 96;
 const PORTRAIT_CROP_HEIGHT = 80;
 const PORTRAIT_CROP_X = 0;
@@ -23,12 +18,6 @@ const PORTRAIT_CROP_Y = 0;
 
 // ============================================================================
 // CLASS ICONS (портреты дженериков)
-// ============================================================================
-// Движок (app/engine/icons.py::get_portrait) для generic-юнитов берёт НЕ
-// portraits, а иконку класса из resources/icons80:
-//   klass.icon_nid (напр. "Generic_Portrait_Soldier") + icon_index
-//   кроп: (icon_index[0] * 80, icon_index[1] * 72, 80, 72)
-// Повторяем это здесь, чтобы сайт показывал те же лица, что и игра.
 // ============================================================================
 const CLASS_ICON_WIDTH = 80;
 const CLASS_ICON_HEIGHT = 72;
@@ -38,7 +27,6 @@ interface ClassIconInfo {
   icon_index: [number, number];
 }
 
-// Кэш classes.json по проекту с инвалидацией по mtime (редактор может менять)
 const classIconCache = new Map<
   string,
   { mtime: number; icons: Map<string, ClassIconInfo> }
@@ -47,18 +35,12 @@ const classIconCache = new Map<
 async function loadClassIcons(
   projectName: string,
 ): Promise<Map<string, ClassIconInfo> | null> {
-  const classesPath = join(
-    LT_MAKER_DIR,
-    projectName,
-    "game_data",
-    "classes.json",
-  );
+  const classesPath = join(LT_MAKER_DIR, projectName, "game_data", "classes.json");
   try {
     const stat = await Deno.stat(classesPath);
     const mtime = stat.mtime?.getTime() ?? 0;
     const cached = classIconCache.get(projectName);
     if (cached && cached.mtime === mtime) return cached.icons;
-
     const parsed = JSON.parse(await Deno.readTextFile(classesPath));
     const icons = new Map<string, ClassIconInfo>();
     if (Array.isArray(parsed)) {
@@ -80,9 +62,6 @@ async function loadClassIcons(
   }
 }
 
-/**
- * Ищет лист иконки класса во всех проектах (запрошенный проект — первым).
- */
 async function findClassIconFile(
   klass: string,
   projectHint: string | null,
@@ -101,23 +80,14 @@ async function findClassIconFile(
     return null;
   }
   if (projectHint && projectNames.includes(projectHint)) {
-    projectNames = [
-      projectHint,
-      ...projectNames.filter((n) => n !== projectHint),
-    ];
+    projectNames = [projectHint, ...projectNames.filter((n) => n !== projectHint)];
   }
-
   for (const projectName of projectNames) {
     const icons = await loadClassIcons(projectName);
     const info = icons?.get(klass);
     if (!info) continue;
-    // icon_nid может содержать пробелы/скобки — имя файла как есть
     const sheetPath = join(
-      LT_MAKER_DIR,
-      projectName,
-      "resources",
-      "icons80",
-      `${info.icon_nid}.png`,
+      LT_MAKER_DIR, projectName, "resources", "icons80", `${info.icon_nid}.png`,
     );
     try {
       const stat = await Deno.stat(sheetPath);
@@ -151,28 +121,19 @@ const TRANSPARENT_PNG = new Uint8Array([
 // ============================================================================
 // ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
 // ============================================================================
-
-/**
- * Читает PNG header и возвращает ширину/высоту (без декодирования всего изображения).
- */
 function readPngDimensions(
   buffer: Uint8Array,
 ): { width: number; height: number } | null {
   try {
     if (buffer.length < 24) return null;
-    const width =
-      (buffer[16] << 24) | (buffer[17] << 16) | (buffer[18] << 8) | buffer[19];
-    const height =
-      (buffer[20] << 24) | (buffer[21] << 16) | (buffer[22] << 8) | buffer[23];
+    const width = (buffer[16] << 24) | (buffer[17] << 16) | (buffer[18] << 8) | buffer[19];
+    const height = (buffer[20] << 24) | (buffer[21] << 16) | (buffer[22] << 8) | buffer[23];
     return { width, height };
   } catch {
     return null;
   }
 }
 
-/**
- * Кропает PNG-атлас до видимой области (96x80) с левого верхнего угла.
- */
 async function cropToFirstFrame(pngBytes: Uint8Array): Promise<Uint8Array> {
   try {
     const dimensions = readPngDimensions(pngBytes);
@@ -183,7 +144,6 @@ async function cropToFirstFrame(pngBytes: Uint8Array): Promise<Uint8Array> {
     ) {
       return pngBytes;
     }
-
     const image = await Image.decode(pngBytes);
     const cropW = Math.min(PORTRAIT_CROP_WIDTH, image.width);
     const cropH = Math.min(PORTRAIT_CROP_HEIGHT, image.height);
@@ -199,9 +159,6 @@ async function cropToFirstFrame(pngBytes: Uint8Array): Promise<Uint8Array> {
   }
 }
 
-/**
- * Читает units.json проекта и возвращает portrait_nid для юнита.
- */
 async function getPortraitNidFromUnitsJson(
   projectName: string,
   unitNid: string,
@@ -209,10 +166,7 @@ async function getPortraitNidFromUnitsJson(
   const unitsPath = join(LT_MAKER_DIR, projectName, "game_data", "units.json");
   try {
     const content = await Deno.readTextFile(unitsPath);
-    const units = JSON.parse(content) as Array<{
-      nid?: string;
-      portrait_nid?: string;
-    }>;
+    const units = JSON.parse(content) as Array<{ nid?: string; portrait_nid?: string }>;
     const unit = units.find((u) => u.nid === unitNid);
     return unit?.portrait_nid ?? null;
   } catch {
@@ -220,40 +174,77 @@ async function getPortraitNidFromUnitsJson(
   }
 }
 
+/** Валидное имя проекта (*.ltproj, без traversal). */
+function safeProjectName(raw: string | null): string | null {
+  if (
+    raw && raw.endsWith(".ltproj") &&
+    !raw.includes("..") && !raw.includes("/") && !raw.includes("\\")
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+interface FoundPortrait {
+  path: string;
+  mtime: number;
+  projectName: string;
+}
+
+async function statPortraitInProject(
+  projectName: string,
+  filename: string,
+): Promise<FoundPortrait | null> {
+  const candidatePath = join(
+    LT_MAKER_DIR, projectName, "resources", "portraits", filename,
+  );
+  try {
+    const stat = await Deno.stat(candidatePath);
+    if (stat.isFile) {
+      return {
+        path: candidatePath,
+        mtime: stat.mtime?.getTime() ?? 0,
+        projectName,
+      };
+    }
+  } catch {
+    // нет файла в этом проекте
+  }
+  return null;
+}
+
 /**
- * Ищет PNG-файл во ВСЕХ проектах lt-maker-fork.
+ * 🆕 Поиск PNG с привязкой к проекту.
+ * Порядок: запрошенный проект → библиотека → остальные проекты.
+ * Раньше сканировались ВСЕ проекты и бралось первое совпадение — чужая
+ * старая копия того же имени могла перекрыть свежую копию нужной игры.
  */
 async function findPortraitFile(
   filename: string,
-): Promise<{ path: string; mtime: number; projectName: string } | null> {
-  try {
-    await Deno.stat(LT_MAKER_DIR);
-  } catch {
-    return null;
+  projectHint: string | null,
+): Promise<FoundPortrait | null> {
+  // 1) Свой проект игры — источник правды (как в LT Maker / движке)
+  if (projectHint) {
+    const own = await statPortraitInProject(projectHint, filename);
+    if (own) return own;
   }
-
+  // 2) Общая библиотека (всегда актуальная версия из менеджера)
+  try {
+    const libPath = join(PORTRAITS_DIR, filename);
+    const stat = await Deno.stat(libPath);
+    if (stat.isFile) {
+      return { path: libPath, mtime: stat.mtime?.getTime() ?? 0, projectName: "(library)" };
+    }
+  } catch {
+    // нет в библиотеке
+  }
+  // 3) Крайний фоллбэк — копии в других проектах
   try {
     for await (const entry of Deno.readDir(LT_MAKER_DIR)) {
       if (!entry.isDirectory || !entry.name.endsWith(".ltproj")) continue;
-      const candidatePath = join(
-        LT_MAKER_DIR,
-        entry.name,
-        "resources",
-        "portraits",
-        filename,
-      );
-      try {
-        const stat = await Deno.stat(candidatePath);
-        if (stat.isFile) {
-          return {
-            path: candidatePath,
-            mtime: stat.mtime?.getTime() ?? 0,
-            projectName: entry.name,
-          };
-        }
-      } catch {
-        // Не найден в этом проекте, продолжаем поиск
-      }
+      if (projectHint && entry.name === projectHint) continue;
+      const found = await statPortraitInProject(entry.name, filename);
+      if (found) return found;
     }
   } catch (err) {
     console.warn(`[get-portrait] Error scanning lt-maker-fork:`, err);
@@ -261,22 +252,25 @@ async function findPortraitFile(
   return null;
 }
 
-/**
- * Отдаёт PNG с ETag / 304 / no-cache (общая логика для портретов и class icons).
- */
+/** Короткий хэш пути — чтобы ETag не совпадал у разных файлов с одинаковыми mtime/size. */
+function pathTag(p: string): string {
+  let h = 5381;
+  for (let i = 0; i < p.length; i++) h = ((h * 33) ^ p.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
 function servePng(
   req: Request,
   responseBytes: Uint8Array,
   mtime: number,
   logLabel: string,
+  sourcePath: string,
 ): Response {
-  const etag = `"${mtime}-${responseBytes.length}"`;
+  const etag = `"${mtime}-${responseBytes.length}-${pathTag(sourcePath)}"`;
   if (req.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304 });
   }
-  console.log(
-    `[get-portrait] ✓ Serving: ${logLabel} (${responseBytes.length} bytes)`,
-  );
+  console.log(`[get-portrait] ✓ Serving: ${logLabel} (${responseBytes.length} bytes)`);
   return new Response(responseBytes, {
     headers: {
       "Content-Type": "image/png",
@@ -297,36 +291,22 @@ function notFoundPng(): Response {
 }
 
 // ============================================================================
-// CLASS ICON HANDLER: GET /portraits/_class.png?klass=Soldier&project=_x.ltproj
+// CLASS ICON HANDLER
 // ============================================================================
 async function handleClassPortrait(
   req: Request,
   klass: string,
   projectHint: string | null,
 ): Promise<Response> {
-  if (
-    !klass ||
-    klass.includes("..") ||
-    klass.includes("/") ||
-    klass.includes("\\")
-  ) {
+  if (!klass || klass.includes("..") || klass.includes("/") || klass.includes("\\")) {
     return notFoundPng();
   }
-  const safeHint =
-    projectHint &&
-    projectHint.endsWith(".ltproj") &&
-    !projectHint.includes("..") &&
-    !projectHint.includes("/") &&
-    !projectHint.includes("\\")
-      ? projectHint
-      : null;
-
+  const safeHint = safeProjectName(projectHint);
   const found = await findClassIconFile(klass, safeHint);
   if (!found) {
     console.log(`[get-portrait] ✗ Class icon NOT FOUND: ${klass}`);
     return notFoundPng();
   }
-
   try {
     const fileBytes = await Deno.readFile(found.path);
     let responseBytes = fileBytes;
@@ -334,12 +314,9 @@ async function handleClassPortrait(
       const dims = readPngDimensions(fileBytes);
       const x = found.icon_index[0] * CLASS_ICON_WIDTH;
       const y = found.icon_index[1] * CLASS_ICON_HEIGHT;
-      // Единичная иконка 80x72 с индексом (0,0) — отдаём как есть
       if (
         dims &&
-        (dims.width > CLASS_ICON_WIDTH ||
-          dims.height > CLASS_ICON_HEIGHT ||
-          x > 0 || y > 0)
+        (dims.width > CLASS_ICON_WIDTH || dims.height > CLASS_ICON_HEIGHT || x > 0 || y > 0)
       ) {
         const image = await Image.decode(fileBytes);
         const w = Math.min(CLASS_ICON_WIDTH, image.width - x);
@@ -352,16 +329,11 @@ async function handleClassPortrait(
         }
       }
     } catch (cropErr) {
-      console.error(
-        `[get-portrait] Class icon crop failed for ${klass}, returning original:`,
-        cropErr,
-      );
+      console.error(`[get-portrait] Class icon crop failed for ${klass}, returning original:`, cropErr);
     }
     return servePng(
-      req,
-      responseBytes,
-      found.mtime,
-      `class ${klass} (from ${found.projectName})`,
+      req, responseBytes, found.mtime,
+      `class ${klass} (from ${found.projectName})`, found.path,
     );
   } catch (err) {
     console.error(`[get-portrait] Error reading class icon ${found.path}:`, err);
@@ -376,63 +348,56 @@ async function handleClassPortrait(
 // ГЛАВНЫЙ ОБРАБОТЧИК
 // ============================================================================
 /**
- * GET /portraits/:name?unitNid=X
- * GET /portraits/_class.png?klass=Soldier&project=_x.ltproj   ← портрет дженерика
+ * GET /portraits/:name?unitNid=X&project=_game.ltproj
+ * GET /portraits/_class.png?klass=Soldier&project=_x.ltproj
  *
- * Логика работы (именованные портреты):
- * 1. РЕЗОЛВ ИМЕНИ: unitNid → units.json → реальный portrait_nid
- * 2. ПОИСК ФАЙЛА: проекты LT Maker → server/assets/portraits → 404
- * 3. ОБРАБОТКА: атлас → кроп 96x80; маленький → как есть
- * 4. КЭШИРОВАНИЕ: ETag + 304 + no-cache
+ * 🆕 project scopes BOTH the units.json resolve and the PNG search to the
+ * game being viewed — a stale same-named copy in another project can no
+ * longer shadow the fresh copy of this game.
  */
 export default async function handleGetPortrait(req: Request): Promise<Response> {
   const url = new URL(req.url);
 
-  // === Ветка class icons (generic-юниты): лицо класса из icons80 ===
   const klassParam = url.searchParams.get("klass");
   if (klassParam) {
-    return await handleClassPortrait(
-      req,
-      klassParam,
-      url.searchParams.get("project"),
-    );
+    return await handleClassPortrait(req, klassParam, url.searchParams.get("project"));
   }
 
-  const rawName = decodeURIComponent(
-    url.pathname.split("/").pop()?.split("?")[0] || "",
-  );
+  const rawName = decodeURIComponent(url.pathname.split("/").pop()?.split("?")[0] || "");
   const unitNid = url.searchParams.get("unitNid");
+  const projectHint = safeProjectName(url.searchParams.get("project"));
 
-  // === Защита от directory traversal ===
-  if (
-    !rawName ||
-    rawName.includes("..") ||
-    rawName.includes("/") ||
-    rawName.includes("\\")
-  ) {
+  if (!rawName || rawName.includes("..") || rawName.includes("/") || rawName.includes("\\")) {
     return notFoundPng();
   }
 
-  // === Шаг 1: Резолв имени через units.json (если передан unitNid) ===
+  // === Шаг 1: Резолв имени через units.json (сначала в своём проекте) ===
   let actualPortraitName = rawName;
   if (unitNid) {
-    try {
-      for await (const entry of Deno.readDir(LT_MAKER_DIR)) {
-        if (!entry.isDirectory || !entry.name.endsWith(".ltproj")) continue;
-        const resolvedNid = await getPortraitNidFromUnitsJson(
-          entry.name,
-          unitNid,
-        );
-        if (resolvedNid) {
-          actualPortraitName = resolvedNid;
-          console.log(
-            `[get-portrait] 🎯 ${unitNid} → ${resolvedNid} (from ${entry.name})`,
-          );
-          break;
-        }
+    let resolved = false;
+    if (projectHint) {
+      const nid = await getPortraitNidFromUnitsJson(projectHint, unitNid);
+      if (nid) {
+        actualPortraitName = nid;
+        resolved = true;
+        console.log(`[get-portrait] 🎯 ${unitNid} → ${nid} (from ${projectHint})`);
       }
-    } catch {
-      // Игнорируем ошибки чтения, идём с оригинальным именем
+    }
+    if (!resolved) {
+      try {
+        for await (const entry of Deno.readDir(LT_MAKER_DIR)) {
+          if (!entry.isDirectory || !entry.name.endsWith(".ltproj")) continue;
+          if (projectHint && entry.name === projectHint) continue;
+          const resolvedNid = await getPortraitNidFromUnitsJson(entry.name, unitNid);
+          if (resolvedNid) {
+            actualPortraitName = resolvedNid;
+            console.log(`[get-portrait] 🎯 ${unitNid} → ${resolvedNid} (from ${entry.name})`);
+            break;
+          }
+        }
+      } catch {
+        // идём с оригинальным именем
+      }
     }
   }
 
@@ -440,40 +405,24 @@ export default async function handleGetPortrait(req: Request): Promise<Response>
     ? actualPortraitName
     : `${actualPortraitName}.png`;
 
-  // === Шаг 2: Поиск PNG-файла (приоритет: проекты LT Maker → общий пул) ===
-  const projectResult = await findPortraitFile(filename);
-  let filePath: string | null = null;
-  let mtime = 0;
-
-  if (projectResult) {
-    filePath = projectResult.path;
-    mtime = projectResult.mtime;
-  } else {
-    const primaryPath = join(PORTRAITS_DIR, filename);
-    try {
-      const stat = await Deno.stat(primaryPath);
-      if (stat.isFile) {
-        filePath = primaryPath;
-        mtime = stat.mtime?.getTime() ?? 0;
-      }
-    } catch {
-      // Не найден нигде
-    }
-  }
-
-  if (!filePath) {
+  // === Шаг 2: Поиск PNG (свой проект → библиотека → остальные) ===
+  const found = await findPortraitFile(filename, projectHint);
+  if (!found) {
     console.log(`[get-portrait] ✗ NOT FOUND: ${filename}`);
     return notFoundPng();
   }
 
   // === Шаг 3: Читаем файл и обрезаем если это атлас ===
   try {
-    const fileBytes = await Deno.readFile(filePath);
+    const fileBytes = await Deno.readFile(found.path);
     const responseBytes = await cropToFirstFrame(fileBytes);
     // === Шаг 4: ETag + 304 ===
-    return servePng(req, responseBytes, mtime, filename);
+    return servePng(
+      req, responseBytes, found.mtime,
+      `${filename} (from ${found.projectName})`, found.path,
+    );
   } catch (err) {
-    console.error(`[get-portrait] Error reading ${filePath}:`, err);
+    console.error(`[get-portrait] Error reading ${found.path}:`, err);
     return new Response(TRANSPARENT_PNG, {
       status: 500,
       headers: { "Content-Type": "image/png" },

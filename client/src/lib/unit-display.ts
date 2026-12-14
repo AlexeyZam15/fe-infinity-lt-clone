@@ -44,18 +44,6 @@ export function getUsableWeaponRanks(
 // Раса: вывод ТОЛЬКО из сгенерированных текстов персонажа. Данные портрета
 // (portraitMetadata.species) намеренно НЕ используются — арт может не совпадать
 // с лором персонажа.
-//
-// 🆕 Два фикса против «человек записан в орки»:
-//  1. Поля сканируются ПО ОТДЕЛЬНОСТИ в порядке само-описания
-//     (physicalDescription → inGameDescription → desc → backstory →
-//     personality → fullName), а не одним склеенным текстом. Явное
-//     «A human soldier» в physicalDescription больше не проигрывает
-//     упоминанию вражеского клана в backstory.
-//  2. Контекст-фильтр: совпадение засчитывается только если это НЕ упоминание
-//     чужой/вражеской расы («contemptuous of orks», «fought the Goff clan»,
-//     «scarred by ork blades»). Иначе — пропускаем.
-// Порядок внутри поля: от специфичного к общему (Grot раньше Orc).
-// Ничего не найдено → undefined (строка Race скрывается).
 // ============================================================================
 const RACE_PATTERNS: [RegExp, string][] = [
   [/\bhobgoblins?\b/i, "Hobgoblin"],
@@ -91,22 +79,19 @@ const RACE_PATTERNS: [RegExp, string][] = [
   [/\bhumans?\b/i, "Human"],
 ];
 
-// Глобальные версии для перебора всех совпадений (а не только первого).
 const RACE_PATTERNS_GLOBAL: [RegExp, string][] = RACE_PATTERNS.map(([p, label]) => [
   new RegExp(p.source, p.flags.includes("g") ? p.flags : p.flags + "g"),
   label,
 ]);
 
-// Маркеры «чужой расы» в окне ПЕРЕД совпадением (в той же клаузе, ≤36 символов).
 const HOSTILE_BEFORE =
   /\b(?:against|versus|vs\.?|anti-?|hates?|hatred|contemptuous|despis\w*|curs(?:es?|ing)|purg(?:es?|ing|ation)|burn(?:s|ed|ing)|kill(?:s|ed|ing)|slay(?:s|ing)?|slaughter\w*|hunt(?:s|ed|ing)?|fight(?:s|ing)?|fought|battl(?:es?|ing)|war(?:s)?\s+(?:with|on|against)|crusade\s+against|cleans(?:es?|ing)|exterminat\w*|veteran\s+of\s+the|scarred\s+(?:from|by)|scars?\s+(?:from|by))\b[^.!?;]{0,36}$/i;
-// «by/from/among (+the)» вплотную перед расой = источник/окружение, не сам персонаж.
+
 const ADJACENT_OTHER_BEFORE = /\b(?:by|from|among)\s+(?:the\s+)?[^.!?;]{0,10}$/i;
-// Коллективные вражеские слова сразу ПОСЛЕ расы («Goff clan», «ork horde»).
+
 const OTHER_AFTER =
   /^\s*(?:clan|horde|waaagh|warband|tribe|army|forces|invasion|onslaught|assault|raids?|attacks?|purges?)\b/i;
 
-/** Ищет расу в ОДНОМ поле, отбрасывая упоминания чужой/вражеской расы. */
 function raceFromField(text: string): string | undefined {
   for (const [pattern, label] of RACE_PATTERNS_GLOBAL) {
     pattern.lastIndex = 0;
@@ -126,7 +111,6 @@ function raceFromField(text: string): string | undefined {
 }
 
 export function inferRace(character: Character): string | undefined {
-  // Порядок = приоритет само-описания. Первое поле с уверенным совпадением wins.
   const fields = [
     character.characterIdea?.physicalDescription,
     character.characterIdea?.inGameDescription,
@@ -165,10 +149,21 @@ export function classPortraitUrl(
   return `${getApiBase()}/portraits/_class.png?klass=${encodeURIComponent(klass)}&project=${encodeURIComponent(projectDirectory)}&v=${sessionVersion}`;
 }
 
-/** Портрет именованного юнита (резолв через units.json на сервере) */
-export function unitPortraitUrl(nid: string, sessionVersion: number): string {
+/**
+ * Портрет именованного юнита (резолв через units.json на сервере).
+ * 🆕 projectDirectory привязывает резолв и поиск PNG к конкретной игре —
+ * чужая старая копия того же имени больше не перекрывает свежую.
+ */
+export function unitPortraitUrl(
+  nid: string,
+  sessionVersion: number,
+  projectDirectory?: string,
+): string {
   const encoded = encodeURIComponent(nid);
-  return `${getApiBase()}/portraits/${encoded}.png?unitNid=${encoded}&v=${sessionVersion}`;
+  const project = projectDirectory
+    ? `&project=${encodeURIComponent(projectDirectory)}`
+    : "";
+  return `${getApiBase()}/portraits/${encoded}.png?unitNid=${encoded}${project}&v=${sessionVersion}`;
 }
 
 export function levelRangeLabel(levels: number[]): string {

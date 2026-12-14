@@ -5477,13 +5477,13 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build"
   },
   {
-    "originalName": "Goblin",
+    "originalName": "goblis2_atlas",
     "gender": "male",
     "age": "young adult",
-    "hairColor": "dark brown",
-    "eyeColor": "yellow",
-    "vibe": "stern, gruff, battle-hardened",
-    "clothing": "worn iron pauldron on right shoulder, dark sleeveless leather jerkin, bare chest",
+    "hairColor": "bald",
+    "eyeColor": "amber orange",
+    "vibe": "menacing, cunning, feral",
+    "clothing": "brown fur collar mantle",
     "smilingOffset": [
       24,
       40
@@ -5492,7 +5492,11 @@ export const allPortraitOptions: PortraitMetadata[] = [
       24,
       24
     ],
+    "headgear": "none",
+    "facialHair": "none",
+    "accessories": "gold hoop earring in left ear",
     "species": "goblin",
-    "skinColor": "light green"
+    "skinColor": "olive green",
+    "distinctiveFeatures": "diagonal scar across right cheek, two lower fangs protruding over the lip, long pointed ears with orange inner skin, heavy brow"
   }
 ];

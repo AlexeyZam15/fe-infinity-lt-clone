@@ -56,10 +56,11 @@ type RoleGroup = "protagonist" | "ally" | "npc" | "enemy" | "fallen";
  *   3. portraitMetadata.originalName — fallback из БД (старое имя от AI)
  *   4. unitData.nid — последний fallback
  *
- * Также передаём unitNid как query-параметр, чтобы сервер мог прочитать
- * units.json и найти РЕАЛЬНОЕ имя файла портрета, если на клиенте его нет.
+ * 🆕 projectDirectory привязывает резолв units.json и поиск PNG к этой игре —
+ * чужая старая копия того же имени в другом *.ltproj больше не перекрывает
+ * свежую копию нужного проекта.
  */
-function createGetPortraitUrl(sessionVersion: number) {
+function createGetPortraitUrl(sessionVersion: number, projectDirectory: string) {
   return function getPortraitUrl(character: Character): string {
     const unitNid =
       character.unitData?.nid || character.characterIdea?.firstName || "";
@@ -69,14 +70,13 @@ function createGetPortraitUrl(sessionVersion: number) {
       character.portraitMetadata?.originalName ||
       character.unitData?.nid ||
       "Unknown";
-
     const isFileProtocol =
       typeof window !== "undefined" && window.location.protocol === "file:";
     const base = isFileProtocol ? "http://localhost:8000" : "";
-
     const encodedName = encodeURIComponent(portraitName);
     const encodedUnitNid = encodeURIComponent(unitNid);
-    return `${base}/portraits/${encodedName}.png?unitNid=${encodedUnitNid}&v=${sessionVersion}`;
+    const encodedProject = encodeURIComponent(projectDirectory);
+    return `${base}/portraits/${encodedName}.png?unitNid=${encodedUnitNid}&project=${encodedProject}&v=${sessionVersion}`;
   };
 }
 
@@ -119,16 +119,13 @@ function detectProtagonistNid(
   game: Game
 ): string | null {
   if (characters.length === 0) return null;
-
   const characterNids = new Set(characters.map(getUnitNid));
-
   if (chapters.length > 0) {
     const lastChapter = chapters[chapters.length - 1];
     const partyNid = lastChapter?.level?.party;
     if (partyNid && characterNids.has(partyNid)) {
       return partyNid;
     }
-
     const firstChapter = chapters[0];
     const firstAlly = firstChapter?.newCharacters?.find(
       (c) => c.characterIdea?.firstSeenAs === "ally"
@@ -138,18 +135,15 @@ function detectProtagonistNid(
       if (characterNids.has(nid)) return nid;
     }
   }
-
   const firstAllyAnywhere = characters.find(
     (c) => c.characterIdea?.firstSeenAs === "ally"
   );
   if (firstAllyAnywhere) return getUnitNid(firstAllyAnywhere);
-
   const initialIdea = game.initialGameIdea;
   if (initialIdea?.characterIdeas?.[0]?.firstName) {
     const nid = initialIdea.characterIdeas[0].firstName;
     if (characterNids.has(nid)) return nid;
   }
-
   return getUnitNid(characters[0]);
 }
 
@@ -213,8 +207,8 @@ export default function CharactersPanel({
   // Версия для кэш-бастинга. При монтировании и после каждой замены портрета.
   const [sessionVersion, setSessionVersion] = useState(() => Date.now());
   const getPortraitUrl = useMemo(
-    () => createGetPortraitUrl(sessionVersion),
-    [sessionVersion]
+    () => createGetPortraitUrl(sessionVersion, game.directory),
+    [sessionVersion, game.directory]
   );
 
   const uniqueCharacters = useMemo(
@@ -740,7 +734,7 @@ export default function CharactersPanel({
                   <ExtraUnitCard
                     key={e.nid}
                     unit={e}
-                    portraitUrl={unitPortraitUrl(e.nid, sessionVersion)}
+                    portraitUrl={unitPortraitUrl(e.nid, sessionVersion, game.directory)}
                     onClick={() => setSelectedUnit({ kind: "extra", unit: e })}
                   />
                 ))}
@@ -822,7 +816,7 @@ export default function CharactersPanel({
             <UnitDetailModal
               onClose={() => setSelectedUnit(null)}
               title={e.unitData?.name ?? e.nid}
-              portraitUrl={unitPortraitUrl(e.nid, sessionVersion)}
+              portraitUrl={unitPortraitUrl(e.nid, sessionVersion, game.directory)}
               team={e.team}
               klass={e.unitData?.klass}
               classInfo={classByNid.get(e.unitData?.klass ?? "")}
@@ -886,7 +880,6 @@ function CharacterCard({
   const gender =
     character.portraitMetadata?.gender || character.characterIdea?.gender;
   const isProtagonist = variant === "protagonist";
-
   const borderColors: Record<CardVariant, string> = {
     protagonist: "ring-yellow-500/60 hover:ring-yellow-500",
     ally: "ring-blue-500/30 hover:ring-blue-500/60",
@@ -894,9 +887,7 @@ function CharacterCard({
     enemy: "ring-red-500/30 hover:ring-red-500/60",
     fallen: "ring-gray-500/30 hover:ring-gray-500/60",
   };
-
   const portraitUrl = getPortraitUrl(character);
-
   return (
     <button
       onClick={onClick}
@@ -980,7 +971,6 @@ function GenericUnitCard({
       : group.team === "other"
       ? "bg-green-500"
       : "bg-red-500";
-
   return (
     <button
       onClick={onClick}
@@ -1038,7 +1028,6 @@ function ExtraUnitCard({
 }) {
   const name = unit.unitData?.name ?? unit.nid;
   const klass = unit.unitData?.klass;
-
   return (
     <button
       onClick={onClick}

@@ -69,6 +69,10 @@ export function metaToForm(m: Partial<PortraitMeta>, base: FormState): FormState
   };
 }
 
+/**
+ * Мета для ОТПРАВКИ на сервер: пустые опциональные поля опускаются
+ * (чистые данные, как ожидает Zod-схема и скоринг).
+ */
 export function formToMeta(form: FormState): PortraitMeta {
   return {
     originalName: form.originalName.trim(),
@@ -86,6 +90,33 @@ export function formToMeta(form: FormState): PortraitMeta {
     headgear: form.headgear.trim() || undefined,
     facialHair: form.facialHair.trim() || undefined,
     accessories: form.accessories.trim() || undefined,
+  };
+}
+
+/**
+ * 🆕 ПОЛНЫЙ шаблон меты для JSON-таба: ВСЕ поля, включая дополнительные,
+ * присутствуют всегда (пустые — как ""). Порядок совпадает с формой
+ * (Identity → Features → Presentation), чтобы при добавлении нового портрета
+ * JSON сразу показывал все доступные поля, а не только базовые.
+ * На сохранение НЕ влияет — submit использует formToMeta (опускает пустые).
+ */
+export function formToFullMeta(form: FormState): PortraitMeta {
+  return {
+    originalName: form.originalName.trim(),
+    gender: form.gender,
+    age: form.age,
+    species: form.species.trim(),
+    skinColor: form.skinColor.trim(),
+    hairColor: form.hairColor.trim(),
+    eyeColor: form.eyeColor.trim(),
+    headgear: form.headgear.trim(),
+    facialHair: form.facialHair.trim(),
+    accessories: form.accessories.trim(),
+    distinctiveFeatures: form.distinctiveFeatures.trim(),
+    vibe: form.vibe.trim(),
+    clothing: form.clothing.trim(),
+    blinkingOffset: [Number(form.blinkX) || 0, Number(form.blinkY) || 0],
+    smilingOffset: [Number(form.smileX) || 0, Number(form.smileY) || 0],
   };
 }
 

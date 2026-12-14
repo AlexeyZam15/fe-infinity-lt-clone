@@ -10,7 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PORTRAITS_DIR_HINT } from "@/lib/portrait-file-picker";
 import { SCROLL_CLS, SELECT_SM_CLS } from "../constants";
-import { describeAppearance, formatAddedDate, formToMeta, metaToForm } from "../helpers";
+import { describeAppearance, formatAddedDate, formToFullMeta, formToMeta, metaToForm } from "../helpers";
 import type { DossierEditorApi, EditorMode, FormState, PortraitEntry, PortraitMeta, StatusMessage } from "../types";
 import AtlasMap from "./atlas-map";
 import { DetailRow, EditRow, StatusChip } from "./rows";
@@ -46,16 +46,19 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const isNew = mode === "new";
   const isEditing = mode !== null;
   const liveMeta = isEditing ? formToMeta(editor.form) : meta;
-
   const [tab, setTab] = useState<DossierTab>("fields");
   const [applyMsg, setApplyMsg] = useState<StatusMessage | null>(null);
+
   useEffect(() => { setTab("fields"); setApplyMsg(null); }, [open, mode, meta?.originalName]);
 
-  const canonicalJson = useMemo(() => JSON.stringify(formToMeta(editor.form), null, 2), [editor.form]);
+  // 🆕 Полный шаблон: все поля (включая дополнительные) видны в JSON по умолчанию.
+  const canonicalJson = useMemo(() => JSON.stringify(formToFullMeta(editor.form), null, 2), [editor.form]);
+
   const jsonError = useMemo(() => {
     if (!isEditing) return null;
     try { JSON.parse(editor.jsonText); return null; } catch (e) { return e instanceof Error ? e.message : String(e); }
   }, [editor.jsonText, isEditing]);
+
   const jsonDirty = isEditing && editor.jsonText.trim().length > 0 && editor.jsonText.trim() !== canonicalJson.trim();
 
   const switchTab = (t: DossierTab) => {
@@ -69,7 +72,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
       let next = metaToForm(obj, editor.form);
       if (!isNew && meta) next = { ...next, originalName: meta.originalName };
       (Object.keys(next) as (keyof FormState)[]).forEach((k) => editor.set(k, next[k]));
-      editor.setJsonText(JSON.stringify(formToMeta(next), null, 2));
+      editor.setJsonText(JSON.stringify(formToFullMeta(next), null, 2));
       setApplyMsg({ kind: "success", title: "JSON applied", text: "Fields now match the JSON. Review and Save." });
     } catch (e) { setApplyMsg({ kind: "error", title: "Invalid JSON", text: e instanceof Error ? e.message : String(e) }); }
   };
@@ -145,7 +148,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     )}
                   </div>
                 )}
-
                 {entry && (
                   <div className="flex flex-wrap gap-1.5">
                     <StatusChip ok={entry.hasImage} label="image" />
@@ -154,7 +156,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     <StatusChip ok={entry.inCheckpoint} label="checkpoint" />
                   </div>
                 )}
-
                 <AtlasMap meta={liveMeta} imgSrc={isEditing ? (editor.previewUrl || detailImgSrc) : detailImgSrc}
                   imgOk={isEditing ? (!!editor.previewUrl || detailImgOk) : detailImgOk}
                   atlasSize={isEditing && editor.previewUrl ? editor.dims : null} />
@@ -169,7 +170,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                 {tab === "fields" ? (
                   <>
                     <div className="rounded-md border-l-2 border-primary bg-muted/30 p-3 text-sm leading-relaxed">{describeAppearance(liveMeta)}</div>
-
                     <div>
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Identity</div>
                       {isEditing ? (
@@ -200,7 +200,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         </>
                       )}
                     </div>
-
                     <div>
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Features</div>
                       {isEditing ? (
@@ -223,7 +222,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         </>
                       )}
                     </div>
-
                     <div>
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Presentation</div>
                       {isEditing ? (
@@ -261,7 +259,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                       </div>
                     </div>
                     <Textarea rows={16} spellCheck={false} className={`font-mono text-[11px] leading-relaxed ${SCROLL_CLS}`} value={editor.jsonText} onChange={(e) => editor.setJsonText(e.target.value)} aria-label="Portrait metadata JSON" />
-                    <div className="text-[11px] text-muted-foreground">{jsonError ? jsonError : "Edit the JSON, then Apply to fields. originalName is fixed in edit mode."}</div>
+                    <div className="text-[11px] text-muted-foreground">{jsonError ? jsonError : "All fields are shown (empty optional fields are omitted on save). Edit, then Apply to fields. originalName is fixed in edit mode."}</div>
                     {applyMsg && <Alert variant={applyMsg.kind === "error" ? "destructive" : "default"}><AlertTitle>{applyMsg.title}</AlertTitle>{applyMsg.text && <AlertDescription>{applyMsg.text}</AlertDescription>}</Alert>}
                   </div>
                 ) : (
