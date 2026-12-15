@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Eye, ImageIcon, Loader2, Trash2 } from "lucide-react";
+import { Check, Eye, ImageIcon, Loader2, Pencil, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { hasIssues } from "../helpers";
@@ -11,6 +11,8 @@ interface PortraitCardProps {
   imgFailed: boolean;
   onImgError: () => void;
   onInspect: () => void;
+  // 🆕 Быстрый вход в режим редактирования (карандаш по ховеру, слева от корзины)
+  onEdit: () => void;
   onDelete: () => void;
   deleting: boolean;
   isCurrent: boolean;
@@ -35,6 +37,7 @@ export default function PortraitCard({
   imgFailed,
   onImgError,
   onInspect,
+  onEdit,
   onDelete,
   deleting,
   isCurrent,
@@ -71,8 +74,8 @@ export default function PortraitCard({
   const ringCls = justAssigned
     ? "border-emerald-500 ring-2 ring-emerald-400/80"
     : isCurrent
-    ? "border-primary ring-2 ring-primary/50"
-    : "";
+      ? "border-primary ring-2 ring-primary/50"
+      : "";
 
   return (
     <Card className={`group relative overflow-hidden transition-colors hover:border-primary/60 ${ringCls}`}>
@@ -143,6 +146,17 @@ export default function PortraitCard({
               : <Check className="h-4 w-4" />}
           </Button>
         )}
+
+        {/* 🆕 Карандаш: по ховеру, слева от корзины — сразу режим редактирования */}
+        <Button
+          variant="ghost"
+          size="icon"
+          className="absolute right-9 top-1 z-10 h-7 w-7 text-muted-foreground opacity-0 transition-opacity hover:text-primary focus-visible:opacity-100 group-hover:opacity-100"
+          onClick={onEdit}
+          title="Edit portrait"
+        >
+          <Pencil className="h-4 w-4" />
+        </Button>
 
         <Button
           variant="ghost"

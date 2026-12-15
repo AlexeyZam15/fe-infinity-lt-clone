@@ -5625,5 +5625,53 @@
     "skinColor": "bone white",
     "distinctiveFeatures": "bare skull face, glowing amber eyes in deep purple-shadowed sockets, jagged toothy grin",
     "staticPortrait": true
+  },
+  "human_test.png": {
+    "originalName": "human_test",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "brown",
+    "eyeColor": "gray-blue",
+    "vibe": "fierce, defiant, battle-scarred young soldier",
+    "clothing": "dark leather high-collar jacket with metal studs",
+    "smilingOffset": [
+      0,
+      0
+    ],
+    "blinkingOffset": [
+      0,
+      0
+    ],
+    "headgear": "none",
+    "facialHair": "none",
+    "accessories": "steel pipe valve with hand-wheel behind the left shoulder",
+    "species": "human",
+    "skinColor": "pale peach",
+    "distinctiveFeatures": "vivid orange burn scars across the left temple, cheek and jaw",
+    "staticPortrait": true
+  },
+  "orc_ref_native.png": {
+    "originalName": "orc_ref_native",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "black",
+    "eyeColor": "amber",
+    "vibe": "brutal, gruff, commanding veteran warboss",
+    "clothing": "heavy black plate armor with layered pauldrons and a golden eagle emblem on the chest",
+    "smilingOffset": [
+      0,
+      0
+    ],
+    "blinkingOffset": [
+      0,
+      0
+    ],
+    "headgear": "none",
+    "facialHair": "none",
+    "accessories": "bone shards woven into the long black mohawk braid",
+    "species": "orc",
+    "skinColor": "saturated olive-green",
+    "distinctiveFeatures": "vertical scar across brow and cheek; rusted bolted iron lower-jaw implant; two upward-pointing lower tusks; dark sclera around amber eyes",
+    "staticPortrait": true
   }
 }

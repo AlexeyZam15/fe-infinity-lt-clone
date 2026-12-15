@@ -1,7 +1,9 @@
 import { z } from "zod";
 
-// Подробное визуальное досье персонажа для последующей генерации портрета.
-// Канон — английский; перевод кладётся отдельно (display-only).
+// Подробное визуальное досье персонажа.
+// 🆕 portraitPrompt БОЛЬШЕ НЕ генерируется LLM: схема ниже описывает только
+// 11 визуальных полей. portraitPrompt собирается детерминированно
+// (build-portrait-prompt.ts) из этих полей + tone игры и дописывается сервером.
 export const AppearanceDossierSchema = z.object({
   summary: z.string().describe("1-2 sentence overall visual impression of the character"),
   face: z.string().describe("Face shape, features, expression, notable details"),
@@ -14,11 +16,14 @@ export const AppearanceDossierSchema = z.object({
   distinctiveFeatures: z.string().describe("Scars, tattoos, unusual traits that make them recognizable"),
   palette: z.string().describe("Dominant color palette (3-5 colors)"),
   vibe: z.string().describe("Overall mood / aesthetic / archetype"),
-  portraitPrompt: z.string().describe("Character-only English visual paragraph for an image generator (GBA Fire Emblem painterly pixel-art, head-and-shoulders, flat solid sage-green background exactly RGB(128,160,128) which must NEVER appear inside the character's own palette — it is the engine transparency key and matching pixels would vanish in-game; species/race, skin, hair, eyes, clothing/armor, accessories, distinctive features, dominant palette, mood). Do NOT include atlas layout, frame coordinates or pixel sizes — the canonical 128x112 atlas layout spec is appended server-side after generation."),
 });
 
-export type AppearanceDossier = z.infer<typeof AppearanceDossierSchema>;
+// Полный тип досье = визуальные поля + детерминированный промпт.
+export type AppearanceDossier = z.infer<typeof AppearanceDossierSchema> & {
+  portraitPrompt: string;
+};
 
+// Поля, которые переводятся для отображения (промпт не переводится — он EN-канон).
 export const APPEARANCE_DOSSIER_FIELDS = [
   "summary",
   "face",
@@ -31,5 +36,4 @@ export const APPEARANCE_DOSSIER_FIELDS = [
   "distinctiveFeatures",
   "palette",
   "vibe",
-  "portraitPrompt",
 ] as const;

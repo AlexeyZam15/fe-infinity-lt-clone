@@ -1,6 +1,7 @@
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import { getGameByNid, insertGame } from "@/db/games.ts";
 import genAppearanceDossier from "@/ai/gen-appearance-dossier.ts";
+import { normalizeAppearanceDossier } from "@/ai/build-portrait-prompt.ts";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -14,13 +15,12 @@ function json(body: unknown, status = 200): Response {
 
 /**
  * POST /appearance-dossier { gameNid, unitNid, targetLanguage?, force? }
- * Генерирует (или возвращает закэшированное) досье внешности персонажа.
- * Язык перевода по умолчанию = язык лора (characterIdea_translated_lang).
- * Идемпотентно: при том же языке и force=false LLM не вызывается.
+ * 🆕 Промпт всегда пересчитывается детерминированно (без LLM) и сохраняется,
+ * поэтому старые атлас-промпты автоматически лечатся при любом обращении —
+ * Regenerate для смены промпта больше не нужен.
  */
 export async function handleAppearanceDossier(req: Request): Promise<Response> {
   const logger = getCurrentLogger();
-
   if (req.method !== "POST") {
     return json({ success: false, error: "Method Not Allowed" }, 405);
   }
@@ -48,42 +48,43 @@ export async function handleAppearanceDossier(req: Request): Promise<Response> {
 
     const targetLanguage =
       body.targetLanguage || character.characterIdea_translated_lang || undefined;
+    const worldName = game.worldSummary?.worldName;
 
-    // Кэш: досье уже есть на том же языке и не запрошен force — без LLM.
-    if (
+    const cachedOk =
       !force &&
       character.appearanceDossier &&
-      (character.appearanceDossier_lang ?? undefined) === (targetLanguage ?? undefined)
-    ) {
-      return json({
-        success: true,
-        cached: true,
-        dossier: character.appearanceDossier,
-        dossierTranslated: character.appearanceDossier_translated,
+      (character.appearanceDossier_lang ?? undefined) === (targetLanguage ?? undefined);
+
+    let dossier;
+    let dossierTranslated;
+    let lang;
+
+    if (cachedOk) {
+      dossier = character.appearanceDossier!;
+      dossierTranslated = character.appearanceDossier_translated;
+      lang = character.appearanceDossier_lang;
+    } else {
+      const result = await genAppearanceDossier({
+        characterIdea: character.characterIdea,
+        worldName,
+        worldDescription: game.worldSummary?.description,
+        tone: game.tone,
+        targetLanguage,
       });
+      dossier = result.dossier;
+      dossierTranslated = result.dossierTranslated;
+      lang = result.lang;
     }
 
-    const result = await genAppearanceDossier({
-      characterIdea: character.characterIdea,
-      worldName: game.worldSummary?.worldName,
-      worldDescription: game.worldSummary?.description,
-      tone: game.tone,
-      targetLanguage,
-    });
-
-    character.appearanceDossier = result.dossier;
-    character.appearanceDossier_translated = result.dossierTranslated;
-    character.appearanceDossier_lang = result.lang;
+    // 🆕 Авто-обновление промпта: пересчитываем из полей + tone и пишем в БД.
+    dossier = normalizeAppearanceDossier(dossier, game.tone, worldName);
+    character.appearanceDossier = dossier;
+    character.appearanceDossier_translated = dossierTranslated;
+    character.appearanceDossier_lang = lang;
     insertGame(game);
 
-    logger.info(`[appearance-dossier] Generated dossier for ${unitNid} (lang=${result.lang ?? "en"})`);
-
-    return json({
-      success: true,
-      cached: false,
-      dossier: result.dossier,
-      dossierTranslated: result.dossierTranslated,
-    });
+    logger.info(`[appearance-dossier] dossier for ${unitNid} (lang=${lang ?? "en"}, cached=${!!cachedOk})`);
+    return json({ success: true, cached: !!cachedOk, dossier, dossierTranslated });
   } catch (err) {
     logger.error("appearance-dossier endpoint error", {
       error: err instanceof Error ? err.message : String(err),

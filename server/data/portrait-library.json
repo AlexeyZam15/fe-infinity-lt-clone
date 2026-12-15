@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14T17:37:43.524Z",
+  "updatedAt": "2026-12-15T13:19:39.792Z",
   "upserts": [
     {
-      "originalName": "zhnec",
+      "originalName": "orc_ref_native",
       "gender": "male",
       "age": "young adult",
-      "hairColor": "none",
-      "eyeColor": "glowing amber",
-      "vibe": "grim, menacing, silent death knight",
-      "clothing": "black hooded cloak with purple lining and spiked blackened steel pauldrons",
+      "hairColor": "black",
+      "eyeColor": "amber",
+      "vibe": "brutal, gruff, commanding veteran warboss",
+      "clothing": "heavy black plate armor with layered pauldrons and a golden eagle emblem on the chest",
       "smilingOffset": [
         0,
         0
@@ -18,12 +18,12 @@
         0,
         0
       ],
-      "headgear": "black hood with dark purple inner lining",
+      "headgear": "none",
       "facialHair": "none",
-      "accessories": "none",
-      "species": "skeleton (undead knight)",
-      "skinColor": "bone white",
-      "distinctiveFeatures": "bare skull face, glowing amber eyes in deep purple-shadowed sockets, jagged toothy grin",
+      "accessories": "bone shards woven into the long black mohawk braid",
+      "species": "orc",
+      "skinColor": "saturated olive-green",
+      "distinctiveFeatures": "vertical scar across brow and cheek; rusted bolted iron lower-jaw implant; two upward-pointing lower tusks; dark sclera around amber eyes",
       "staticPortrait": true
     }
   ],

@@ -52,12 +52,16 @@ import PortraitDossier from "./components/portrait-dossier";
 // имени в Edit — полноценная операция: Save спрашивает подтверждение и сервер
 // переносит nid сквозь библиотеку, векторы и все *.ltproj (units/portraits/events).
 //
+// 🆕 Карандаш на карточке (по ховеру, слева от корзины) — сразу режим Edit.
+// 🆕 Save changes / Rename & save после успеха возвращают к сетке всех портретов.
+//
 // 🆕 Картинки берутся из /portrait-manager/image?crop=1 на абсолютном origin
 //    бэкенда: (а) мимо Vite-proxy, (б) только библиотека, без копий из *.ltproj.
 // 🆕 Cache-bust точечный (по mtime конкретного портрета), а не всей сетки.
 // 🆕 Большие PNG НЕ ресайзятся — уходят исходные байты, вес снимает сервер.
 // 🆕 CURRENT-СОСТОЯНИЕ в режиме выбора ведётся локально (prop — снапшот).
 // ============================================================================
+
 const DETAIL_IMG_MAX_RETRIES = 3;
 const ASSIGN_FLASH_MS = 2400;
 
@@ -160,7 +164,6 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
   }, [propCurrentNid]);
 
   const currentNidNormalized = normalizePortraitNid(currentPortrait);
-
   const isCurrentPortrait = useCallback(
     (entry: PortraitEntry) =>
       !!selection &&
@@ -224,7 +227,6 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
       });
       return;
     }
-
     setLoadingEditImage(true);
     void (async () => {
       try {
@@ -358,19 +360,16 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
       });
       const nid = res.portraitNid ?? name;
       const normalized = normalizePortraitNid(nid);
-
       setCurrentPortrait(nid);
       propCurrentRef.current = normalizePortraitNid(selection.currentPortraitNid);
       setJustAssignedNid(normalized);
       window.clearTimeout(assignFlashTimer.current);
       assignFlashTimer.current = window.setTimeout(() => setJustAssignedNid(null), ASSIGN_FLASH_MS);
-
       setStatus({
         kind: "success",
         title: `Portrait assigned to ${selection.unitName}`,
         text: `«${nid}» is now the current portrait. units.json, portraits.json and the game database are updated.`,
       });
-
       try {
         selection.onAssigned(nid);
       } catch (cbErr) {
@@ -449,11 +448,9 @@ Copies inside existing game projects are NOT touched.`)) {
         .toLowerCase()
         .includes(q);
     });
-
     const byName = (a: PortraitEntry, b: PortraitEntry) =>
       a.metadata.originalName.localeCompare(b.metadata.originalName);
     const dateVal = (p: PortraitEntry) => (p.addedAt ? Date.parse(p.addedAt) || 0 : 0);
-
     arr.sort((a, b) => {
       switch (sortKey) {
         case "name-desc":
@@ -479,6 +476,7 @@ Copies inside existing game projects are NOT touched.`)) {
     () => portraits.find((p) => p.metadata.originalName === selectedName) ?? null,
     [portraits, selectedName],
   );
+
   const navList = filtered.length > 0 ? filtered : portraits;
   const navIndex = selected
     ? navList.findIndex((p) => p.metadata.originalName === selected.metadata.originalName)
@@ -542,12 +540,13 @@ Copies inside existing game projects are NOT touched.`)) {
     }
   }, [jsonText]);
 
-  const handleEdit = useCallback(async () => {
-    if (!selected) return;
-    const name = selected.metadata.originalName;
+  // 🆕 Ядро входа в режим редактирования по КОНКРЕТНОЙ записи: работает и для
+  // открытого досье (кнопка Edit), и для карандаша на карточке (без просмотра).
+  const beginEdit = useCallback(async (entry: PortraitEntry) => {
+    const name = entry.metadata.originalName;
     const token = ++editImageToken.current;
     setEditorMode("edit");
-    setForm(metaToForm(selected.metadata, EMPTY_FORM));
+    setForm(metaToForm(entry.metadata, EMPTY_FORM));
     setJsonText("");
     setImageBase64(null);
     setPreviewUrl(null);
@@ -580,7 +579,20 @@ Copies inside existing game projects are NOT touched.`)) {
     } finally {
       if (editImageToken.current === token) setLoadingEditImage(false);
     }
-  }, [selected]);
+  }, []);
+
+  const handleEdit = useCallback(() => {
+    if (!selected) return;
+    void beginEdit(selected);
+  }, [selected, beginEdit]);
+
+  // 🆕 Карандаш на карточке: открываем досье СРАЗУ в режиме Edit.
+  const handleEditCard = useCallback((name: string) => {
+    const entry = portraits.find((p) => p.metadata.originalName === name);
+    if (!entry) return;
+    setSelectedName(name);
+    void beginEdit(entry);
+  }, [portraits, beginEdit]);
 
   const handleSubmit = useCallback(async () => {
     const isNewMode = editorMode === "new";
@@ -654,7 +666,6 @@ portraits.json, units.json and portrait references inside events.`,
         });
         const warn = res.warnings?.length ? " " + res.warnings.join(" ") : "";
         const nextVersion = res.imageMtimeMs ?? Date.now();
-
         setPortraits((prev) =>
           prev.map((p) =>
             p.metadata.originalName === oldName
@@ -679,29 +690,26 @@ portraits.json, units.json and portrait references inside events.`,
           next.delete(name);
           return next;
         });
-        if (isRename) {
-          setSelectedName(name);
-          if (normalizePortraitNid(currentPortrait) === normalizePortraitNid(oldName)) {
-            setCurrentPortrait(name);
-            // Режим выбора: сразу синхронизируем БД через assign под новым nid.
-            if (selection) {
-              try {
-                await apiCall<AssignResponse>("portrait-manager/assign", {
-                  method: "POST",
-                  body: {
-                    directory: selection.directory,
-                    gameNid: selection.gameNid,
-                    unitNid: selection.unitNid,
-                    portraitName: name,
-                  },
-                });
-                propCurrentRef.current = normalizePortraitNid(name);
-                try { selection.onAssigned(name); } catch (cbErr) {
-                  console.warn("[portrait-manager] onAssigned after rename failed:", cbErr);
-                }
-              } catch (assignErr) {
-                console.warn("[portrait-manager] re-assign after rename failed:", assignErr);
+        if (isRename && normalizePortraitNid(currentPortrait) === normalizePortraitNid(oldName)) {
+          setCurrentPortrait(name);
+          // Режим выбора: сразу синхронизируем БД через assign под новым nid.
+          if (selection) {
+            try {
+              await apiCall<AssignResponse>("portrait-manager/assign", {
+                method: "POST",
+                body: {
+                  directory: selection.directory,
+                  gameNid: selection.gameNid,
+                  unitNid: selection.unitNid,
+                  portraitName: name,
+                },
+              });
+              propCurrentRef.current = normalizePortraitNid(name);
+              try { selection.onAssigned(name); } catch (cbErr) {
+                console.warn("[portrait-manager] onAssigned after rename failed:", cbErr);
               }
+            } catch (assignErr) {
+              console.warn("[portrait-manager] re-assign after rename failed:", assignErr);
             }
           }
         }
@@ -712,9 +720,10 @@ portraits.json, units.json and portrait references inside events.`,
           title: isRename ? `Renamed to "${name}"` : `Portrait "${name}" updated`,
           text: isRename
             ? `Library and every game project now use "${name}". Restart the game/editor if it is running.${warn}`
-            : `Library and game projects updated — no server restart, no re-assign needed. Reload an already open game page (F5) to see the new face; restart the game/editor if it is running.${warn}`,
+            : `Library and game projects updated — no server restart, no re-assign needed. Open game pages pick up the new face automatically; restart the game/editor if it is running.${warn}`,
         });
-        resetEditorState();
+        // 🆕 Save выходит из портрета обратно к сетке всех портретов.
+        closeDossier();
       }
       scheduleReload();
     } catch (err) {
@@ -726,7 +735,7 @@ portraits.json, units.json and portrait references inside events.`,
     } finally {
       setSubmitting(false);
     }
-  }, [editorMode, selected, form, imageBase64, portraits, currentPortrait, selection, closeDossier, resetEditorState, resetDetailRetry, scheduleReload]);
+  }, [editorMode, selected, form, imageBase64, portraits, currentPortrait, selection, closeDossier, resetDetailRetry, scheduleReload]);
 
   const copySelectedJson = useCallback(async () => {
     if (!selected) return;
@@ -812,7 +821,7 @@ portraits.json, units.json and portrait references inside events.`,
             <p className="mt-1 text-muted-foreground">
               {selection
                 ? "Same library, filters and sorting. Pick a face, inspect it, then use it."
-                : "Click any portrait to inspect its dossier — the dossier itself is the edit form."}
+                : "Click any portrait to inspect its dossier — the dossier itself is the edit form. Hover a card and hit the pencil to edit directly."}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -900,7 +909,6 @@ portraits.json, units.json and portrait references inside events.`,
             </Button>
           )}
         </div>
-
         <div className="mt-2 text-sm text-muted-foreground">
           {filtered.length} / {portraits.length} portraits
           {issuesCount > 0 && <span className="text-destructive"> · {issuesCount} with issues</span>}
@@ -934,6 +942,7 @@ portraits.json, units.json and portrait references inside events.`,
                   imgFailed={failedImages.has(p.metadata.originalName)}
                   onImgError={() => setFailedImages((s) => new Set(s).add(p.metadata.originalName))}
                   onInspect={() => setSelectedName(p.metadata.originalName)}
+                  onEdit={() => handleEditCard(p.metadata.originalName)}
                   onDelete={() => handleDelete(p.metadata.originalName)}
                   deleting={deleting === p.metadata.originalName}
                   isCurrent={isCurrent}

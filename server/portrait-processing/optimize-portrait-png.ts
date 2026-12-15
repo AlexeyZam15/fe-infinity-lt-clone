@@ -10,7 +10,7 @@
 //        ≤2 цвета   → indexed 1 бит
 //        ≤4         → indexed 2 бита
 //        ≤16        → indexed 4 бита
-//        ≤256       → indexed 8 бит   (пиксель-арт почти всегда здесь)
+//        ≤256       → indexed 8 бита   (пиксель-арт почти всегда здесь)
 //        серый      → gray / gray+alpha
 //        без альфы  → RGB (3 байта вместо 4)
 //        иначе      → RGBA
@@ -24,6 +24,13 @@
 // Единственная правка пикселей — фон в точный COLORKEY #80A080 (иначе в игре
 // остаётся шалфейный прямоугольник). Делается В ПОЛНОМ разрешении, поэтому
 // края остаются чёткими, а не размываются ресайзом.
+//
+// 🆕 COLOR-KEY SAFETY (фикс «дыр в теле»): допуск flood-fill снижен до 6…14
+// (прежние 24…60 протекали сквозь лаймовые хайлайты кожи и оливковую одежду,
+// лежащие рядом с шалфейным фоном, и выедали куски персонажа). Кайма = 1 проход
+// с tol 26. После заливки каждый НЕ-фоновый пиксель в пределах ±PROTECT_TOL от
+// точного KEY сдвигается от него, чтобы ни exact-colorkey, ни flood движка не
+// сделали в персонаже прозрачную дыру.
 //
 // Если результат не меньше исходника и пиксели не менялись — возвращаем null
 // (файл не переписываем). Оригинал аплоада хранится в assets/portraits/originals/.
@@ -42,7 +49,10 @@ export const ATLAS_W = 128;
 export const ATLAS_H = 112;
 
 const KEY_R = 128, KEY_G = 160, KEY_B = 128;
-const HALO_TOL = 62;
+// 🆕 Кайма добирает только настоящий антиалиасинг-ореол, а не тона персонажа.
+const HALO_TOL = 26;
+// 🆕 Не-фоновые пиксель ближе этого к KEY сдвигаются от него (защита от дыр).
+const PROTECT_TOL = 20;
 const MAX_PIXELS = 20_000_000; // выше — не трогаем, чтобы не съесть память
 
 const PORTRAITS_DIR = getPathWithinServer("assets/portraits");
@@ -59,6 +69,7 @@ export interface OptimizeResult {
   format: string;
   paletteSize: number | null;
   keyedPixels: number;
+  protectedPixels: number;
   background: { r: number; g: number; b: number } | null;
   pixelsChanged: boolean;
 }
@@ -116,6 +127,10 @@ function readRgba(img: Image): Rgba {
   return { data, w, h };
 }
 
+function clamp255(v: number): number {
+  return v < 0 ? 0 : v > 255 ? 255 : v;
+}
+
 // ------------------------------------------------------- background keying
 function near(r: number, g: number, b: number, bg: { r: number; g: number; b: number }, tol: number): boolean {
   return Math.abs(r - bg.r) <= tol && Math.abs(g - bg.g) <= tol && Math.abs(b - bg.b) <= tol;
@@ -159,16 +174,19 @@ function detectBackground(src: Rgba): { bg: { r: number; g: number; b: number } 
     if (!near(data[i], data[i + 1], data[i + 2], bg, 90)) continue;
     spread = Math.max(spread, Math.abs(data[i] - bg.r), Math.abs(data[i + 1] - bg.g), Math.abs(data[i + 2] - bg.b));
   }
-  const tol = Math.max(24, Math.min(60, Math.round(spread + 8)));
+  // 🆕 Узкий допуск: фон плоский, а тона персонажа (лайм/олива) должны остаться
+  // за пределами flood. Прежние 24…60 протекали сквозь них → дыры в теле.
+  const tol = Math.max(6, Math.min(14, Math.round(spread + 4)));
   return { bg, tol };
 }
 
 /**
  * Фон → точный COLORKEY. Заливка ТОЛЬКО связной с краем области, поэтому
- * зелёная кожа орка внутри персонажа не исчезает. Кайма добирает ореол
- * от антиалиасинга; число проходов зависит от разрешения.
+ * зелёная кожа орка внутри персонажа не исчезает. Кайма (1 проход, узкий tol)
+ * добирает ореол от антиалиасинга. Затем — защита персонажа: не-фоновые
+ * пиксели около KEY сдвигаются от него.
  */
-function keyBackground(img: Rgba, bg: { r: number; g: number; b: number }, tol: number): number {
+function keyBackground(img: Rgba, bg: { r: number; g: number; b: number }, tol: number): { keyed: number; protected: number } {
   const { data, w, h } = img;
   const total = w * h;
   const keyed = new Uint8Array(total);
@@ -195,23 +213,20 @@ function keyBackground(img: Rgba, bg: { r: number; g: number; b: number }, tol: 
     if (y < h - 1) push(p + w);
   }
 
-  const passes = Math.max(2, Math.min(8, Math.round(Math.max(w, h) / 200)));
-  for (let pass = 0; pass < passes; pass++) {
-    const extra: number[] = [];
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const p = y * w + x;
-        if (keyed[p]) continue;
-        const touching = (x > 0 && keyed[p - 1]) || (x < w - 1 && keyed[p + 1]) ||
-          (y > 0 && keyed[p - w]) || (y < h - 1 && keyed[p + w]);
-        if (!touching) continue;
-        const i = p * 4;
-        if (data[i + 3] < 128 || near(data[i], data[i + 1], data[i + 2], bg, HALO_TOL)) extra.push(p);
-      }
+  // 🆕 Один проход каймы с узким допуском — только настоящий ореол.
+  const extra: number[] = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const p = y * w + x;
+      if (keyed[p]) continue;
+      const touching = (x > 0 && keyed[p - 1]) || (x < w - 1 && keyed[p + 1]) ||
+        (y > 0 && keyed[p - w]) || (y < h - 1 && keyed[p + w]);
+      if (!touching) continue;
+      const i = p * 4;
+      if (data[i + 3] < 128 || near(data[i], data[i + 1], data[i + 2], bg, HALO_TOL)) extra.push(p);
     }
-    if (!extra.length) break;
-    for (const p of extra) keyed[p] = 1;
   }
+  for (const p of extra) keyed[p] = 1;
 
   let count = 0;
   for (let p = 0; p < total; p++) {
@@ -221,7 +236,26 @@ function keyBackground(img: Rgba, bg: { r: number; g: number; b: number }, tol: 
     data[i] = KEY_R; data[i + 1] = KEY_G; data[i + 2] = KEY_B; data[i + 3] = 255;
     count++;
   }
-  return count;
+
+  // 🆕 Защита персонажа: любой не-фоновый пиксель, лежащий близко к точному
+  // KEY, сдвигается ОТ него (≥ PROTECT_TOL+8). Иначе exact-colorkey движка или
+  // его flood сделали бы в этом месте прозрачную дыру.
+  let protectedCount = 0;
+  for (let p = 0; p < total; p++) {
+    if (keyed[p]) continue;
+    const i = p * 4;
+    if (data[i + 3] < 128) continue;
+    const dr = data[i] - KEY_R, dg = data[i + 1] - KEY_G, db = data[i + 2] - KEY_B;
+    const dist = Math.max(Math.abs(dr), Math.abs(dg), Math.abs(db));
+    if (dist > PROTECT_TOL) continue;
+    const need = PROTECT_TOL + 8 - dist;
+    data[i] = clamp255(data[i] + (dr > 0 ? need : -need));
+    data[i + 1] = clamp255(data[i + 1] + (dg > 0 ? need : -need));
+    data[i + 2] = clamp255(data[i + 2] + (db > 0 ? need : -need));
+    protectedCount++;
+  }
+
+  return { keyed: count, protected: protectedCount };
 }
 
 // ------------------------------------------------------------- representation
@@ -469,14 +503,17 @@ export async function optimizePortraitPng(
     const before = new Uint8Array(src.data); // копия для сравнения пикселей
 
     let keyedPixels = 0;
+    let protectedPixels = 0;
     let background: { r: number; g: number; b: number } | null = null;
     if (wantKey) {
       const det = detectBackground(src);
       const bg = det.bg ?? { r: KEY_R, g: KEY_G, b: KEY_B };
       background = det.bg;
-      keyedPixels = keyBackground(src, bg, det.bg ? det.tol : 8);
+      const kr = keyBackground(src, bg, det.bg ? det.tol : 8);
+      keyedPixels = kr.keyed;
+      protectedPixels = kr.protected;
     }
-    const pixelsChanged = keyedPixels > 0;
+    const pixelsChanged = keyedPixels > 0 || protectedPixels > 0;
 
     const { rep } = analyze(src);
     const encoded = await encodePng(src, rep);
@@ -493,6 +530,7 @@ export async function optimizePortraitPng(
       format: formatLabel(rep),
       paletteSize: rep.kind === "indexed" ? rep.palette.length : null,
       keyedPixels,
+      protectedPixels,
       background,
       pixelsChanged,
     };
@@ -513,7 +551,10 @@ export function optimizeNote(r: OptimizeResult): string {
   const key = r.keyedPixels > 0
     ? ` Background ${r.background ? `rgb(${r.background.r},${r.background.g},${r.background.b})` : "alpha"} keyed to #80A080 (${r.keyedPixels.toLocaleString("en-US")} px).`
     : "";
-  return `Weight optimized losslessly: ${size}, ${r.format}. Size ${r.width}×${r.height} preserved — no resizing, no quality loss.${key} Untouched upload kept in assets/portraits/originals/.`;
+  const prot = r.protectedPixels > 0
+    ? ` ${r.protectedPixels.toLocaleString("en-US")} character pixel(s) nudged away from the key color (no transparent holes).`
+    : "";
+  return `Weight optimized losslessly: ${size}, ${r.format}. Size ${r.width}×${r.height} preserved — no resizing, no quality loss.${key}${prot} Untouched upload kept in assets/portraits/originals/.`;
 }
 
 /** Сохраняет нетронутый аплоад (для восстановления/повторной оптимизации). */
@@ -541,7 +582,7 @@ export async function readOriginalPortrait(name: string): Promise<Uint8Array | n
 
 // ============================================================================
 // CLI: привести всю библиотеку в порядок. Если в originals/ лежит аплоад —
-// берём ЕГО (это отменяет прежнийdestructive-ресайз в 96×80) и сжимаем lossless.
+// берём ЕГО (это отменяет прежний destructive-ресайз в 96×80) и сжимаем lossless.
 // ============================================================================
 if (import.meta.main) {
   const args = Deno.args.filter((a) => !a.startsWith("--"));
@@ -607,6 +648,7 @@ if (import.meta.main) {
       `[portrait-optimize] ${name}: ${res.width}×${res.height} ${res.format}, ` +
       `${(res.beforeBytes / 1024).toFixed(0)} KB → ${(res.afterBytes / 1024).toFixed(0)} KB` +
       (res.keyedPixels ? `, bg keyed ${res.keyedPixels} px` : "") +
+      (res.protectedPixels ? `, protected ${res.protectedPixels} px` : "") +
       (synced.length ? ` (refreshed in ${synced.length} project(s))` : ""),
     );
   }

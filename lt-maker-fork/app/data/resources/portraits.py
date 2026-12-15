@@ -29,9 +29,15 @@ from app.utilities.data import Prefab
 #   • даунскейл smoothscale (усреднение площадей), не nearest;
 #   • пустые поля обрезаются по ink-bbox;
 #   • фон → ТОЧНЫЙ COLORKEY flood-fill'ом ОТ КРАЕВ (внутренняя зелёная кожа
-#     не задевается) + проходы по кайме;
+#     не задевается) + 1 проход по кайме;
 #   • мини/чиби — через alpha и ЖЁСТКИЙ ПОРОГ, чтобы повторное масштабирование
 #     не давало дрейф ±1 и не ломало colorkey.
+#
+# 🆕 COLOR-KEY SAFETY (фикс «дыр в теле»): допуски flood/каймы снижены
+# (BG_TOL 30→14, HALO_TOL 62→26, HALO_PASSES 2→1), а после заливки не-ключевые
+# пиксели, лежащие близко к COLORKEY (в т.ч. артефакты усреднения smoothscale,
+# случайно попавшие в точный KEY), сдвигаются ОТ него — прозрачных дыр в
+# персонаже не остаётся.
 #
 # Файл на диске и формат portraits.json не меняются.
 # ============================================================================
@@ -44,9 +50,10 @@ MINI_POS = (96, 0)
 BLINK_SLOTS = ((96, 48), (96, 64))
 MOUTH_SLOTS = ((0, 80), (32, 80), (64, 80), (0, 96), (32, 96), (64, 96), (96, 80))
 
-BG_TOL = 30
-HALO_TOL = 62
-HALO_PASSES = 2
+BG_TOL = 14
+HALO_TOL = 26
+HALO_PASSES = 1
+PROTECT_TOL = 18
 HEAD_CROP_SIDE = 48
 ALPHA_CUTOFF = 128
 FALLBACK_TOL = 26
@@ -192,6 +199,32 @@ def _key_background(surf, bg):
     for x in range(w):
       if row[x]:
         surf.set_at((x, y), COLORKEY)
+
+  # 🆕 Защита персонажа: не-ключевые пиксели около COLORKEY (включая точные
+  # попадания от усреднения smoothscale) сдвигаются ОТ него, чтобы colorkey не
+  # сделал в персонаже прозрачную дыру.
+  for y in range(h):
+    row = keyed[y]
+    for x in range(w):
+      if row[x]:
+        continue
+      try:
+        c = surf.get_at((x, y))
+      except Exception:
+        continue
+      if c[3] < 128:
+        continue
+      dr = c[0] - COLORKEY[0]
+      dg = c[1] - COLORKEY[1]
+      db = c[2] - COLORKEY[2]
+      dist = max(abs(dr), abs(dg), abs(db))
+      if dist > PROTECT_TOL:
+        continue
+      need = PROTECT_TOL + 8 - dist
+      nr = min(255, max(0, c[0] + (need if dr > 0 else -need)))
+      ng = min(255, max(0, c[1] + (need if dg > 0 else -need)))
+      nb = min(255, max(0, c[2] + (need if db > 0 else -need)))
+      surf.set_at((x, y), (nr, ng, nb, 255))
 
 
 def _snap_background(surf, bg, tol: int):

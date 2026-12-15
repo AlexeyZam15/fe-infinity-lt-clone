@@ -25,7 +25,7 @@
 | `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json (UI + ENGINE_UI_STRINGS + overrides) + 🆕 лор персонажей (`charactersTranslated`) |
 | `GET` | `/portraits/:name?unitNid=X&project=Y.ltproj&v=T` | 🆕 Кроп **только атласа 128×112** → 96×80 с резолвом через units.json **запрошенного проекта** (`project=`); статик отдаётся целиком; поиск PNG: свой проект → библиотека → другие проекты |
 | `GET` | `/portraits/_class.png?klass=X&project=Y.ltproj&v=T` | 🆕 Лицо дженерика: иконка класса из icons80, кроп 80×72 по icon_index (как `icons.py::get_portrait`) |
-| `POST` | `/appearance-dossier` | 🆕 Генерация/возврат досье внешности: `{ gameNid, unitNid, targetLanguage?, force? }` → `{ dossier, dossierTranslated }`; 🆕 портретный промпт содержит каноническую спеку атласа 128×112 + фон #80A080; идемпотентно по языку |
+| `POST` | `/appearance-dossier` | 🆕 Генерация/возврат досье внешности: `{ gameNid, unitNid, targetLanguage?, force? }` → `{ dossier, dossierTranslated }`; 🆕 portraitPrompt пересобирается детерминированно (без LLM) и persist'ится при каждом обращении; идемпотентно по языку |
 
 ### Portrait Manager
 
@@ -40,6 +40,8 @@
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа**; статик — целиком (сетка/досье) |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell, старт в папке портретов) → `{ canceled, filePath, fileName, base64 }`; `?probe=1` — готовность без диалога; busy → 409; non-Windows → `{ unsupported:true }` |
 | `POST` | `/portrait-manager/assign` | 🆕 Назначение юниту: `{ directory, gameNid, unitNid, portraitName }` → копия PNG в проект + portraits.json (offsets) + units.json (`portrait_nid`) + БД (characters, usedPortraits) |
+| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки портрета: `{ gameNid, unitNid }` → промпт строится СЕРВЕРОМ (`buildPortraitPrompt` из досье + tone, без LLM и без доверия клиентскому промпту) → прокси :5000 `/v1/images/generations` (Qwen в браузере) → сырой PNG (без кропа 240×160) → `{ success, imageBase64, width, height }`. Дедуп: повторный POST при running-job → `{ success:true, running:true }` (второй запрос в Qwen не шлётся). Ошибки прокси маппятся в понятные тексты (wrong model / busy / quota / browser not ready) |
+| `GET` | `/portrait-manager/generate-result?gameNid&unitNid` | 🆕 Статус и результат генерации: `{ success, status: "idle"\|"running"\|"done"\|"error", imageBase64?, width?, height?, error? }`. Читает job-кэш (memory), при отсутствии — дисковый кэш `data/generated-portraits/<game>__<unit>.png/.json`. Используется модалкой для восстановления превью/спиннера после закрытия карточки и после рестарта сервера |
 
 ### Portrait Live Refresh
 
@@ -93,50 +95,51 @@
 ```text
 === ФАЗА 1: _runGameCreationPipeline (автоматически, server/routes/create-game.ts) ===
 0. INITIALIZE_PROJECT      → initialize-project.ts
-   └─ slug/NID/путь из originalTitle; title (переведённый) — отображаемое имя
-   └─ insertGame(partialGame) с chapters: [], characters: []
+└─ slug/NID/путь из originalTitle; title (переведённый) — отображаемое имя
+└─ insertGame(partialGame) с chapters: [], characters: []
 1. CREATE_WORLD            → gen-world-summary.ts
-   └─ worldDescription = narrativeOverview?.trim() || description
-   └─ checkpoint: game.worldSummary (+ *_translated)
+└─ worldDescription = narrativeOverview?.trim() || description
+└─ checkpoint: game.worldSummary (+ *_translated)
 2. SELECT_MUSIC            → (UI-шаг)
 3. DESIGN_WORLD_MAP        → choose-top-level-music.ts
-   └─ checkpoint: game.previousChapterMusic = [topLevelMusics]
+└─ checkpoint: game.previousChapterMusic = [topLevelMusics]
 4. GENERATE_STORYLINE      → gen-initial-game-idea.ts
-   ├─ narrativeOverview = PRIMARY BLUEPRINT + CAST CONTRACT + STAGE PLAN
-   ├─ 🆕 Валидатор validateInitialCast с ретраями (MAX_ATTEMPTS=3)
-   └─ 🆕 Нормализация: дедуп по имени + снятие 'boss' с ростера
-   └─ checkpoint: game.initialGameIdea (+ *_translated)
+├─ narrativeOverview = PRIMARY BLUEPRINT + CAST CONTRACT + STAGE PLAN
+├─ 🆕 Валидатор validateInitialCast с ретраями
+└─ 🆕 Нормализация: дедуп по имени + снятие 'boss' с ростера
+└─ checkpoint: game.initialGameIdea (+ *_translated)
 5. SETUP_CONDITIONS        → пауза 1s
 6. CREATE_TITLE_IMAGE      → gen-and-save-title-image.ts / saveDefaultTitleImage
-   └─ ⚠️ handleCreateGame принудительно ставит body.generateCustomImage = false → всегда default-обложка
+└─ ⚠️ handleCreateGame принудительно ставит body.generateCustomImage = false → всегда default-обложка
 7. FINALIZE                → insertGame(updatedGame)
-   └─ chapters: [], characters: [] — пролога НЕТ
-   └─ runGame НЕ запускается; прогресс удаляется через 5s
+└─ chapters: [], characters: [] — пролога НЕТ
+└─ runGame НЕ запускается; прогресс удаляется через 5s
 === ФАЗА 2: пользователь жмёт "Generate Prologue" ===
 8. POST /draft-chapter-idea  → genChapterIdea (1 LLM-вызов, chapterNumber = 0)
-   ├─ 🆕 Campaign blueprint из narrativeOverview
-   ├─ 🆕 Чек-лист conceptBeats + battleBeats + policies
-   ├─ 🆕 4 валидатора с ретраями
-   └─ 🆕 saveApprovedDraft (полная ChapterIdea + narrativeOverview)
-   └─ formatDraftText рендерит: Campaign Stage / Intro / Battle / In-Battle Moments / Initiation Trial /
-      Boss / Enemy Faction / New Playable / Non-Battle / Outro / Cast Role Corrections / Chapter Rules /
-      Concept Coverage / End of Chapter Choice
-   └─ { draftText, draftTextOriginal, chapterNumber } → ChapterPromptDialog (фаза review)
+├─ 🆕 Campaign blueprint из narrativeOverview
+├─ 🆕 Чек-лист conceptBeats + battleBeats + policies
+├─ 🆕 4 валидатора с ретраями
+└─ 🆕 saveApprovedDraft (полная ChapterIdea + narrativeOverview)
+└─ formatDraftText рендерит: Campaign Stage / Intro / Battle / In-Battle Moments / Initiation Trial /
+Boss / Enemy Faction / New Playable / Non-Battle / Outro / Cast Role Corrections / Chapter Rules /
+Concept Coverage / End of Chapter Choice
+└─ { draftText, draftTextOriginal, chapterNumber } → ChapterPromptDialog (фаза review)
 9. POST /generate-next-chapter → createNextChapter
-   ├─ 🆕 resolveApprovedIdea — использует утверждённый ChapterIdea ЦЕЛИКОМ (без второго LLM)
-   ├─ runWithLlmCacheContext → genChapter:
-   │   ├─ 🆕 reconcileRoster (castOverrides + детермин. снятие 'boss')
-   │   ├─ createUnitDatas (с loadoutPolicy + дедуп)
-   │   ├─ batchGenerateNarrativeEvents (с battleBeatConversations)
-   │   └─ buildEvents (victoryCondition + battleBeatEvents + экономика под концепт + безоружный старт)
-   ├─ 🆕 attachAppearanceDossiers (досье внешности новых персонажей, 🆕 с PORTRAIT_ATLAS_LAYOUT_SPEC в промпте)
-   ├─ savePendingChapter
-   ├─ перевод событий + лора персонажей
-   ├─ writeChapter: appendParty + appendLevel + appendEvents + assertLevelIntegrity
-   ├─ writeStubChapter(1)
-   ├─ 🆕 mergeCharacters (по nid, не конкатенация)
-   └─ clearLlmCacheNamespace + clearApprovedDraft (успех) / сохранение кэша (ошибка)
-   └─ runGame(project) ← автозапуск только для пролога
+├─ 🆕 resolveApprovedIdea — использует утверждённый ChapterIdea ЦЕЛИКОМ (без второго LLM)
+├─ runWithLlmCacheContext → genChapter:
+│   ├─ 🆕 reconcileRoster (castOverrides + детермин. снятие 'boss')
+│   ├─ createUnitDatas (с loadoutPolicy + дедуп)
+│   ├─ batchGenerateNarrativeEvents (с battleBeatConversations)
+│   └─ buildEvents (victoryCondition + battleBeatEvents + экономика под концепт + безоружный старт)
+├─ 🆕 attachAppearanceDossiers (досье внешности новых персонажей; 🆕 portraitPrompt собирается
+│   детерминированно из полей + tone, без LLM и без спеки атласа)
+├─ savePendingChapter
+├─ перевод событий + лора персонажей
+├─ writeChapter: appendParty + appendLevel + appendEvents + assertLevelIntegrity
+├─ writeStubChapter(1)
+├─ 🆕 mergeCharacters (по nid, не конкатенация)
+└─ clearLlmCacheNamespace + clearApprovedDraft (успех) / сохранение кэша (ошибка)
+└─ runGame(project) ← автозапуск только для пролога
 ```
 
 **Resume:** `handleResumeGame` собирает `resumeData` из `worldSummary`, `initialGameIdea`,
@@ -221,7 +224,7 @@
 
 - Фидбек применяется поверх концепта и структуры прошлого драфта, всё хорошее сохраняется.
 - Типовые правки: «больше деталей о X», «убрать Y», «заменить Z на W», «больше экрана персонажу A»,
-  «сделать босса опаснее», «смягчить жестокость».
+  «смягчить жестокость».
 - В выводе запрещено упоминать «per your feedback».
 
 ### Линейность главы
@@ -245,7 +248,7 @@
 | UI-строки движка | `translate-locale.ts` + `ENGINE_UI_STRINGS` | `translations.json` (ключ = английская строка,
 значение = перевод); overrides для коротких меток поверх спрайтов |
 | 🆕 Досье внешности | `gen-appearance-dossier.ts` | `appearanceDossier_translated` + `appearanceDossier_lang`; 🆕
-PORTRAIT_ATLAS_LAYOUT_SPEC дописывается к `portraitPrompt` **после** перевода (координаты остаются EN-каноном) |
+переводятся только 11 визуальных полей — `portraitPrompt` НЕ переводится (детерминированный EN-канон) |
 `shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
 Правила `displayTranslation`:
 
@@ -258,7 +261,7 @@ PORTRAIT_ATLAS_LAYOUT_SPEC дописывается к `portraitPrompt` **пос
 - Канонические английские поля — источник правды; перевод только для отображения.
 - Нет канонического опционального поля → нет и перевода.
   Перевод событий в `create-next-chapter.ts` **нефатален**: при ошибке пайплайн продолжается на английском. Извлекаются
-  строки из `speak;`, `message;`, `choice;` (порядок: `displayText`, затем опции), `take()` подставляет оригинал, если
+  строки из `speak;`, `message;`, `choice;` (порядок: `displayText`, затем опции). `take()` подставляет оригинал, если
   перевода не хватает.
 
 ---
@@ -280,12 +283,12 @@ PORTRAIT_ATLAS_LAYOUT_SPEC дописывается к `portraitPrompt` **пос
 ├── createUnitDatas-<sha256>.json
 ├── chooseMapAndMusic-<sha256>.json
 ├── batchGenerateNarrativeEvents-<sha256>.json
-├── 🆕 genAppearanceDossier-<sha256>.json
+├── 🆕 genAppearanceDossier-<sha256>.json   (11 визуальных полей; промпт дописывается поверх кэша)
 └── ...
 interface LlmCacheContext {
-  gameNid: string;
-  chapterNumber: number;
-  promptKey: string;   // включает линейность главы
+gameNid: string;
+chapterNumber: number;
+promptKey: string;   // включает линейность главы
 }
 ```
 
@@ -322,7 +325,7 @@ interface LlmCacheContext {
 ```text
 📁 server/data/pending-chapters/<gameNid>.json   (не-word символы в nid → "_")
 interface PendingChapter {
-  gameNid, chapterNumber, chapterPrompt (trim), result: GenChapterResult, savedAt
+gameNid, chapterNumber, chapterPrompt (trim), result: GenChapterResult, savedAt
 }
 ```
 
@@ -331,11 +334,11 @@ interface PendingChapter {
 ```text
 📁 server/data/approved-drafts/<project>-<chapter>.json
 interface ApprovedDraft {
-  projectName, chapterNumber,
-  idea: ChapterIdea,             // 🆕 полная структура (не только текст)
-  draftTextOriginal, draftText,  // то, что видел пользователь
-  narrativeOverview,             // 🆕 концепт кампании (для fallback)
-  savedAt
+projectName, chapterNumber,
+idea: ChapterIdea,             // 🆕 полная структура (не только текст)
+draftTextOriginal, draftText,  // то, что видел пользователь
+narrativeOverview,             // 🆕 концепт кампании (для fallback)
+savedAt
 }
 TTL = 24 часа. Если blueprint не менялся — gen-chapter использует idea как есть.
 ```
@@ -430,8 +433,8 @@ Zod `.optional()` принимает undefined/отсутствие ключа, 
    Идентичный параллельный вызов присоединяется к уже летящему промису — второго HTTP-запроса нет. Запись живёт
    только до settle (утечки памяти нет); последовательные повторы внутри генерации гасит дисковый per-call кэш.
    Лог: `Identical call already in flight — joining it instead of a new LLM request`.
-3. **Правила RESPONSE FORMAT:** (4) опциональные поля без значения — ОПУСКАТЬ, не занулять (null только там, где
-   схема явно разрешает); (5) обязательные ключи не опускать, пустой обязательный массив = `[]`.
+3. **Правила RESPONSE FORMAT:** (4) опциональные поля без значения — ОПУСКАТЬ, не занулять (null только там,
+   где схема явно разрешает); (5) обязательные ключи не опускать, пустой обязательный массив = `[]`.
    В нормальном случае — **1 запрос на тип** (схема принимает ответ сразу); ретраи остаются только на реальную
    ошибку и теперь лечат её, а не дублируют.
 
@@ -447,9 +450,9 @@ Zod `.optional()` принимает undefined/отсутствие ключа, 
 GEN_STEP_TO_UI = { 0:4, 1:5, 2:6, 3:11, 4:14, 5:16, 6:16 }
 // Долгие фазы: медленно двигаем этапы, чтобы UI жил
 GEN_HEARTBEAT = {
-  2: { start: 6,  end: 10, everyMs: 25000 },
-  3: { start: 11, end: 13, everyMs: 10000 },
-  4: { start: 14, end: 15, everyMs: 10000 },
+2: { start: 6,  end: 10, everyMs: 25000 },
+3: { start: 11, end: 13, everyMs: 10000 },
+4: { start: 14, end: 15, everyMs: 10000 },
 }
 ```
 
@@ -477,26 +480,26 @@ instead of starting over»*.
 
 ```json
 {
-  "nid": "orc-warlord-cycle",
-  "title": "Цикл Орочьего Варлорда",
-  "originalTitle": "Orc Warlord Cycle",
-  "directory": "_orc-warlord-cycle.ltproj",
-  "description": "A comedic tactical RPG set in the Warhammer 40k wilderness...",
-  "narrativeOverview": "История рассказывает о карьерном пути орка...",
-  "tone": "Comedic, Epic Adventure, Wilderness",
-  "chapters": [],
-  "characters": [],
-  "usedPortraits": [],
-  "deadCharacters": [],
-  "worldSummary": { "worldName": "...", "description": "...", "worldName_translated": "...", "description_translated": "..." },
-  "initialGameIdea": { "backstory": "...", "backstory_translated": "...", "characterIdeas": [], "plotDirections": [], "plotDirections_translated": [], "additionalNotes": "...", "additionalNotes_translated": "..." },
-  "previousChapterMusic": [["memories-of-green", "..."]],
-  "createdAt": "2026-12-07T10:00:00Z"
+"nid": "orc-warlord-cycle",
+"title": "Цикл Орочьего Варлорда",
+"originalTitle": "Orc Warlord Cycle",
+"directory": "_orc-warlord-cycle.ltproj",
+"description": "A comedic tactical RPG set in the Warhammer 40k wilderness...",
+"narrativeOverview": "История рассказывает о карьерном пути орка...",
+"tone": "Comedic, Epic Adventure, Wilderness",
+"chapters": [],
+"characters": [],
+"usedPortraits": [],
+"deadCharacters": [],
+"worldSummary": { "worldName": "...", "description": "...", "worldName_translated": "...", "description_translated": "..." },
+"initialGameIdea": { "backstory": "...", "backstory_translated": "...", "characterIdeas": [], "plotDirections": [], "plotDirections_translated": [], "additionalNotes": "..." },
+"previousChapterMusic": [["memories-of-green", "..."]],
+"createdAt": "2026-12-07T10:00:00Z"
 }
 ```
 
 **`narrativeOverview`:** полный концепт от пользователя; источник правды для `genWorldSummary` и `genInitialGameIdea`;
-🆕 передаётся как **постоянный blueprint кампании** в `genChapterIdea` — разбивается на нумерованные этапы и
+🆕 передаётся как **постоянный blueprint кампании** в `genChapterIdea` — разбивается на нумерированные этапы и
 используется для автоматической нарезки глав. Показывается на `GameDetailPage` в блоке «Story Overview»;
 TEXT-колонка `narrative_overview`.
 **`nid` vs `title`:** `nid`/`directory` строятся из `originalTitle` через `sluggify()`; `title` — на языке пользователя.
@@ -515,6 +518,9 @@ TEXT-колонка `narrative_overview`.
   `units.json` после переназначения портрета/класса в редакторе. Отображение лечится гидратацией через `/game-roster`
   (БД не перезаписывается гидратацией — она остаётся каноном для генерации следующих глав).
   🆕 Каждый персонаж также несёт: `characterIdea_translated` (+ `_lang`), `appearanceDossier` (+ `_translated`, `_lang`).
+  🆕 **`appearanceDossier.portraitPrompt` НЕ является источником правды**: он пересобирается детерминированно
+  (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения (атлас-спека) никогда
+  не попадают ни в UI, ни в генерацию изображений.
   **`/portrait-manager/assign` обновляет БД сам** (portrait_nid + portraitMetadata + usedPortraits).
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
   (в selection-режиме менеджер делает его сам сразу после rename); отображение на сайте корректно сразу,
@@ -529,264 +535,266 @@ TEXT-колонка `narrative_overview`.
 ```typescript
 // server/ai/types/world-summary.ts
 interface WorldSummary {
-  worldName: string;
-  description: string;
-  worldName_translated?: string;      // display-only
-  description_translated?: string;    // display-only
+worldName: string;
+description: string;
+worldName_translated?: string;      // display-only
+description_translated?: string;    // display-only
 }
 // server/ai/types/initial-game-idea.ts (zod, characterIdeas.min(3))
 interface InitialGameIdea {
-  backstory: string;
-  backstory_translated?: string;
-  characterIdeas: CharacterIdea[];    // 🆕 4-7, ОБЯЗАТЕЛЬНО с 'ally', БЕЗ 'boss'
-  plotDirections: string[];
-  plotDirections_translated?: string[];
-  additionalNotes?: string;
-  additionalNotes_translated?: string;
+backstory: string;
+backstory_translated?: string;
+characterIdeas: CharacterIdea[];    // 🆕 4-7, ОБЯЗАТЕЛЬНО с 'ally', БЕЗ 'boss'
+plotDirections: string[];
+plotDirections_translated?: string[];
+additionalNotes?: string;
+additionalNotes_translated?: string;
 }
 // server/ai/types/chapter-idea.ts
 interface ConceptBeat {
-  beat: string;                                              // Атомарное требование
-  kind: "scene" | "character" | "mechanic" | "setting" | "reward" | "tone";
-  where: "intro" | "battle" | "outro" | "battleBeat" | "cast" | "initiationTrial";
-  status: "covered" | "adapted" | "dropped";
-  note?: string;                                             // Причина для adapted/dropped
+beat: string;                                              // Атомарное требование
+kind: "scene" | "character" | "mechanic" | "setting" | "reward" | "tone";
+where: "intro" | "battle" | "outro" | "battleBeat" | "cast" | "initiationTrial";
+status: "covered" | "adapted" | "dropped";
+note?: string;                                             // Причина для adapted/dropped
 }
 interface BattleBeat {
-  nid: string;                                               // e.g. "first_trophy"
-  when: "battle_start" | "turn" | "after_combat" | "enemy_death";
-  turn?: number;                                             // только при when="turn"
-  participants: string[];                                    // firstNames
-  scene: string;                                             // 1-3 предложения
-  itemAction?: "none" | "give" | "take";
-  itemNid?: string;                                          // Ванильный FE8 nid
-  itemOwner?: string;                                        // Кто получает/теряет
+nid: string;                                               // e.g. "first_trophy"
+when: "battle_start" | "turn" | "after_combat" | "enemy_death";
+turn?: number;                                             // только при when="turn"
+participants: string[];                                    // firstNames
+scene: string;                                             // 1-3 предложения
+itemAction?: "none" | "give" | "take";
+itemNid?: string;                                          // Ванильный FE8 nid
+itemOwner?: string;                                        // Кто получает/теряет
 }
 interface InitiationTrial {
-  mentorFirstName: string;                                   // Дружественный NPC
-  description: string;
-  where: "intro" | "battle" | "outro";
-  outcome: string;
+mentorFirstName: string;                                   // Дружественный NPC
+description: string;
+where: "intro" | "battle" | "outro";
+outcome: string;
 }
 interface CastOverride {
-  firstName: string;                                         // Из initial roster
-  firstSeenAs: FirstSeenAs;
-  reason: string;
+firstName: string;                                         // Из initial roster
+firstSeenAs: FirstSeenAs;
+reason: string;
 }
 interface LoadoutPolicy {
-  weaponlessStart?: string[];                                // firstNames без оружия
-  scavengeWeaponInBattle?: boolean;
+weaponlessStart?: string[];                                // firstNames без оружия
+scavengeWeaponInBattle?: boolean;
 }
 interface EconomyPolicy {
-  currency?: "gold" | "teeth" | "none";
-  grantMoney?: number;
-  openMarket?: boolean;
-  convoy?: boolean;
+currency?: "gold" | "teeth" | "none";
+grantMoney?: number;
+openMarket?: boolean;
+convoy?: boolean;
 }
 type VictoryCondition = "defeat_boss" | "rout_all_enemies" | "survive_turns" |
-                        "protect_unit" | "seize_tile" | "reach_tile";
+"protect_unit" | "seize_tile" | "reach_tile";
 interface ChapterIdea {
-  title: string; intro: string; battle: string; outro: string;
-  boss: CharacterIdea;                       // firstSeenAs='boss'
-  newPlayableUnits?: CharacterIdea[];
-  newNonBattleCharacters?: CharacterIdea[];
-  enemyFaction: EnemyFaction;                // nid, name, desc, icon_nid
-  endOfChapterChoice?: { displayText: string; options: string[] };
-  // 🆕 Верность концепту
-  conceptBeats?: ConceptBeat[];
-  battleBeats?: BattleBeat[];
-  initiationTrial?: InitiationTrial;
-  castOverrides?: CastOverride[];
-  campaignStageIndexes?: number[];
-  victoryCondition?: VictoryCondition;
-  surviveTurns?: number;
-  loadoutPolicy?: LoadoutPolicy;
-  economyPolicy?: EconomyPolicy;
-  // 🆕 Display-only перевод
-  displayTranslation?: ChapterDisplayTranslation;
+title: string; intro: string; battle: string; outro: string;
+boss: CharacterIdea;                       // firstSeenAs='boss'
+newPlayableUnits?: CharacterIdea[];
+newNonBattleCharacters?: CharacterIdea[];
+enemyFaction: EnemyFaction;                // nid, name, desc, icon_nid
+endOfChapterChoice?: { displayText: string; options: string[] };
+// 🆕 Верность концепту
+conceptBeats?: ConceptBeat[];
+battleBeats?: BattleBeat[];
+initiationTrial?: InitiationTrial;
+castOverrides?: CastOverride[];
+campaignStageIndexes?: number[];
+victoryCondition?: VictoryCondition;
+surviveTurns?: number;
+loadoutPolicy?: LoadoutPolicy;
+economyPolicy?: EconomyPolicy;
+// 🆕 Display-only перевод
+displayTranslation?: ChapterDisplayTranslation;
 }
 // ChapterIdeaWithTranslationSchema = ChapterIdeaSchema.extend({ displayTranslation: ...optional() })
 interface ChapterDisplayTranslation {
-  title: string; intro: string; battle: string; outro: string;
-  boss?: { role?: string; personality?: string };
-  enemyFaction?: { name?: string; desc?: string };
-  newPlayableUnits?: { firstName: string; role?: string; personality?: string }[];
-  newNonBattleCharacters?: { firstName: string; role?: string }[];
-  endOfChapterChoice?: { displayText: string; options: string[] };
-  // 🆕 Новые блоки переводятся в том же объекте
-  battleBeats?: { nid: string; scene: string }[];
-  initiationTrial?: { description: string; outcome: string };
-  castOverrides?: { firstName: string; reason: string }[];
-  conceptBeats?: { beat: string; note?: string }[];
+title: string; intro: string; battle: string; outro: string;
+boss?: { role?: string; personality?: string };
+enemyFaction?: { name?: string; desc?: string };
+newPlayableUnits?: { firstName: string; role?: string; personality?: string }[];
+newNonBattleCharacters?: { firstName: string; role?: string }[];
+endOfChapterChoice?: { displayText: string; options: string[] };
+// 🆕 Новые блоки переводятся в том же объекте
+battleBeats?: { nid: string; scene: string }[];
+initiationTrial?: { description: string; outcome: string };
+castOverrides?: { firstName: string; reason: string }[];
+conceptBeats?: { beat: string; note?: string }[];
 }
 // server/ai/gen-chapter-idea.ts — параметры
 genChapterIdea({
-  worldSummary, chapterNumber, tone,
-  initialGameIdea?, previousChapterIdeas?, allDeadCharacters?, newlyDeadThisChapter?,
-  choiceQuestion?, playerChoice?,
-  chapterPrompt?,      // PRIMARY BLUEPRINT от пользователя
-  targetLanguage?,     // включает displayTranslation
-  feedback?,           // правки для re-draft
-  nonlinear?,          // линейность главы
-  narrativeOverview?,  // 🆕 CAMPAIGN BLUEPRINT (автоматически из game.narrativeOverview)
+worldSummary, chapterNumber, tone,
+initialGameIdea?, previousChapterIdeas?, allDeadCharacters?, newlyDeadThisChapter?,
+choiceQuestion?, playerChoice?,
+chapterPrompt?,      // PRIMARY BLUEPRINT от пользователя
+targetLanguage?,     // включает displayTranslation
+feedback?,           // правки для re-draft
+nonlinear?,          // линейность главы
+narrativeOverview?,  // 🆕 CAMPAIGN BLUEPRINT (автоматически из game.narrativeOverview)
 }): Promise<ChapterIdea>
 // server/ai/gen-chapter/types.ts
 interface GenChapterParams {
-  projectNameEndingInDotLtProj?: string;  // для resolveKlassNid
-  worldSummary; initialGameIdea; tone; chapterNumber;
-  usedPortraitsSoFar?; existingCharacters?; existingChapters?;
-  allDeadCharacters?; newlyDeadThisChapter?;
-  choiceQuestion?; playerChoice?;
-  onProgress?; previousChapterMusic?;
-  chapterPrompt?;
-  nonlinear?: boolean;
-  approvedIdea?: ChapterIdea;             // 🆕 утверждённый драфт (явный обход store)
+projectNameEndingInDotLtProj?: string;  // для resolveKlassNid
+worldSummary; initialGameIdea; tone; chapterNumber;
+usedPortraitsSoFar?; existingCharacters?; existingChapters?;
+allDeadCharacters?; newlyDeadThisChapter?;
+choiceQuestion?; playerChoice?;
+onProgress?; previousChapterMusic?;
+chapterPrompt?;
+nonlinear?: boolean;
+approvedIdea?: ChapterIdea;             // 🆕 утверждённый драфт (явный обход store)
 }
 interface GenChapterResult { chapter: Chapter; usedPortraits: string[]; musicToCopy: string[] }
 // server/ai/lib/llm-call-cache.ts
 interface LlmCacheContext {
-  gameNid: string;
-  chapterNumber: number;
-  promptKey: string;   // trim(chapterPrompt) + [linearity:linear|nonlinear]
+gameNid: string;
+chapterNumber: number;
+promptKey: string;   // trim(chapterPrompt) + [linearity:linear|nonlinear]
 }
 // server/ai/lib/approved-draft-store.ts
 interface ApprovedDraft {
-  projectName: string;
-  chapterNumber: number;
-  idea: ChapterIdea;
-  draftTextOriginal: string;
-  draftText: string;
-  narrativeOverview?: string;            // концепт кампании (для fallback)
-  savedAt: string;
+projectName: string;
+chapterNumber: number;
+idea: ChapterIdea;
+draftTextOriginal: string;
+draftText: string;
+narrativeOverview?: string;            // концепт кампании (для fallback)
+savedAt: string;
 }
 // server/types/portraits/portrait-metadata.ts
 interface PortraitMetadata {
-  originalName: string;
-  gender: "male" | "female";
-  age: "child" | "young adult" | "mature adult" | "elderly";
-  species?: string; skinColor?: string;
-  hairColor: string; eyeColor: string; vibe: string; clothing: string;
-  headgear?: string; facialHair?: string; accessories?: string; distinctiveFeatures?: string;
-  blinkingOffset: [number, number]; smilingOffset: [number, number];
-  staticPortrait?: boolean;              // 🆕 выводится сервером из размера PNG (≠128×112)
+originalName: string;
+gender: "male" | "female";
+age: "child" | "young adult" | "mature adult" | "elderly";
+species?: string; skinColor?: string;
+hairColor: string; eyeColor: string; vibe: string; clothing: string;
+headgear?: string; facialHair?: string; accessories?: string; distinctiveFeatures?: string;
+blinkingOffset: [number, number]; smilingOffset: [number, number];
+staticPortrait?: boolean;              // 🆕 выводится сервером из размера PNG (≠128×112)
 }
 // server/types/character/unit-data.ts
 type WeaponExperience = [boolean, number, number]; // [Usable, Starting Exp, Max Exp=251]
 // Ранги: E=1, D=31, C=71, B=121, A=181, S=251
 interface UnitData {
-  nid: string; name: string; desc: string;
-  variant: string | null;             // null = male, "Female" = female
-  level: number; klass: string; tags: string[];   // Boss tag у боссов
-  bases: StatValues; growths: StatValues;
-  starting_items: [string, boolean][];
-  wexp_gain: Record<string, WeaponExperience>;
-  affinity: Affinity | null;
-  portrait_nid: string;
-  stat_cap_modifiers?: Record<string, number>;
+nid: string; name: string; desc: string;
+variant: string | null;             // null = male, "Female" = female
+level: number; klass: string; tags: string[];   // Boss tag у боссов
+bases: StatValues; growths: StatValues;
+starting_items: [string, boolean][];
+wexp_gain: Record<string, WeaponExperience>;
+affinity: Affinity | null;
+portrait_nid: string;
+stat_cap_modifiers?: Record<string, number>;
 }
 // 🆕 server/ai/types/appearance-dossier.ts
+// LLM-схема = 11 визуальных полей (без portraitPrompt); полный тип добавляет prompt.
 interface AppearanceDossier {
-  summary: string; face: string; build: string; skin: string; hair: string;
-  eyes: string; clothing: string; accessories: string; distinctiveFeatures: string;
-  palette: string; vibe: string; portraitPrompt: string;
+summary: string; face: string; build: string; skin: string; hair: string;
+eyes: string; clothing: string; accessories: string; distinctiveFeatures: string;
+palette: string; vibe: string;
+portraitPrompt: string;             // 🆕 детерминированный (build-portrait-prompt.ts), не от LLM
 }
 // Character (финальный)
 interface Character {
-  characterIdea: CharacterIdea;
-  unitData: UnitData;
-  portraitMetadata: PortraitMetadata;
-  introducedInChapter?: number;
-  characterIdea_translated?: Partial<CharacterIdea>;
-  characterIdea_translated_lang?: string;
-  appearanceDossier?: AppearanceDossier;
-  appearanceDossier_translated?: Partial<AppearanceDossier>;
-  appearanceDossier_lang?: string;
+characterIdea: CharacterIdea;
+unitData: UnitData;
+portraitMetadata: PortraitMetadata;
+introducedInChapter?: number;
+characterIdea_translated?: Partial<CharacterIdea>;
+characterIdea_translated_lang?: string;
+appearanceDossier?: AppearanceDossier;
+appearanceDossier_translated?: Partial<AppearanceDossier>;
+appearanceDossier_lang?: string;
 }
 // client/src/types/game.ts
 interface Game {
-  nid: string; title: string; originalTitle?: string; directory: string;
-  description: string; narrativeOverview?: string; tone: string;
-  chapters: Chapter[]; characters: Character[]; usedPortraits: string[];
-  worldSummary?: WorldSummary;
-  initialGameIdea?: InitialGameIdea;
-  deadCharacters?: DeadCharacterRecord[];
-  previousChapterMusic?: string[][];
+nid: string; title: string; originalTitle?: string; directory: string;
+description: string; narrativeOverview?: string; tone: string;
+chapters: Chapter[]; characters: Character[]; usedPortraits: string[];
+worldSummary?: WorldSummary;
+initialGameIdea?: InitialGameIdea;
+deadCharacters?: DeadCharacterRecord[];
+previousChapterMusic?: string[][];
 }
 // client: CharacterIdea с индексной сигнатурой
 interface CharacterIdea {
-  firstName: string; fullName?: string;
-  gender: "male" | "female"; age?: string;
-  personality?: string; role?: string; description?: string;
-  backstory?: string; motivation?: string;
-  firstSeenAs?: FirstSeenAs; affinity?: string; classDirection?: string;
-  physicalDescription?: string; inGameDescription?: string; deathQuote?: string;
-  [key: string]: any;
+firstName: string; fullName?: string;
+gender: "male" | "female"; age?: string;
+personality?: string; role?: string; description?: string;
+backstory?: string; motivation?: string;
+firstSeenAs?: FirstSeenAs; affinity?: string; classDirection?: string;
+physicalDescription?: string; inGameDescription?: string; deathQuote?: string;
+[key: string]: any;
 }
 // client: tolerant DeadCharacterRecord
 interface DeadCharacterRecord {
-  characterNid?: string; firstName?: string; name?: string; role?: string;
-  chapter?: number; cause?: string;
+characterNid?: string; firstName?: string; name?: string; role?: string;
+chapter?: number; cause?: string;
 }
 // client: Chapter дополнен фракцией и идеей
 interface EnemyFactionInfo { nid: string; name: string; desc?: string; icon_nid?: string }
 interface Chapter {
-  number; title; level; events;
-  newCharacters?: Character[];
-  enemyFaction?: EnemyFactionInfo;
-  idea?: ChapterIdea;             // 🆕 полная идея главы
-  tilemap?;
+number; title; level; events;
+newCharacters?: Character[];
+enemyFaction?: EnemyFactionInfo;
+idea?: ChapterIdea;             // 🆕 полная идея главы
+tilemap?;
 }
 // client: 🆕 типы ростера (GET /game-roster)
 type WeaponExperienceTuple = [boolean | number, number, number];
 interface ClassInfo {
-  nid: string; name: string; desc?: string; tier?: number;
-  movement_group?: string | null; max_level?: number;
-  bases?: Record<string, number>; growths?: Record<string, number>; max_stats?: Record<string, number>;
-  wexp_gain?: Record<string, WeaponExperienceTuple>;
-  learned_skills?: [number, string][];
-  promotes_from?: [string] | string[] | null; turns_into?: string[];
-  tags?: string[]; icon_nid?: string | null; icon_index?: [number, number];
+nid: string; name: string; desc?: string; tier?: number;
+movement_group?: string | null; max_level?: number;
+bases?: Record<string, number>; growths?: Record<string, number>; max_stats?: Record<string, number>;
+wexp_gain?: Record<string, WeaponExperienceTuple>;
+learned_skills?: [number, string][];
+promotes_from?: [string] | string[] | null; turns_into?: string[];
+tags?: string[]; icon_nid?: string | null; icon_index?: [number, number];
 }
 interface GameRoster {
-  units: UnitData[];
-  classes: ClassInfo[];
-  portraits?: Record<string, PortraitMetadata>;
+units: UnitData[];
+classes: ClassInfo[];
+portraits?: Record<string, PortraitMetadata>;
 }
 // client: 🆕 типы менеджера портретов
 interface PortraitEntry {
-  metadata: PortraitMeta;
-  hasImage: boolean; hasVector: boolean; inTsSource: boolean; inCheckpoint: boolean;
-  addedAt?: string | null;
+metadata: PortraitMeta;
+hasImage: boolean; hasVector: boolean; inTsSource: boolean; inCheckpoint: boolean;
+addedAt?: string | null;
 }
 interface PortraitSelectionTarget {
-  unitNid: string; unitName: string; gameNid: string; directory: string;
-  currentPortraitNid?: string;
-  onAssigned: (portraitNid: string) => void;
-  onCancel?: () => void;
+unitNid: string; unitName: string; gameNid: string; directory: string;
+currentPortraitNid?: string;
+onAssigned: (portraitNid: string) => void;
+onCancel?: () => void;
 }
 interface DossierEditorApi {
-  form: FormState; set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
-  jsonText: string; setJsonText: (v: string) => void; applyJson: () => void;
-  previewUrl: string | null; dims: ImageDims | null; setDims: (d: ImageDims | null) => void;
-  loadingImage: boolean;
-  picking: boolean;
-  hasImageBase64: boolean;
-  autoFraming: boolean; autoFrame: () => void;
-  submit: () => void; submitting: boolean; cancel: () => void;
-  pickImage: () => void; onFile: (file: File) => void; onPreviewError: () => void;
+form: FormState; set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
+jsonText: string; setJsonText: (v: string) => void; applyJson: () => void;
+previewUrl: string | null; dims: ImageDims | null; setDims: (d: ImageDims | null) => void;
+loadingImage: boolean;
+picking: boolean;
+hasImageBase64: boolean;
+autoFraming: boolean; autoFrame: () => void;
+submit: () => void; submitting: boolean; cancel: () => void;
+pickImage: () => void; onFile: (file: File) => void; onPreviewError: () => void;
 }
 // server/types/events/event.ts
 interface Event {
-  name: string;
-  trigger: TriggerEnum;
-  level_nid: string | null;
-  condition: string;
-  commands: [];
-  only_once: boolean;
-  priority: number;
-  _source: string[];                  // 🔑 движок исполняет именно это
-  _source_original?: string[];        // английский канон (источник для повторного перевода)
-  _translations?: Record<string, string[]>;
+name: string;
+trigger: TriggerEnum;
+level_nid: string | null;
+condition: [];
+commands: [];
+only_once: boolean;
+priority: number;
+_source: string[];                  // 🔑 движок исполняет именно это
+_source_original?: string[];        // английский канон (источник для повторного перевода)
+_translations?: Record<string, string[]>;
 }
 ```
 
@@ -860,7 +868,7 @@ const projectNid = projectSlug;
 const newProjectNameEndingInDotLtProj = `_${projectSlug}.ltproj`;
 ```
 
-`WorldLorePanel` показывает `originalTitle`, если он отличается от `title`.
+`WorldLorePanel` показывает `originalTitle`, если оно отличается от `title`.
 ---
 
 ## 🚀 Запуск проекта
@@ -899,12 +907,14 @@ npm run dev
 # HMR + http://localhost:5173
 ```
 
-### Терминал 3 — Mantella Proxy (LLM + Embeddings)
+### Терминал 3 — Mantella Proxy (LLM + Embeddings + 🆕 Images)
 
 ```powershell
 cd P:\Users\Alexey\Desktop\mantella_deepseek
 python main.py
-# Flask на http://127.0.0.1:5000 (chat/completions + embeddings)
+# Flask на http://127.0.0.1:5000 (chat/completions + embeddings + 🆕 images/generations)
+# 🆕 Генерация изображений: модель-селектор = qwen, авто-режим включён,
+#    браузер подключён и авторизован в chat.qwen.ai (src/image_gen.py)
 ```
 
 > **Python-окружения:** движок и редактор на Windows запускаются embedded-питоном
@@ -922,7 +932,7 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 ```
 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
-`approved-draft`, `reconcile`, `battle-beat`, `cast-allegiance`, `concept-coverage`
+`approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`
 Полезные сообщения пайплайна:
 
 - `Checkpoint saved: …`, `Resuming: skipping …`
@@ -953,6 +963,7 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[get-portrait] ✗ Class icon NOT FOUND: <klass>`
 - 🆕 `[get-portrait] ✓ Serving: <name>.png (from <project>) (N bytes)` — видно, какой проект отдал файл
 - 🆕 `[get-portrait] 🖼️ Static portrait WxH — served as-is`
+- 🆕 `[portrait-generate] <unit>: WxH, N KB (cached)` — генерация через прокси завершилась и закэширована
 - `[game-roster] Error: …`
 - 🆕 `[approved-draft] Blueprint was edited by the user — re-drafting from text`
 - 🆕 `Using approved chapter draft — skipping second LLM draft`
@@ -980,6 +991,7 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[portrait-library] N portraits (K upsert(s), L deletion(s) pending export)` — статистика store
   **🆕 Статичные портреты / оптимизация / rename / repair:**
 - `[portrait-manager] added "<name>" WxH, N KB (static|atlas)` — итог добавления
+- 🆕 `[portrait-optimize] <name>: …, protected N px` — пиксели персонажа сдвинуты от KEY (защита от дыр)
 - `[portraits] static '<nid>' WxH -> frame w×h (smooth fit, bg keyed rgb(...), mini alpha-cut)` — движок собрал атлас
 - `[portraits] static '<nid>' WxH -> FALLBACK atlas (nearest)` — аварийный путь (любые ошибки основного)
 - `[portraits] static normalize failed for '<nid>': …` / `static fallback failed for '<nid>': …`
@@ -992,6 +1004,10 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[portrait-optimize] done: N processed (K from originals), M already optimal, F unreadable, X MB saved`
 - `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
   `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
+  **🆕 Прокси генерации изображений (консоль mantella_deepseek):**
+- `image_gen: картинка готова за Nс, скачиваю оригинал` / `image_gen: скачано N байт`
+- `image_gen: транзиентная ошибка evaluate (навигация?): …` — Qwen перезагрузил страницу, опрос переживает
+- `POST /v1/images/generations` с `{bytes, elapsed}` — итог HTTP-генерации
   **Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
   `[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
   `[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
@@ -1007,8 +1023,8 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 ```typescript
 // server/vector-db/create-embedding.ts
 const localClient = new OpenAI({
-  baseURL: Deno.env.get("EMBEDDING_BASE_URL") ?? "http://127.0.0.1:5000/v1",
-  apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
+baseURL: Deno.env.get("EMBEDDING_BASE_URL") ?? "http://127.0.0.1:5000/v1",
+apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 });
 ```
 
@@ -1029,6 +1045,17 @@ const localClient = new OpenAI({
 ---
 
 ## 🆕 Последние изменения (полный список волн)
+
+### 🆕 Волна 9: Генерация портретов через прокси + детерминированный промпт + color-key safety + UX менеджера
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **Детерминированный portraitPrompt (без LLM)** 🆕 | `server/ai/build-portrait-prompt.ts`, `ai/types/appearance-dossier.ts`, `ai/gen-appearance-dossier.ts` | Промпт = якорь стиля «GBA-style Fire Emblem painterly pixel-art» + `Art direction` из `game.tone` (стиль зависит от истории, без захардкоженного жанра) + выжимка полей досье + форматный хвост (плоский фон RGB(128,160,128), запрет цвета внутри персонажа, «будут ужимать»); LLM больше не пишет промпт; спека атласа 128×112 удалена (портреты статичные) |
+| **Авто-обновление промптов при чтении** 🆕 | `server/db/games.ts`, `routes/appearance-dossier.ts` | `normalizeGameDossiers` в `getGameByNid`/`getAllGames` + нормализация в `/appearance-dossier`: старые атлас-промпты заменяются на лету, без Regenerate; при ближайшей записи persist'ятся |
+| **Кнопка Generate portrait** 🆕 | `routes/portrait-manager-generate.ts`, `routes/index.ts`, `CharacterDetailModal.tsx` | `POST /portrait-manager/generate {gameNid,unitNid}` строит промпт сервером → прокси :5000 `/v1/images/generations` (Qwen в браузере) → PNG; job-кэш (memory + `data/generated-portraits/`) + дедуп; `GET /generate-result` восстанавливает превью/спиннер после закрытия карточки; превью + **Save & assign** (add + assign + живое обновление) |
+| **Прокси: генерация изображений** 🆕 | `mantella_deepseek/src/image_gen.py`, `main.py`, `gui.py` | `/v1/images/generations` шлёт промпт в Qwen-чат, ждёт картинку в последнем ответе, вырезает `x-oss-process` и скачивает оригинал; `_safe_eval` переживает navigation Qwen; кнопка **🎨 ТЕСТ IMG** + topmost-превью с простым тест-промптом |
+| **Color-key safety (фикс дыр в теле)** 🆕 | `portrait-processing/optimize-portrait-png.ts`, `lt-maker-fork/app/data/resources/portraits.py` | Сервер: flood tol **6…14** (было 24…60), кайма **1** проход tol **26** (было 62×2–8), **PROTECT_TOL=20** сдвигает пиксели персонажа от KEY; движок: `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход; лечит выеденные куски кожи/одежды у зеленокожих рас |
+| **UX менеджера портретов** 🆕 | `portrait-card.tsx`, `portrait-manager.tsx`, `portrait-dossier.tsx` | Карандаш Edit по ховеру слева от корзины (сразу режим Edit); **Save changes / Rename & save возвращают к сетке**; футер кнопок **прилипнут** снизу (DialogContent flex-колонка, скролл отдельно) |
 
 ### 🆕 Волна 8: Статичные портреты + lossless-вес + rename + repair
 
@@ -1057,11 +1084,10 @@ const localClient = new OpenAI({
 
 | Что | Где | Зачем |
 |-----|-----|-------|
-| **`PORTRAIT_ATLAS_LAYOUT_SPEC`** 🆕 | `server/ai/gen-appearance-dossier.ts` | Каноническая спека атласа 128×112 (регионы 1–7, точные offset'ы, правила выравнивания 1:1) — дописывается сервером к `portraitPrompt` после LLM-ответа, чтобы image-агент сразу понимал формат и не рисовал «просто портрет» |
-| **Фон RGB(128,160,128) / #80A080** 🆕 | `gen-appearance-dossier.ts` | Единственный плоский шалфейный фон — это `COLORKEY` движка (`lt-maker-fork/app/constants.py`), он становится прозрачным в игре. Сервер нормализует фон библиотеки к нему в `replace-background-color-in-portraits.ts` |
-| **Color-key safety** 🆕 | `gen-appearance-dossier.ts` | Фон не внутри персонажа (±12 допуск), контрастный зазор для зелёнокожих рас, жёсткие пиксельные края без anti-alias-ореолов, FINAL CHECK перед выдачей |
-| **`portraitPrompt` в спойлере** 🆕 | `CharacterDetailModal.tsx` | Промпт свёрнут по умолчанию (`<details>`), кнопка **Copy prompt** копирует EN-канон со спекой атласа, не раскрывая спойлер |
-| **`PortraitMetadataSchema.portraitPrompt`** 🆕 | `types/appearance-dossier.ts` | describe явно запрещает включать в LLM-ответ координаты и размеры атласа — спека дописывается сервером детерминированно |
+| **`PORTRAIT_ATLAS_LAYOUT_SPEC`** 🆕 | `server/ai/gen-appearance-dossier.ts` | Каноническая спека атласа 128×112 (регионы 1–7, точные offset'ы, правила выравнивания 1:1) — дописывалась сервером к `portraitPrompt` после LLM-ответа. ⚠️ **УДАЛЕНА в Волне 9** — портреты стали статичными, промпт собирается детерминированно |
+| **Фон RGB(128,160,128) / #80A080** 🆕 | `gen-appearance-dossier.ts` → 🆕 `build-portrait-prompt.ts` | Единственный плоский шалфейный фон — это `COLORKEY` движка (`lt-maker-fork/app/constants.py`), он становится прозрачным в игре. Сервер нормализует фон библиотеки к нему в `replace-background-color-in-portraits.ts` |
+| **Color-key safety** 🆕 | `gen-appearance-dossier.ts` → 🆕 `build-portrait-prompt.ts` + `optimize-portrait-png.ts` | Фон не внутри персонажа; 🆕 в Волне 9 добавлен protect-сдвиг пикселей персонажа от KEY (раньше широкие допуски flood выедали куски) |
+| **`portraitPrompt` в спойлере** 🆕 | `CharacterDetailModal.tsx` | Промпт свёрнут по умолчанию (`<details>`), кнопка **Copy prompt** копирует EN-канон, не раскрывая спойлер |
 | **`portrait-library-store.ts` (runtime-overlay)** 🆕 | `server/portrait-processing/` | Runtime-оверлей `data/portrait-library.json` (`upserts`/`deleted`) + `applyPortraitLibraryOverlay` — правки из менеджера не трогают `all-portrait-options.ts` (который в графе модулей и рестартил `--watch`) |
 | **Автоэкспорт TS** 🆕 | `portrait-library-store.ts` | После каждой мутации (add/update/delete) — `scheduleAutoExport` (дебаунс ~800 мс) → `exportPortraitLibraryToTsSource` → запись `all-portrait-options.ts`. Безопасно благодаря `--watch-exclude=portrait-processing/all-portrait-options.ts` в `deno.json`. Серия мутаций коалесится в одну запись |
 | **`--watch-exclude` в `deno.json`** 🆕 | `server/deno.json` | `deno task server` = `deno run --allow-all --watch --watch-exclude=portrait-processing/all-portrait-options.ts server.ts` — запись TS больше не рестартит сервер |
@@ -1077,8 +1103,8 @@ const localClient = new OpenAI({
 | **null-salvage (`parseWithNullSalvage` / `stripNullFieldsDeep`)** 🆕 | `ai/lib/generate-structured-data.ts` | LLM пишет `null` в опциональных полях (`conceptBeats.note`) — строгий parse падал ×3 («Failed to draft the concept»); null-ключи вырезаются, parse повторяется той же схемой; массивы и обязательные nullable-поля защищены |
 | **Коррекционные ретраи (`validationHint`)** 🆕 | `ai/lib/generate-structured-data.ts` | Ретрай несёт текст ошибки Zod/JSON вместо слепого повтора — 3 одинаковых запроса одного типа в прокси исчезают |
 | **In-flight dedup (`inFlightCalls`)** 🆕 | `ai/lib/generate-structured-data.ts` | Идентичный параллельный вызов присоединяется к летящему промису — 1 HTTP-запрос на тип; запись живёт до settle |
-| **RESPONSE FORMAT правила 4–5** 🆕 | `ai/lib/generate-structured-data.ts` | Опциональные поля — опускать, не занулять; обязательные массивы — всегда `[]`, не отсутствие ключа |
-| **`.default([])` для recruitableUnits / recruitableUnitRegions** 🆕 | `ai/level/unit-placement/gen-boss-and-player-and-recruitable-unit-coords.ts` | Нет рекрутов = пустой список, а не провал парсинга (`expected array, received undefined` ×3); + фоллбэк региона (`index % 0` → undefined), skip неизвестных nid вместо throw, дедуп nid, guard'ы тайлов |
+| **RESPONSE FORMAT правила 4–5** 🆕 | `ai/lib/generate-structured-data.ts` | Опциональные поля — опускать, не занулять; обязательные массивы — всегда `[]` |
+| **`.default([])` для recruitableUnits / recruitableUnitRegions** 🆕 | `ai/level/unit-placement/gen-boss-and-player-and-recruitable-unit-coords.ts` | Нет рекрутов = пустой список = провал парсинга (`expected array, received undefined` ×3); + фоллбэк региона (`index % 0` → undefined), skip неизвестных nid вместо throw, дедуп nid, guard'ы тайлов |
 | **inferRace: поля по отдельности + контекст-фильтр** 🆕 | `client/src/lib/unit-display.ts` | Человек-имперец больше не «Ork (Goff)»: вражеские упоминания («contemptuous of orks», «fought the Goff clan») не считаются расой персонажа; physicalDescription приоритетнее backstory/personality |
 
 ### Волна 4: Живое обновление портретов без перезагрузки
@@ -1106,20 +1132,20 @@ const localClient = new OpenAI({
 | Что | Где | Зачем |
 |-----|-----|-------|
 | **Строгое описание `characterIdeas`** | `ai/types/initial-game-idea.ts` | Zod describe явно запрещает 'boss' и требует 'ally' |
-| **CAST CONTRACT + STAGE PLAN в промпте** | `gen-initial-game-idea.ts` | 7 правил каста + стейдж-план нумерованных концептов |
-| **Валидатор + ретраи в genInitialGameIdea** | `gen-initial-game-idea.ts` | `validateInitialCast` запускается до 3 раз; fix-нота передаётся модели |
-| **Нормализация: дедуп + снятие 'boss'** | `gen-initial-game-idea.ts` | После всех ретраев детерминированно убирает дубли и 'boss' с ростера |
-| **STILL no 'ally' — громкий warn** | `gen-initial-game-idea.ts` | Если 'ally' так и нет после ретраев, логируется явно |
+| **CAST CONTRACT + STAGE PLAN в промпте** | `ai/gen-initial-game-idea.ts` | 7 правил каста + стейдж-план нумерированных концептов |
+| **Валидатор + ретраи в genInitialGameIdea** | `ai/gen-initial-game-idea.ts` | `validateInitialCast` запускается до 3 раз; fix-нота передаётся модели |
+| **Нормализация: дедуп + снятие 'boss'** | `ai/gen-initial-game-idea.ts` | После всех ретраев детерминированно убирает дубли и 'boss' с ростера |
+| **STILL no 'ally' — громкий warn** | `ai/gen-initial-game-idea.ts` | Если 'ally' так и нет после ретраев, логируется явно |
 
 ### Волна 1: Чек-лист концепта и валидаторы
 
 | Что | Где | Зачем |
 |-----|-----|-------|
 | **conceptBeats + battleBeats + initiationTrial + loadoutPolicy + economyPolicy + victoryCondition + surviveTurns** | `ai/types/chapter-idea.ts` | Структурированные поля вместо прозы, чтобы драфт можно было проверить алгоритмически |
-| **`validate-concept-coverage.ts`** | `ai/validators/` | Чек-лист концепта: ≤25% dropped, валидные причины, все персонажи упомянуты, политики соответствуют концепту |
+| **`validate-concept-coverage.ts`** | `ai/validators/` | Чек-лист концепта: ≤25% dropped, причины валидны, все персонажи упомянуты, политики соответствуют концепту |
 | **`validate-boss-allegiance.ts`** | `ai/validators/` | Босс — враг из enemyFaction; союзники-наставники уходят в initiationTrial |
-| **`validate-cast-allegiance.ts`** | `ai/validators/` | Протагонист='ally', roster без 'boss', override валидны, HOSTILE_PROFILE-проверка |
-| **`validate-initial-cast.ts`** | `ai/validators/` | Ростер: есть 'ally', нет 'boss', каждый 'enemy non-boss' обоснован, stage plan при наличии этапов |
+| **`validate-cast-allegiance.ts`** | `ai/validators/` | Протагонист='ally', roster без 'boss', каждый 'enemy non-boss' обоснован, HOSTILE_PROFILE-проверка |
+| **`validate-initial-cast.ts`** | `ai/validators/` | Ростер: есть 'ally', нет 'boss', каждый enemy обоснован, stage plan при наличии этапов |
 | **Ретраи до MAX_DRAFT_ATTEMPTS=3** | `gen-chapter-idea.ts`, `gen-initial-game-idea.ts` | Валидаторы запускаются в цикле, ошибка передаётся модели как fix-нота |
 
 ### Волна 2A: Устранение двойного драфта + биты боя
@@ -1136,8 +1162,8 @@ const localClient = new OpenAI({
 | Что | Где | Зачем |
 |-----|-----|-------|
 | **`assemble-level.ts` читает `victoryCondition`** | `ai/level/assemble-level.ts` | Objective.win: defeat_boss/rout/survive/protect. Строки из ENGINE_UI_STRINGS |
-| **`build-events.ts` под условия победы** | `ai/gen-chapter/build-events.ts` | `Defeat Boss` / `Defeat All Enemies` / `Survive Turns` с `turn_change` |
-| **`protect_unit` учитывает имя защищаемого** | `ai/gen-chapter/build-events.ts` | Условие проигрыша: `game.check_dead(protectedNid)` |
+| **`build-events.ts` под условия победы** | `ai/gen-chapter/build-events.ts` | `Defeat Boss` / `Defeat All Enemies` / `Survive Turns` / `Party dies` |
+| **`protect_unit` учитывает имя защищённого** | `ai/gen-chapter/build-events.ts` | Условие проигрыша: `game.check_dead(protectedNid)` |
 | **Безоружный старт по `loadoutPolicy`** | `ai/gen-chapter/build-events.ts` | `give_item` с базовым оружием по weapon ranks (страховка) |
 | **Экономика под `economyPolicy`** | `ai/gen-chapter/build-events.ts` | convoy/market/money только если политика разрешает; teeth/none → без золота |
 | **`append-party.ts`** | `game-engine-io/write-chapter/` | Создаёт запись в parties.json для `level.party` |

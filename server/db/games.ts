@@ -1,6 +1,12 @@
 import { Game } from "@/types/game.ts";
 import { db } from "./connection.ts";
 import { initializeDatabase } from "./init.ts";
+// 🆕 Авто-обновление портретных промптов на границе чтения БД:
+// промпт пересобирается ДЕТЕРМИНИРОВАННО (без LLM) из полей досье + tone игры
+// при каждом чтении. Старые сохранённые промпты (атлас-спека 128×112) больше
+// нигде не используются — ни в спойлере, ни в Copy prompt, ни в генерации.
+// Модуль чистый (type-only импорт типа досье), циклических зависимостей нет.
+import { normalizeGameDossiers } from "@/ai/build-portrait-prompt.ts";
 
 /**
  * Insert a Game into the database.
@@ -191,7 +197,7 @@ export function getGameByNid(nid: string): Game | null {
     }
   } catch (_) {}
 
-  return {
+  const game: Game = {
     nid: dbNid,
     title: dbTitle,
     originalTitle: getOriginalTitle(dbNid),
@@ -207,6 +213,10 @@ export function getGameByNid(nid: string): Game | null {
     initialGameIdea,
     previousChapterMusic,
   };
+
+  // 🆕 Промпты досье пересобираются из полей + tone при каждом чтении:
+  // старые атлас-промпты в БД автоматически заменяются без Regenerate и без LLM.
+  return normalizeGameDossiers(game);
 }
 
 /**
@@ -283,7 +293,7 @@ export function getAllGames(): Game[] {
       }
     } catch (_) {}
 
-    games.push({
+    const game: Game = {
       nid: dbNid,
       title: dbTitle,
       originalTitle: originalTitles.get(dbNid),
@@ -298,7 +308,10 @@ export function getAllGames(): Game[] {
       initialGameIdea,
       deadCharacters,
       previousChapterMusic,
-    });
+    };
+
+    // 🆕 Та же авто-нормализация промптов, что и в getGameByNid.
+    games.push(normalizeGameDossiers(game));
   }
   return games;
 }

@@ -10,29 +10,20 @@ import {
 } from "@/routes/test-unit-placement.ts";
 import { handleTranslateLocale } from "@/routes/translate-locale.ts";
 import { handleTranslateJson } from "@/routes/translate-json.ts";
-// 🆕 Тёплый нативный пикер портретов (прогрев при старте сервера)
 import { warmNativePortraitPicker, handleNativePortraitPick } from "@/lib/native-portrait-picker.ts";
 
 warmNativePortraitPicker();
 
-// Process API keys from the request
 async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
   try {
-    // Only process POST/PUT requests that might contain API key data
     if (ctx.request.method === "POST" || ctx.request.method === "PUT") {
       const body = await ctx.request.body().value;
-      // Check if the request includes API keys
       if (body && typeof body === "object") {
-        // Handle OpenAI API key
         if (body.openaiApiKey && typeof body.openaiApiKey === "string") {
           setApiKey(body.openaiApiKey);
           delete body.openaiApiKey;
         }
-        // Handle Anthropic API key
-        if (
-          body.anthropicApiKey &&
-          typeof body.anthropicApiKey === "string"
-        ) {
+        if (body.anthropicApiKey && typeof body.anthropicApiKey === "string") {
           setApiKey(body.anthropicApiKey);
           delete body.anthropicApiKey;
         }
@@ -44,7 +35,6 @@ async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
   await next();
 }
 
-// Simple health check handler
 function handleHealthCheck(): Response {
   return new Response(JSON.stringify({ status: "ok" }), {
     status: 200,
@@ -60,7 +50,6 @@ function handleHealthCheck(): Response {
 export async function handleRequest(req: Request): Promise<Response> {
   const url = new URL(req.url);
 
-  // Handle CORS preflight requests
   if (req.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
@@ -72,16 +61,12 @@ export async function handleRequest(req: Request): Promise<Response> {
     });
   }
 
-  // Process API keys from query parameters for GET/HEAD requests
   if (req.method === "GET" || req.method === "HEAD") {
     try {
       const openaiApiKey = url.searchParams.get("openaiApiKey");
       if (openaiApiKey) {
-        if (openaiApiKey.trim() === "") {
-          setApiKey("");
-        } else {
-          setApiKey(openaiApiKey);
-        }
+        if (openaiApiKey.trim() === "") setApiKey("");
+        else setApiKey(openaiApiKey);
         url.searchParams.delete("openaiApiKey");
       }
     } catch (error) {
@@ -89,23 +74,17 @@ export async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
-  // Process API key for POST/PUT requests
   if (req.method === "POST" || req.method === "PUT") {
     try {
       const reqClone = req.clone();
       const contentType = req.headers.get("content-type");
       if (contentType && contentType.includes("application/json")) {
         const body = await reqClone.json();
-        if (body && typeof body === "object") {
-          if ("openaiApiKey" in body) {
-            const openaiApiKey = body.openaiApiKey;
-            if (typeof openaiApiKey === "string") {
-              if (openaiApiKey.trim() === "") {
-                setApiKey("");
-              } else {
-                setApiKey(openaiApiKey);
-              }
-            }
+        if (body && typeof body === "object" && "openaiApiKey" in body) {
+          const openaiApiKey = body.openaiApiKey;
+          if (typeof openaiApiKey === "string") {
+            if (openaiApiKey.trim() === "") setApiKey("");
+            else setApiKey(openaiApiKey);
           }
         }
       }
@@ -114,24 +93,14 @@ export async function handleRequest(req: Request): Promise<Response> {
     }
   }
 
-  // Process the request and get the response
   let response: Response;
-
   if (req.method === "GET" && url.pathname === "/health") {
     response = handleHealthCheck();
-  } else if (
-    req.method === "GET" && url.pathname === "/test-unit-placement/maps"
-  ) {
+  } else if (req.method === "GET" && url.pathname === "/test-unit-placement/maps") {
     response = await handleGetMapsList(req);
-  } else if (
-    req.method === "GET" &&
-    url.pathname.startsWith("/test-unit-placement/terrain/")
-  ) {
+  } else if (req.method === "GET" && url.pathname.startsWith("/test-unit-placement/terrain/")) {
     response = await handleGetTerrainGrid(req);
-  } else if (
-    req.method === "POST" &&
-    url.pathname === "/test-unit-placement/unit-placement"
-  ) {
+  } else if (req.method === "POST" && url.pathname === "/test-unit-placement/unit-placement") {
     response = await handleUnitPlacement(req);
   } else if (req.method === "GET" && url.pathname === "/ping") {
     response = await handlePing();
@@ -145,15 +114,10 @@ export async function handleRequest(req: Request): Promise<Response> {
     const { handleGetGame } = await import("./get-game.ts");
     response = await handleGetGame(req);
   } else if (req.method === "GET" && url.pathname === "/game-roster") {
-    // 🆕 Ростер проекта: units.json + classes.json для расширенных карточек юнитов
     const { handleGetGameRoster } = await import("./get-game-roster.ts");
     response = await handleGetGameRoster(req);
-  } else if (
-    req.method === "GET" && url.pathname === "/test-similarity-search"
-  ) {
-    const { handleTestSimilaritySearch } = await import(
-      "./test-similarity-search.ts"
-    );
+  } else if (req.method === "GET" && url.pathname === "/test-similarity-search") {
+    const { handleTestSimilaritySearch } = await import("./test-similarity-search.ts");
     response = await handleTestSimilaritySearch(req);
   } else if (req.method === "POST" && url.pathname === "/test-api-key") {
     const { handleTestApiKey } = await import("./test-api-key.ts");
@@ -172,24 +136,14 @@ export async function handleRequest(req: Request): Promise<Response> {
   } else if (req.method === "POST" && url.pathname === "/run-game") {
     const { handleRunGame } = await import("./run-game.ts");
     response = await handleRunGame(req);
-  } else if (
-    req.method === "POST" && url.pathname === "/generate-next-chapter"
-  ) {
-    const { handleGenerateNextChapter } = await import(
-      "./generate-next-chapter.ts"
-    );
+  } else if (req.method === "POST" && url.pathname === "/generate-next-chapter") {
+    const { handleGenerateNextChapter } = await import("./generate-next-chapter.ts");
     response = await handleGenerateNextChapter(req);
-  } else if (
-    req.method === "POST" && url.pathname === "/draft-chapter-idea"
-  ) {
+  } else if (req.method === "POST" && url.pathname === "/draft-chapter-idea") {
     const { handleDraftChapterIdea } = await import("./draft-chapter-idea.ts");
     response = await handleDraftChapterIdea(req);
-  } else if (
-    req.method === "POST" && url.pathname === "/regenerate-current-chapter"
-  ) {
-    const { handleRegenerateCurrentChapter } = await import(
-      "./regenerate-current-chapter.ts"
-    );
+  } else if (req.method === "POST" && url.pathname === "/regenerate-current-chapter") {
+    const { handleRegenerateCurrentChapter } = await import("./regenerate-current-chapter.ts");
     response = await handleRegenerateCurrentChapter(req);
   } else if (req.method === "POST" && url.pathname === "/delete-game") {
     const { handleDeleteGame } = await import("./delete-game.ts");
@@ -198,30 +152,19 @@ export async function handleRequest(req: Request): Promise<Response> {
     const { handleRunEditor } = await import("./run-editor.ts");
     response = await handleRunEditor(req);
   } else if (req.method === "GET" && url.pathname === "/generation-progress") {
-    const { handleGetChapterGenerationProgress } = await import(
-      "./generation-progress.ts"
-    );
+    const { handleGetChapterGenerationProgress } = await import("./generation-progress.ts");
     response = await handleGetChapterGenerationProgress(req);
-  } else if (
-    req.method === "GET" && url.pathname === "/game-creation-progress"
-  ) {
-    const { handleGetGameCreationProgress } = await import(
-      "./generation-progress.ts"
-    );
+  } else if (req.method === "GET" && url.pathname === "/game-creation-progress") {
+    const { handleGetGameCreationProgress } = await import("./generation-progress.ts");
     response = await handleGetGameCreationProgress(req);
-  } else if (
-    req.method === "POST" && url.pathname === "/test-chapter-generation"
-  ) {
-    const { handleTestChapterGeneration } = await import(
-      "./test-chapter-generation.ts"
-    );
+  } else if (req.method === "POST" && url.pathname === "/test-chapter-generation") {
+    const { handleTestChapterGeneration } = await import("./test-chapter-generation.ts");
     response = await handleTestChapterGeneration(req);
   } else if (req.method === "POST" && url.pathname === "/translate-locale") {
     response = await handleTranslateLocale(req);
   } else if (req.method === "POST" && url.pathname === "/translate-json") {
     response = await handleTranslateJson(req);
   } else if (req.method === "POST" && url.pathname === "/appearance-dossier") {
-    // 🆕 Подробное AI-досье внешности персонажа + portrait prompt
     const { handleAppearanceDossier } = await import("./appearance-dossier.ts");
     response = await handleAppearanceDossier(req);
   } else if (req.method === "POST" && url.pathname === "/repair-game") {
@@ -234,12 +177,8 @@ export async function handleRequest(req: Request): Promise<Response> {
         success: false,
         message: "Server internal error loading repair module",
         error: String(err)
-      }), {
-        status: 500,
-        headers: { "Content-Type": "application/json" },
-      });
+      }), { status: 500, headers: { "Content-Type": "application/json" } });
     }
-  // 🆕 NEW: Portrait Manager — библиотека портретов + assign юниту
   } else if (req.method === "GET" && url.pathname === "/portrait-manager/list") {
     const { handlePortraitManagerList } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerList();
@@ -255,24 +194,25 @@ export async function handleRequest(req: Request): Promise<Response> {
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/auto-frame") {
     const { handlePortraitManagerAutoFrame } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerAutoFrame(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/generate") {
+    const { handlePortraitManagerGenerate } = await import("./portrait-manager-generate.ts");
+    response = await handlePortraitManagerGenerate(req);
+  } else if (req.method === "GET" && url.pathname === "/portrait-manager/generate-result") {
+    // 🆕 Восстановление превью/статуса генерации после закрытия карточки
+    const { handlePortraitManagerGenerateResult } = await import("./portrait-manager-generate.ts");
+    response = await handlePortraitManagerGenerateResult(req);
   } else if (req.method === "GET" && url.pathname === "/portrait-manager/image") {
     const { handlePortraitManagerImage } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerImage(req);
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/pick-file") {
-    // 🆕 Тёплый нативный OS-диалог (стартует в папке портретов).
-    // req нужен для ?probe=1 — быстрой проверки готовности без диалога.
     response = await handleNativePortraitPick(req);
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/assign") {
     const { handlePortraitManagerAssign } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerAssign(req);
-  // 🆕 Версия библиотеки портретов — поллинг для живого обновления картинок
   } else if (req.method === "GET" && url.pathname === "/portrait-library-version") {
     const { handlePortraitLibraryVersion } = await import("./portrait-library-version.ts");
     response = await handlePortraitLibraryVersion(req);
-  // 🆕 NEW: Serve portrait PNG files (включая class icons через ?klass=)
-  } else if (
-    req.method === "GET" && url.pathname.startsWith("/portraits/")
-  ) {
+  } else if (req.method === "GET" && url.pathname.startsWith("/portraits/")) {
     const { handleGetPortrait } = await import("./get-portrait.ts");
     response = await handleGetPortrait(req);
   } else {
@@ -281,12 +221,8 @@ export async function handleRequest(req: Request): Promise<Response> {
 
   const headers = new Headers(response.headers);
   headers.set("Access-Control-Allow-Origin", "*");
-  headers.set(
-    "Access-Control-Allow-Methods",
-    "GET, POST, PUT, DELETE, OPTIONS",
-  );
+  headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
-
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
