@@ -5601,5 +5601,29 @@
     "species": "goblin",
     "skinColor": "olive green",
     "distinctiveFeatures": "diagonal scar across right cheek, two lower fangs protruding over the lip, long pointed ears with orange inner skin, heavy brow"
+  },
+  "zhnec.png": {
+    "originalName": "zhnec",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "none",
+    "eyeColor": "glowing amber",
+    "vibe": "grim, menacing, silent death knight",
+    "clothing": "black hooded cloak with purple lining and spiked blackened steel pauldrons",
+    "smilingOffset": [
+      0,
+      0
+    ],
+    "blinkingOffset": [
+      0,
+      0
+    ],
+    "headgear": "black hood with dark purple inner lining",
+    "facialHair": "none",
+    "accessories": "none",
+    "species": "skeleton (undead knight)",
+    "skinColor": "bone white",
+    "distinctiveFeatures": "bare skull face, glowing amber eyes in deep purple-shadowed sockets, jagged toothy grin",
+    "staticPortrait": true
   }
 }

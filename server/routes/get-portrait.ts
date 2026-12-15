@@ -10,7 +10,11 @@ const LT_MAKER_DIR = join(PROJECT_ROOT, "..", "lt-maker-fork");
 
 // ============================================================================
 // КОНФИГУРАЦИЯ КРОПА ПОРТРЕТОВ
+// 🆕 Кроп применяется ТОЛЬКО к атласу 128×112. Любой другой размер — статичный
+// портрет: отдаётся целиком, как есть (движок делает то же самое).
 // ============================================================================
+const ATLAS_WIDTH = 128;
+const ATLAS_HEIGHT = 112;
 const PORTRAIT_CROP_WIDTH = 96;
 const PORTRAIT_CROP_HEIGHT = 80;
 const PORTRAIT_CROP_X = 0;
@@ -41,6 +45,7 @@ async function loadClassIcons(
     const mtime = stat.mtime?.getTime() ?? 0;
     const cached = classIconCache.get(projectName);
     if (cached && cached.mtime === mtime) return cached.icons;
+
     const parsed = JSON.parse(await Deno.readTextFile(classesPath));
     const icons = new Map<string, ClassIconInfo>();
     if (Array.isArray(parsed)) {
@@ -134,16 +139,21 @@ function readPngDimensions(
   }
 }
 
+/**
+ * 🆕 Кроп только для атласа 128×112 → 96×80.
+ * Статичный портрет (любой другой размер) отдаётся КАК ЕСТЬ — целиком.
+ */
 async function cropToFirstFrame(pngBytes: Uint8Array): Promise<Uint8Array> {
-  try {
-    const dimensions = readPngDimensions(pngBytes);
-    if (
-      dimensions &&
-      dimensions.width <= PORTRAIT_CROP_WIDTH &&
-      dimensions.height <= PORTRAIT_CROP_HEIGHT
-    ) {
-      return pngBytes;
+  const dimensions = readPngDimensions(pngBytes);
+  if (!dimensions || dimensions.width !== ATLAS_WIDTH || dimensions.height !== ATLAS_HEIGHT) {
+    if (dimensions) {
+      console.log(
+        `[get-portrait] 🖼️  Static portrait ${dimensions.width}x${dimensions.height} — served as-is`,
+      );
     }
+    return pngBytes;
+  }
+  try {
     const image = await Image.decode(pngBytes);
     const cropW = Math.min(PORTRAIT_CROP_WIDTH, image.width);
     const cropH = Math.min(PORTRAIT_CROP_HEIGHT, image.height);
@@ -354,10 +364,11 @@ async function handleClassPortrait(
  * 🆕 project scopes BOTH the units.json resolve and the PNG search to the
  * game being viewed — a stale same-named copy in another project can no
  * longer shadow the fresh copy of this game.
+ *
+ * 🆕 Статичные портреты (размер ≠ 128×112) отдаются без кропа, целиком.
  */
 export default async function handleGetPortrait(req: Request): Promise<Response> {
   const url = new URL(req.url);
-
   const klassParam = url.searchParams.get("klass");
   if (klassParam) {
     return await handleClassPortrait(req, klassParam, url.searchParams.get("project"));
@@ -412,10 +423,11 @@ export default async function handleGetPortrait(req: Request): Promise<Response>
     return notFoundPng();
   }
 
-  // === Шаг 3: Читаем файл и обрезаем если это атлас ===
+  // === Шаг 3: Читаем файл; кроп ТОЛЬКО если это атлас 128×112 ===
   try {
     const fileBytes = await Deno.readFile(found.path);
     const responseBytes = await cropToFirstFrame(fileBytes);
+
     // === Шаг 4: ETag + 304 ===
     return servePng(
       req, responseBytes, found.mtime,

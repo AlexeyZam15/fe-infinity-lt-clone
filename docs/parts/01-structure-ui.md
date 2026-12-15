@@ -36,7 +36,8 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 | `02-fidelity-i18n.md` | 🎯 Верность концепту · 🌐 Переводы событий · 🔤 UI-строки движка · 🆕 Перевод лора персонажей · 🎯
 Валидация классов |
 | `03-engine-fonts-dialogs.md` | 🔤 Кириллица и TTF-фоллбэк · 🎨 Главное меню · 💬 Диалоги · 🛠️ Шрифтовая тулза |
-| `04-portraits-roster.md` | 🎨 Портреты и class icons · 🪖 Ростер всех юнитов · 🆕 AI-досье внешности · 🎨 Portrait
+| `04-portraits-roster.md` | 🎨 Портреты и class icons · 🆕 Статичные портреты · 🪖 Ростер всех юнитов · 🆕 AI-досье
+внешности · 🎨 Portrait
 Manager · 🆕 Живое обновление портретов · 🖼️ Нативный выбор PNG · Electron · Landing · LT Maker Fork |
 | `05-pipeline-data-ops.md` | 📡 API Endpoints · 🎯 GET /portraits · 🧠 AI Pipeline · ✏️ Генерация главы · 🌐 Переводы
 канон+display · 💾 Уровни кэша · 📊 Прогресс · 🗄️ БД · 📊 Ключевые типы · 🎮 Incomplete Games · 👥 Characters Panel
@@ -45,10 +46,8 @@ Grouping · 🌐 Slug/NID · 🚀 Запуск · 📝 Логи · ⚙️ embedd
 ```powershell
 # Правки в docs\parts\0X-*.md → склейка в PROJECT_STRUCTURE.md (без автооткрытия)
 python C:\fe-infinity-lt-clone\fe-infinity-lt\docs\merge-docs.py
-
 # Обратная нарезка PROJECT_STRUCTURE.md → docs\parts\ (перезаписывает части!)
 powershell -NoProfile -File C:\fe-infinity-lt-clone\fe-infinity-lt\docs\split-docs.ps1
-
 # Склейка со сверкой round-trip против исходника (exit 1 при расхождении)
 python C:\fe-infinity-lt-clone\fe-infinity-lt\docs\merge-docs.py --source C:\fe-infinity-lt-clone\fe-infinity-lt\PROJECT_STRUCTURE.md
 ```
@@ -81,14 +80,15 @@ client/
 │   │   ├── settings-page.tsx                    # Настройки (API keys, тема)
 │   │   ├── portrait-manager-page.tsx            # 🔑 Тонкая обёртка: страница /#/portraits + реэкспорт { PortraitManager } для пикера замены
 │   │   ├── portrait-manager/                    # 🆕 🔑 Менеджер портретов, разнесённый по модулям
-│   │   │   ├── portrait-manager.tsx             # Оркестратор: состояние, фильтры/сортировки, CRUD, selection-режим, editorApi (+ picking)
-│   │   │   ├── types.ts                         # PortraitMeta / PortraitEntry (addedAt) / FormState / DossierEditorApi (+ picking) / PortraitSelectionTarget
+│   │   │   ├── portrait-manager.tsx             # Оркестратор: состояние, фильтры/сортировки, CRUD, selection-режим, editorApi (+ picking), 🆕 локальный currentPortrait (prop — снапшот), 🆕 rename-поток (confirm + rename:true + re-assign в selection)
+│   │   │   ├── types.ts                         # PortraitMeta (🆕 staticPortrait?) / PortraitEntry (addedAt, imageMtimeMs) / FormState / DossierEditorApi (+ picking) / PortraitSelectionTarget
 │   │   │   ├── constants.ts                     # EMPTY_FORM, SELECT_CLS/SELECT_SM_CLS, SCROLL_CLS, BACKEND_ORIGIN, VIEW_STORAGE_KEY, AGE_ORDER, VALID_SORTS
-│   │   │   ├── helpers.ts                       # metaToForm / formToMeta / describeAppearance / isPngBytes / bytesToBase64 / backendOrigin / loadLibraryPng / formatAddedDate
+│   │   │   ├── helpers.ts                       # metaToForm / formToMeta / formToFullMeta / describeAppearance / isPngBytes / bytesToBase64 / backendOrigin / loadLibraryPng / formatAddedDate
+│   │   │   ├── optimize-portrait-png.ts         # 🆕 🔑 Подготовка PNG К ЗАГРУЗКЕ: passthrough — IHDR-размеры без декодирования, лимит 24 МБ, ИСХОДНЫЕ байты (canvas и ресайз удалены полностью)
 │   │   │   └── components/
-│   │   │       ├── portrait-card.tsx            # Карточка сетки (+ ✓ quick assign в selection-режиме, current-подсветка)
-│   │   │       ├── portrait-dossier.tsx         # 🔑 Досье = форма: просмотр / Edit / New, табы Fields/JSON, drop/click PNG, picking-спиннер
-│   │   │       ├── atlas-map.tsx                # 🆕 Схема атласа 128×112: регионы 1–7 (main/mini/eyes×2/mouth/talk-smile/talk-neutral) + offsets-назначения (+ сырой атлас целиком в edit/new)
+│   │   │       ├── portrait-card.tsx            # Карточка сетки (+ ✓ quick assign в selection-режиме, current-подсветка, 🆕 static-чип, 🆕 justAssigned-кольцо/чип «assigned ✓»)
+│   │   │       ├── portrait-dossier.tsx         # 🔑 Досье = форма: просмотр / Edit / New, табы Fields/JSON, drop/click PNG, picking-спиннер, 🆕 originalName редактируемо (rename), 🆕 static-панель вместо offsets/AtlasMap
+│   │   │       ├── atlas-map.tsx                # 🆕 Схема атласа 128×112: регионы 1–7 + offsets-назначения (+ сырой атлас целиком в edit/new); 🆕 static-режим: картинка целиком + бейдж W×H + пояснение
 │   │   │       └── rows.tsx                     # DetailRow / EditRow / StatusChip
 │   │   └── game-detail-page/
 │   │       ├── GameDetailPage.tsx               # Страница деталей: Story Overview + WorldLorePanel + Actions + Characters
@@ -111,7 +111,7 @@ client/
 │   │   ├── ui/
 │   │   │   ├── games-grid.tsx                   # Сетка карточек игр (+ incomplete с 2 статусами)
 │   │   │   ├── game-idea-selector.tsx           # Выбор идеи игры
-│   │   │   ├── portrait-image.tsx               # Обёртка для портретов (fallback + единый API)
+│   │   │   ├── portrait-image.tsx               # Обёртка для портретов (fallback + единый API); 🆕 object-contain для нестандартных кадров (статик), object-cover для 96×80 и 80×72
 │   │   │   ├── chapter-generator-loader.tsx     # Multi-step loader (game: 8 шагов / chapter: 17 шагов) + клампинг
 │   │   │   ├── multi-step-loader.tsx            # Базовый лоадер (value = индекс шага с сервера)
 │   │   │   └── ...
@@ -123,7 +123,7 @@ client/
 │   │   ├── portrait-live-refresh.ts             # 🆕 🔑 Живое обновление портретов без перезагрузки: BroadcastChannel + MutationObserver + DOM-bump + polling GET /portrait-library-version
 │   │   ├── portrait-file-picker.ts              # 🆕 🔑 Выбор PNG: Electron IPC → серверный OS-диалог → FS API fallback; probe + явные ошибки
 │   │   ├── use-generation-progress.ts           # useGenerationProgress + useGameCreationProgress (polling 1s)
-│   │   ├── use-portrait-frame.ts                # Хук размеров фрейма портрета (HEAD)
+│   │   ├── use-portrait-frame.ts                # Хук размеров фрейма портрета (HEAD) — legacy, не используется portrait-image.tsx
 │   │   ├── asset-path.ts                        # Функции путей к ассетам
 │   │   ├── unit-display.ts                      # 🆕 🔑 Хелперы юнитов: ранги оружия E–S, inferRace (только из текстов лора), classPortraitUrl, prettifyNid, isObstacleKlass, getApiBase
 │   │   └── game-ideas.ts                        # Пресеты игровых идей
@@ -150,10 +150,10 @@ client/
 | `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — досье внешности; 🆕 portrait prompt **скрыт спойлером по умолчанию** («Portrait prompt (EN — for image generator)»), кнопки **Copy prompt** (копирует EN-канон со спекой атласа, не раскрывая спойлер) + **Regenerate**. Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
 | `PortraitPickerDialog.tsx` | 🆕 Пикер замены = сам менеджер портретов в диалоге (`embedded` + `selection`): баннер «Replacing portrait for X», ✓ quick assign на карточке, «Use this portrait» в досье, подсветка current; монтируется только при открытии (свежий список) |
 | `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
-| `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (имя фиксировано, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields, автодетект offsets (`/auto-frame`, только 128×112), валидация, предупреждения о размерах |
+| `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap или static-панель, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (🆕 имя редактируемо = rename, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields (🆕 имя применяется как есть), автодетект offsets (`/auto-frame`, только 128×112), валидация |
 | `portrait-file-picker.ts` | 🆕 🔑 Цепочка выбора PNG: Electron IPC `dialog:open-portrait` → серверный OS-диалог (`POST /portrait-manager/pick-file`, тёплый PowerShell) → FS API / скрытый input. `probeServerPortraitPicker()` при монтировании менеджера; ошибки **не глотаются** (бросаются в status-alert); таймаут 3 мин; hidden-input не висит при потере user activation |
 | `unit-display.ts` | Общие хелперы: `prettifyNid`, `STAT_KEYS`, `getUsableWeaponRanks`, `inferRace` (🆕 только из текстов лора — `portraitMetadata.species` НЕ используется), `isObstacleKlass`, `classPortraitUrl`/`unitPortraitUrl`, `getApiBase` (file:// → localhost:8000), `levelRangeLabel`, `chapterLabel`, `tierLabel`, `teamLabel` |
-| `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />`; URL портрета содержит `?v=sessionVersion` для cache-bust, но дополнительно подхватывает DOM-bump от шины живого обновления |
+| `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />`; URL портрета содержит `?v=sessionVersion` для cache-bust, но дополнительно подхватывает DOM-bump от шины живого обновления. 🆕 `object-contain` для кадров, не равных 96×80 / 80×72 (статичные портреты любого размера), `object-cover` для стандартных |
 | `chapter-generator-loader.tsx` | `mode="game"` — 8 шагов, `mode="chapter"` — 17 шагов; индекс клампится в `[0, steps.length-1]` |
 
 ---
@@ -200,9 +200,9 @@ server/
 ├── routes/
 │   ├── index.ts                            # Главный роутер (+ /game-roster, /portrait-manager/*, /appearance-dossier, /portrait-library-version)
 │   ├── create-game.ts                      # POST /create-game, POST /resume-game (+ checkpoint'ы, прогресс, ошибки)
-│   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (кроп 96×80) + ?klass=X (class icons 80×72 из icons80)
+│   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (🆕 кроп ТОЛЬКО атласа 128×112 → 96×80; статик отдаётся целиком) + ?klass=X (class icons 80×72 из icons80)
 │   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
-│   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: list / add / update / delete / auto-frame / image / assign; мутации через portrait-library-store + sync-portrait-to-projects
+│   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: list / add / update (🆕 + rename) / delete / auto-frame / image / assign; мутации через portrait-library-store + sync-portrait-to-projects; 🆕 optimize-portrait-png на add/update
 │   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — генерация/возврат досье внешности персонажа
 │   ├── portrait-library-version.ts         # 🆕 GET /portrait-library-version — версия библиотеки портретов (для живого polling)
 │   ├── generate-next-chapter.ts            # POST /generate-next-chapter
@@ -266,7 +266,7 @@ server/
 │   │
 │   ├── types/
 │   │   ├── chapter-idea.ts                 # 🔑 ChapterIdeaSchema + conceptBeats/battleBeats/castOverrides/campaignStageIndexes/policies/initiationTrial + WithTranslation
-│   │   ├── initial-game-idea.ts            # 🔑 Строгие правила для characterIdeas (ally обязателен, boss запрещён)
+│   │   ├── initial-game-idea.ts            # 🔑 Строгие правила для characterIdeas (ally обязателен, boss запрещен)
 │   │   ├── world-summary.ts                # worldName / description (+ *_translated)
 │   │   ├── character-idea.ts
 │   │   ├── enemy-faction.ts
@@ -297,13 +297,18 @@ server/
 │   ├── portrait-library-store.ts           # 🆕 🔑 Runtime-оверлей data/portrait-library.json (upserts/deleted) + applyPortraitLibraryOverlay + 🆕 автоэкспорт в TS (дебаунс ~800 мс)
 │   ├── write-all-portrait-options.ts       # 🆕 Атомарная запись TS (tmp+rename, skip если не изменился); ручной/авто экспорт, НЕ вызывается на каждый чих
 │   ├── sync-portrait-to-projects.ts        # 🆕 Раскатка PNG+offsets в *.ltproj (pushToProjects из add/update; task portraits:sync-projects)
-│   ├── library-portrait-image.ts           # 🆕 Кэш сырых PNG библиотеки + invalidatePortraitImageCache
+│   ├── library-portrait-image.ts           # 🆕 Кэш сырых PNG библиотеки + invalidatePortraitImageCache; 🆕 crop=1 кропит ТОЛЬКО атлас 128×112
+│   ├── optimize-portrait-png.ts            # 🆕 🔑 Lossless-оптимизация PNG БЕЗ ресайза: indexed palette (1/2/4/8 бит) / RGB / gray, adaptive PNG-фильтры, zlib (CompressionStream), метаданные отбрасываются; фон → точный #80A080 flood-fill от краёв + кайма; оригинал → assets/portraits/originals/; CLI для всей библиотеки (восстанавливает полное разрешение из originals)
+│   ├── rename-portrait.ts                  # 🆕 🔑 Переименование nid: библиотека PNG+originals, checkpoint, added-dates, векторы (id+embedding переиспользуются), оверлей+автоэкспорт, и каждый *.ltproj (PNG, portraits.json, units.json, события _source/_source_original/_translations) + force-синк
+│   ├── repair-portrait-refs.ts             # 🆕 🔑 CLI-починка ссылок: для каждого unit.portrait_nid и строки манифеста проверяет PNG (сигнатура+IHDR+IEND) и наличие строки в portraits.json; восстанавливает из библиотека→originals→другой проект; регистрирует PNG-сироты; не зависит от читаемости units.json (шаблон default.ltproj)
 │   ├── process-all-portraits.ts / gen-portrait-metadata.ts
 │   ├── replace-background-color-in-portraits.ts / auto-frame-portrait.ts   # 🆕 auto-frame: blink-источник (96,48), рот-источник (96,64) + fallback (96,80) если (96,64) пустой
 │   ├── save-vectors-for-all-portraits.ts
 │   ├── manage-portrait-checkpoints.ts / portrait-metadata-checkpoint.ts
 │   ├── build-portrait-embedding-text.ts    # Текст для эмбеддинга портрета (add/update)
 │   └── get-all-portrait-paths.ts / extract-creators.ts / test-*.ts
+│   # ⚠️ normalize-static-portrait.ts (ранний destructive-ресайз в 96×80) УСТАРЕЛ и удалён из пайплайна —
+│   #   его роль полностью закрыли optimize-portrait-png.ts (lossless) + движок (вписывание в кадр при загрузке).
 │
 ├── map-processing/lib/save-vectors-for-all-maps.ts
 ├── music-processing/save-vectors-for-songs.ts
@@ -345,7 +350,7 @@ server/
 │   │   ├── append-level.ts                 # 🔑 Upsert (не append-duplicate) + fallback не теряет уровень
 │   │   ├── append-party.ts                 # 🆕 🔑 Создание партии протагониста в parties.json
 │   │   ├── append-translations.ts          # UI-строки в game_data/translations.json
-│   │   ├── write-stub-chapter.ts           # Stub главы N+1 после пролога
+│   │   ├── write-stub-chapter.ts            # Stub главы N+1 после пролога
 │   │   ├── remove-level.ts / remove-events.ts
 │   │   └── remove-stub-level.ts / remove-stub-event.ts
 │   └── write-character/
@@ -360,7 +365,7 @@ server/
 │   ├── events/event.ts                     # _source + _source_original + _translations
 │   ├── character/character.ts / unit-data.ts             # 🆕 Character: characterIdea_translated + appearanceDossier
 │   ├── level.ts                            # Level.units: дженерики несут klass/faction/level/items
-│   └── portraits/portrait-metadata.ts
+│   └── portraits/portrait-metadata.ts      # 🆕 + staticPortrait?: boolean (выводится сервером из размера PNG)
 │
 ├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.)
 │
@@ -373,6 +378,9 @@ server/
 │   └── formatting/replace-bad-characters.ts
 │
 └── assets/                                 # portraits, generic-portraits (Man1..3/OldMan1/Woman1..2 — жители!), maps, music, items, tilesets, …
+    └── portraits/
+        ├── <name>.png                      # Библиотечный файл (статик — полное разрешение, lossless-сжатый, фон #80A080)
+        └── originals/<name>.png            # 🆕 Нетронутый аплоад (источник для повторной оптимизации/восстановления)
 # ⚠️ кириллического TTF здесь НЕТ — единственный источник шрифта: *.ltproj/resources/fonts/
 ```
 

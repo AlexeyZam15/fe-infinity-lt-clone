@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Braces, Check, ChevronLeft, ChevronRight, Copy, Files, ImageIcon, Loader2,
+  ArrowRight, Braces, Check, ChevronLeft, ChevronRight, Copy, Files, ImageIcon, Loader2,
   Pencil, Plus, RefreshCw, SlidersHorizontal, Trash2, Upload, Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,14 @@ interface PortraitDossierProps {
   onUseAsTemplate: () => void;
   onDelete: () => void;
   onChooseFolder?: () => void;
-  selection?: { unitName: string; isCurrent: boolean; assigning: boolean; onAssign: (n: string) => void };
+  selection?: {
+    unitName: string;
+    isCurrent: boolean;
+    assigning: boolean;
+    busy?: boolean;
+    justAssigned?: boolean;
+    onAssign: (n: string) => void;
+  };
 }
 
 const PREVIEW_IMG_CLS = "h-[240px] w-auto max-w-full object-contain [image-rendering:pixelated]";
@@ -46,19 +53,28 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const isNew = mode === "new";
   const isEditing = mode !== null;
   const liveMeta = isEditing ? formToMeta(editor.form) : meta;
+
   const [tab, setTab] = useState<DossierTab>("fields");
   const [applyMsg, setApplyMsg] = useState<StatusMessage | null>(null);
 
   useEffect(() => { setTab("fields"); setApplyMsg(null); }, [open, mode, meta?.originalName]);
 
-  // 🆕 Полный шаблон: все поля (включая дополнительные) видны в JSON по умолчанию.
-  const canonicalJson = useMemo(() => JSON.stringify(formToFullMeta(editor.form), null, 2), [editor.form]);
+  const dimsSayStatic = editor.dims ? !(editor.dims.w === 128 && editor.dims.h === 112) : null;
+  const isStaticPortrait = isEditing && dimsSayStatic !== null
+    ? dimsSayStatic
+    : meta?.staticPortrait === true;
 
+  // 🆕 Переименование: имя в форме отличается от имени записи.
+  const typedName = editor.form.originalName.trim().replace(/\.png$/i, "");
+  const storedName = meta?.originalName ?? "";
+  const isRenaming = !isNew && isEditing && !!storedName && typedName !== storedName;
+  const nameInvalid = isEditing && typedName.length > 0 && /[\/\\]|\.\.|\0/.test(typedName);
+
+  const canonicalJson = useMemo(() => JSON.stringify(formToFullMeta(editor.form), null, 2), [editor.form]);
   const jsonError = useMemo(() => {
     if (!isEditing) return null;
     try { JSON.parse(editor.jsonText); return null; } catch (e) { return e instanceof Error ? e.message : String(e); }
   }, [editor.jsonText, isEditing]);
-
   const jsonDirty = isEditing && editor.jsonText.trim().length > 0 && editor.jsonText.trim() !== canonicalJson.trim();
 
   const switchTab = (t: DossierTab) => {
@@ -66,15 +82,27 @@ export default function PortraitDossier(p: PortraitDossierProps) {
     if (t === "json" && isEditing && !editor.jsonText.trim()) editor.setJsonText(canonicalJson);
   };
 
+  // 🆕 Имя применяется КАК ЕСТЬ. Раньше здесь стоял кламп
+  // «if (!isNew && meta) next.originalName = meta.originalName» — правка молча откатывалась.
   const applyJsonToFields = () => {
     try {
       const obj = JSON.parse(editor.jsonText) as Partial<PortraitMeta>;
-      let next = metaToForm(obj, editor.form);
-      if (!isNew && meta) next = { ...next, originalName: meta.originalName };
+      const next = metaToForm(obj, editor.form);
       (Object.keys(next) as (keyof FormState)[]).forEach((k) => editor.set(k, next[k]));
       editor.setJsonText(JSON.stringify(formToFullMeta(next), null, 2));
-      setApplyMsg({ kind: "success", title: "JSON applied", text: "Fields now match the JSON. Review and Save." });
-    } catch (e) { setApplyMsg({ kind: "error", title: "Invalid JSON", text: e instanceof Error ? e.message : String(e) }); }
+      const nextName = next.originalName.trim().replace(/\.png$/i, "");
+      if (!isNew && storedName && nextName !== storedName) {
+        setApplyMsg({
+          kind: "success",
+          title: "JSON applied — rename pending",
+          text: `"${storedName}" → "${nextName}". Saving moves the library PNG, metadata and vector, and re-points portraits.json, units.json and event commands in every game project that uses it.`,
+        });
+      } else {
+        setApplyMsg({ kind: "success", title: "JSON applied", text: "Fields now match the JSON. Review and Save." });
+      }
+    } catch (e) {
+      setApplyMsg({ kind: "error", title: "Invalid JSON", text: e instanceof Error ? e.message : String(e) });
+    }
   };
 
   const tabBtn = (t: DossierTab, label: string, icon: React.ReactNode, badge?: boolean) => (
@@ -84,6 +112,8 @@ export default function PortraitDossier(p: PortraitDossierProps) {
     </button>
   );
 
+  const assignBusy = !!selection && (selection.assigning || !!selection.busy);
+
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className={`max-h-[92vh] overflow-y-auto sm:max-w-4xl ${SCROLL_CLS}`}>
@@ -91,12 +121,23 @@ export default function PortraitDossier(p: PortraitDossierProps) {
           <>
             <DialogHeader className="pr-8">
               <DialogTitle className="break-words text-xl">
-                {isNew ? (editor.form.originalName.trim() || "New portrait") : meta.originalName}
+                {isEditing ? (typedName || "New portrait") : meta.originalName}
                 {isEditing && <span className="ml-2 rounded bg-primary/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-primary">{isNew ? "new" : "editing"}</span>}
+                {isRenaming && (
+                  <span className="ml-2 inline-flex items-center gap-1 rounded bg-amber-500/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-amber-600 dark:text-amber-400">
+                    renaming
+                  </span>
+                )}
+                {isStaticPortrait && <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-sky-600 dark:text-sky-400">static</span>}
+                {!isEditing && selection?.isCurrent && (
+                  <span className={`ml-2 rounded px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase ${selection.justAssigned ? "bg-emerald-500 text-white" : "bg-primary/15 text-primary"}`}>
+                    {selection.justAssigned ? "assigned ✓" : "current"}
+                  </span>
+                )}
               </DialogTitle>
               <DialogDescription>
-                {isNew ? "Pick a PNG (OS dialog opens in the portraits folder) and fill the metadata."
-                  : isEditing ? "Edit the fields, or switch to the JSON tab. Save updates the library."
+                {isNew ? "Pick a PNG (OS dialog opens in the portraits folder) and fill the metadata. Any size other than 128×112 becomes a static portrait."
+                  : isEditing ? "Edit the fields or the JSON tab — including the name. Saving updates the library and every project that uses this portrait."
                   : "Library metadata used by portrait scoring, vector search and the LLM picker."}
               </DialogDescription>
             </DialogHeader>
@@ -134,13 +175,14 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                       )}
                     </div>
                     <div className="text-[11px] text-muted-foreground">
-                      {editor.dims ? `${editor.dims.w}×${editor.dims.h} · ${editor.dims.w === 128 && editor.dims.h === 112 ? "✓ atlas" : editor.dims.w === 96 && editor.dims.h === 80 ? "✓ single frame" : "⚠ unexpected size"}`
+                      {editor.dims
+                        ? `${editor.dims.w}×${editor.dims.h} · ${editor.dims.w === 128 && editor.dims.h === 112 ? "✓ atlas (blink + talk frames)" : "✓ static portrait — full resolution kept"}`
                         : isNew ? "PNG is required for a new portrait." : "Image is optional — leave unchanged to keep the current PNG."}
                     </div>
                     <div className="text-[10px] text-muted-foreground/70">Library folder: <code className="rounded bg-muted px-1">{PORTRAITS_DIR_HINT}</code></div>
                   </>
                 ) : (
-                  <div className="flex min-h-[240px] items-center justify-center rounded-lg border border-border/60 bg-[radial-gradient(circle_at_50%_35%,var(--color-primary)/12%,transparent_70%)] p-3">
+                  <div className={`flex min-h-[240px] items-center justify-center rounded-lg border p-3 transition-colors ${selection?.justAssigned ? "border-emerald-500/60 bg-emerald-500/5" : "border-border/60 bg-[radial-gradient(circle_at_50%_35%,var(--color-primary)/12%,transparent_70%)]"}`}>
                     {detailImgOk ? (
                       <img src={detailImgSrc} alt={meta.originalName} className={PREVIEW_IMG_CLS} onError={onDetailImgError} />
                     ) : (
@@ -148,6 +190,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     )}
                   </div>
                 )}
+
                 {entry && (
                   <div className="flex flex-wrap gap-1.5">
                     <StatusChip ok={entry.hasImage} label="image" />
@@ -156,9 +199,11 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     <StatusChip ok={entry.inCheckpoint} label="checkpoint" />
                   </div>
                 )}
+
                 <AtlasMap meta={liveMeta} imgSrc={isEditing ? (editor.previewUrl || detailImgSrc) : detailImgSrc}
                   imgOk={isEditing ? (!!editor.previewUrl || detailImgOk) : detailImgOk}
-                  atlasSize={isEditing && editor.previewUrl ? editor.dims : null} />
+                  atlasSize={isEditing && editor.previewUrl ? editor.dims : null}
+                  staticPortrait={isStaticPortrait} />
               </div>
 
               <div className="min-w-0 space-y-4">
@@ -170,16 +215,36 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                 {tab === "fields" ? (
                   <>
                     <div className="rounded-md border-l-2 border-primary bg-muted/30 p-3 text-sm leading-relaxed">{describeAppearance(liveMeta)}</div>
+
                     <div>
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Identity</div>
                       {isEditing ? (
                         <>
-                          <EditRow label="originalName" required={isNew}>
-                            {isNew ? (
-                              <Input className="h-8 text-sm" value={editor.form.originalName} onChange={(e) => editor.set("originalName", e.target.value)} placeholder="orc_portrait (no .png)" aria-label="originalName" />
-                            ) : (
-                              <div className="text-sm text-muted-foreground">{meta.originalName} <span className="text-[10px]">(fixed — delete & re-add to rename)</span></div>
-                            )}
+                          <EditRow label="originalName" required>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <Input
+                                className={`h-8 text-sm ${nameInvalid ? "border-destructive" : ""}`}
+                                value={editor.form.originalName}
+                                onChange={(e) => editor.set("originalName", e.target.value)}
+                                placeholder="elfiechka (no .png)"
+                                aria-label="originalName"
+                                spellCheck={false}
+                              />
+                              {isRenaming ? (
+                                <div className="flex flex-wrap items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400">
+                                  <code className="rounded bg-muted px-1 line-through opacity-70">{storedName}</code>
+                                  <ArrowRight className="h-3 w-3" />
+                                  <code className="rounded bg-amber-500/15 px-1 font-semibold">{typedName || "…"}</code>
+                                  <span className="text-muted-foreground">— saving renames the file and all project references</span>
+                                </div>
+                              ) : nameInvalid ? (
+                                <div className="text-[10px] text-destructive">No path separators, ".." or null bytes.</div>
+                              ) : (
+                                <div className="text-[10px] text-muted-foreground">
+                                  {isNew ? "File name in the library, without .png" : "Editable — changing it renames the portrait everywhere"}
+                                </div>
+                              )}
+                            </div>
                           </EditRow>
                           <EditRow label="gender" required>
                             <select className={SELECT_SM_CLS} value={editor.form.gender} onChange={(e) => editor.set("gender", e.target.value as "male" | "female")} aria-label="gender"><option value="male">male</option><option value="female">female</option></select>
@@ -200,6 +265,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         </>
                       )}
                     </div>
+
                     <div>
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Features</div>
                       {isEditing ? (
@@ -222,24 +288,40 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         </>
                       )}
                     </div>
+
                     <div>
                       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Presentation</div>
                       {isEditing ? (
                         <>
                           <EditRow label="vibe" required><Input className="h-8 text-sm" value={editor.form.vibe} onChange={(e) => editor.set("vibe", e.target.value)} placeholder="brutal, fierce, aggressive" aria-label="vibe" /></EditRow>
                           <EditRow label="clothing" required><Input className="h-8 text-sm" value={editor.form.clothing} onChange={(e) => editor.set("clothing", e.target.value)} placeholder="bare-chested, muscular torso" aria-label="clothing" /></EditRow>
-                          <EditRow label="blink offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkX} onChange={(e) => editor.set("blinkX", e.target.value)} aria-label="blink X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkY} onChange={(e) => editor.set("blinkY", e.target.value)} aria-label="blink Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
-                          <EditRow label="smile offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileX} onChange={(e) => editor.set("smileX", e.target.value)} aria-label="smile X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileY} onChange={(e) => editor.set("smileY", e.target.value)} aria-label="smile Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
-                          <div className="flex items-center gap-2 pt-2">
-                            <Button variant="outline" size="sm" onClick={editor.autoFrame} disabled={!editor.hasImageBase64 || editor.autoFraming}>{editor.autoFraming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />} Auto-detect offsets</Button>
-                            <span className="text-[10px] text-muted-foreground">works on 128×112 atlases</span>
-                          </div>
+                          {isStaticPortrait ? (
+                            <div className="mt-2 rounded-md border border-sky-400/40 bg-sky-500/5 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
+                              <div className="mb-0.5 font-semibold text-sky-600 dark:text-sky-400">Static portrait — no offsets</div>
+                              This PNG is not a 128×112 atlas, so it is used as a single static face: no blinking, no talking frames.
+                              Blink/smile offsets are not used and are saved as 0,0. Keep the background flat
+                              <code className="mx-1 rounded bg-muted px-1">#80A080</code> or transparent so it disappears in game.
+                            </div>
+                          ) : (
+                            <>
+                              <EditRow label="blink offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkX} onChange={(e) => editor.set("blinkX", e.target.value)} aria-label="blink X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkY} onChange={(e) => editor.set("blinkY", e.target.value)} aria-label="blink Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
+                              <EditRow label="smile offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileX} onChange={(e) => editor.set("smileX", e.target.value)} aria-label="smile X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileY} onChange={(e) => editor.set("smileY", e.target.value)} aria-label="smile Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
+                              <div className="flex items-center gap-2 pt-2">
+                                <Button variant="outline" size="sm" onClick={editor.autoFrame} disabled={!editor.hasImageBase64 || editor.autoFraming}>{editor.autoFraming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />} Auto-detect offsets</Button>
+                                <span className="text-[10px] text-muted-foreground">works on 128×112 atlases</span>
+                              </div>
+                            </>
+                          )}
                         </>
                       ) : (
                         <>
                           <DetailRow label="vibe" value={meta.vibe} />
                           <DetailRow label="clothing" value={meta.clothing} />
-                          <DetailRow label="offsets" value={`blink (${meta.blinkingOffset.join(", ")}) · smile (${meta.smilingOffset.join(", ")})`} />
+                          <DetailRow label="type" value={isStaticPortrait ? "static portrait (full resolution)" : "128×112 atlas (blink + talk)"} />
+                          <DetailRow label="offsets" value={isStaticPortrait ? "not used — static portrait" : `blink (${meta.blinkingOffset.join(", ")}) · smile (${meta.smilingOffset.join(", ")})`} />
+                          {selection && (
+                            <DetailRow label="assigned to" value={selection.isCurrent ? `${selection.unitName} (current)` : selection.unitName} />
+                          )}
                         </>
                       )}
                     </div>
@@ -252,6 +334,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         {jsonError ? <span className="rounded bg-rose-500/15 px-1.5 py-0.5 font-medium text-rose-600 dark:text-rose-400">invalid</span>
                           : jsonDirty ? <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">unapplied</span>
                           : <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-600 dark:text-emerald-400">in sync</span>}
+                        {isRenaming && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">rename pending</span>}
                       </div>
                       <div className="flex items-center gap-2">
                         <Button variant="outline" size="sm" onClick={() => { editor.setJsonText(canonicalJson); setApplyMsg(null); }}><RefreshCw className="h-3 w-3" /> Reset</Button>
@@ -259,7 +342,11 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                       </div>
                     </div>
                     <Textarea rows={16} spellCheck={false} className={`font-mono text-[11px] leading-relaxed ${SCROLL_CLS}`} value={editor.jsonText} onChange={(e) => editor.setJsonText(e.target.value)} aria-label="Portrait metadata JSON" />
-                    <div className="text-[11px] text-muted-foreground">{jsonError ? jsonError : "All fields are shown (empty optional fields are omitted on save). Edit, then Apply to fields. originalName is fixed in edit mode."}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {jsonError
+                        ? jsonError
+                        : "All fields are shown (empty optional fields are omitted on save). Edit any value — including originalName — then Apply to fields. Renaming moves the PNG, metadata, vector and every project reference. staticPortrait is derived from the PNG size on the server."}
+                    </div>
                     {applyMsg && <Alert variant={applyMsg.kind === "error" ? "destructive" : "default"}><AlertTitle>{applyMsg.title}</AlertTitle>{applyMsg.text && <AlertDescription>{applyMsg.text}</AlertDescription>}</Alert>}
                   </div>
                 ) : (
@@ -276,14 +363,40 @@ export default function PortraitDossier(p: PortraitDossierProps) {
 
             {isEditing && error && <Alert variant="destructive"><AlertTitle>{error.title}</AlertTitle>{error.text && <AlertDescription>{error.text}</AlertDescription>}</Alert>}
 
+            {isEditing && isRenaming && (
+              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Saving renames <b className="font-semibold">{storedName}</b> → <b className="font-semibold">{typedName}</b>:
+                  library PNG and its original backup, metadata, checkpoint and vector, plus
+                  <code className="mx-1 rounded bg-muted px-1">portraits.json</code>,
+                  <code className="mx-1 rounded bg-muted px-1">units.json</code> and portrait commands inside events
+                  in every game project that uses it.
+                </span>
+              </div>
+            )}
+
+            {!isEditing && selection?.justAssigned && entry && (
+              <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  <b className="font-semibold">{entry.metadata.originalName}</b> is now the portrait of{" "}
+                  <b className="font-semibold">{selection.unitName}</b>. units.json, portraits.json and the game
+                  database are updated — the game page shows the new face right away.
+                </span>
+              </div>
+            )}
+
             {isEditing ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
-                <div className="text-xs text-muted-foreground">{isNew ? "Required: name, hair, eyes, vibe, clothing + PNG." : "Name is fixed. Image optional."}</div>
+                <div className="text-xs text-muted-foreground">
+                  {isNew ? "Required: name, hair, eyes, vibe, clothing + PNG." : "Image optional. Changing the name renames it everywhere."}
+                </div>
                 <div className="flex items-center gap-2">
                   <Button variant="outline" onClick={editor.cancel} disabled={editor.submitting}>Cancel</Button>
-                  <Button onClick={editor.submit} disabled={editor.submitting || editor.loadingImage}>
-                    {editor.submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isNew ? <Plus className="h-4 w-4" /> : <Check className="h-4 w-4" />}
-                    {isNew ? "Add to library" : "Save changes"}
+                  <Button onClick={editor.submit} disabled={editor.submitting || editor.loadingImage || nameInvalid || (isEditing && !typedName)}>
+                    {editor.submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isNew ? <Plus className="h-4 w-4" /> : isRenaming ? <ArrowRight className="h-4 w-4" /> : <Check className="h-4 w-4" />}
+                    {isNew ? "Add to library" : isRenaming ? "Rename & save" : "Save changes"}
                   </Button>
                 </div>
               </div>
@@ -297,9 +410,20 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {selection && (
-                      <Button onClick={() => selection.onAssign(entry.metadata.originalName)} disabled={!entry.hasImage || selection.assigning || selection.isCurrent}>
-                        {selection.assigning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-                        {selection.isCurrent ? "Already current" : "Use this portrait"}
+                      <Button
+                        variant={selection.isCurrent ? "outline" : "default"}
+                        onClick={() => selection.onAssign(entry.metadata.originalName)}
+                        disabled={!entry.hasImage || assignBusy || selection.isCurrent}
+                        title={selection.isCurrent
+                          ? `${entry.metadata.originalName} is already the portrait of ${selection.unitName}`
+                          : `Assign ${entry.metadata.originalName} to ${selection.unitName}`}
+                      >
+                        {selection.assigning
+                          ? <Loader2 className="h-4 w-4 animate-spin" />
+                          : <Check className={`h-4 w-4 ${selection.isCurrent ? "text-emerald-500" : ""}`} />}
+                        {selection.isCurrent
+                          ? (selection.justAssigned ? "Assigned — current" : "Already current")
+                          : "Use this portrait"}
                       </Button>
                     )}
                     <Button variant="outline" onClick={onEdit}><Pencil className="h-4 w-4" /> Edit</Button>

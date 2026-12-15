@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ImageDims, PortraitMeta } from "../types";
 
 /**
@@ -16,8 +17,13 @@ import type { ImageDims, PortraitMeta } from "../types";
  * atlasSize: если превью — СЫРОЙ атлас 128×112 (режим edit/new), рисуем его
  * целиком в натуральную величину с якорем (0,0) — видны ВСЕ регионы. Иначе
  * (кропнутый рендер 96×80) картинка кладётся только в main-регион.
+ *
+ * 🆕 STATIC: если портрет статичный (размер ≠ 128×112), схема атласа не имеет
+ * смысла — вместо неё показываем картинку целиком и пояснение.
  */
 const S = 1.5;
+const ATLAS_W = 128;
+const ATLAS_H = 112;
 
 const REGIONS = [
   { n: 1, x: 0,  y: 0,  w: 96, h: 80, border: "border-primary/60",     text: "text-primary",      name: "main 96×80" },
@@ -29,27 +35,76 @@ const REGIONS = [
   { n: 7, x: 0,  y: 96, w: 96, h: 16, border: "border-orange-400/80",  text: "text-orange-400",   name: "talk neutral (open / half / closed)" },
 ] as const;
 
-export default function AtlasMap({ meta, imgSrc, imgOk, atlasSize }: {
+export default function AtlasMap({ meta, imgSrc, imgOk, atlasSize, staticPortrait }: {
   meta: PortraitMeta;
   imgSrc: string;
   imgOk: boolean;
   atlasSize?: ImageDims | null;
+  // Явный вердикт досье (по dims превью). undefined — решаем сами.
+  staticPortrait?: boolean;
 }) {
+  const [natural, setNatural] = useState<ImageDims | null>(null);
+
+  const inferredStatic = meta.staticPortrait === true ||
+    (!!atlasSize && !(atlasSize.w === ATLAS_W && atlasSize.h === ATLAS_H));
+  const isStatic = staticPortrait !== undefined ? staticPortrait : inferredStatic;
+
+  // ---------------------------------------------------------------- STATIC --
+  if (isStatic) {
+    const dims = atlasSize ?? natural;
+    const scale = dims ? Math.min(2, 288 / dims.w, 240 / dims.h) : 1.5;
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
+          <span>Static portrait</span>
+          {dims && (
+            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+              {dims.w}×{dims.h}
+            </span>
+          )}
+          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px]">no atlas</span>
+        </div>
+        <div className="flex min-h-[120px] items-center justify-center overflow-hidden rounded-md border border-border/60 bg-muted/30 p-2">
+          {imgOk ? (
+            <img
+              src={imgSrc}
+              alt=""
+              className="max-w-full [image-rendering:pixelated]"
+              style={dims ? { width: dims.w * scale, height: dims.h * scale } : undefined}
+              onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+            />
+          ) : (
+            <span className="text-[11px] text-muted-foreground">No preview</span>
+          )}
+        </div>
+        <div className="text-[10px] leading-relaxed text-muted-foreground">
+          Used as-is: one static face, no blinking and no talking frames. Blink/smile offsets are ignored
+          (stored as 0,0). Anything that is not a 128×112 atlas is treated this way — in the library, on the
+          site and in the game.
+        </div>
+      </div>
+    );
+  }
+
+  // ----------------------------------------------------------------- ATLAS --
   const [bx, by] = meta.blinkingOffset;
   const [sx, sy] = meta.smilingOffset;
+
   const box = (x: number, y: number, w: number, h: number) => ({
     left: x * S,
     top: y * S,
     width: w * S,
     height: h * S,
   });
-  const isRawAtlas = !!atlasSize && atlasSize.w === 128 && atlasSize.h === 112;
+
+  const isRawAtlas = !!atlasSize && atlasSize.w === ATLAS_W && atlasSize.h === ATLAS_H;
+
   return (
     <div className="space-y-2">
       <div className="text-xs font-medium text-muted-foreground">Atlas layout · 128×112</div>
       <div
         className="relative overflow-hidden rounded-md border border-border/60 bg-muted/30"
-        style={{ width: 128 * S, height: 112 * S }}
+        style={{ width: ATLAS_W * S, height: ATLAS_H * S }}
       >
         {/* Базовый слой: сырой атлас целиком (edit/new) либо кроп только в main */}
         {imgOk && (
@@ -58,7 +113,7 @@ export default function AtlasMap({ meta, imgSrc, imgOk, atlasSize }: {
               src={imgSrc}
               alt=""
               className="absolute left-0 top-0 max-w-none [image-rendering:pixelated]"
-              style={{ width: 128 * S, height: 112 * S }}
+              style={{ width: ATLAS_W * S, height: ATLAS_H * S }}
             />
           ) : (
             <img

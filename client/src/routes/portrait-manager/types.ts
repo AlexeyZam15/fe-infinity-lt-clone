@@ -18,6 +18,10 @@ export interface PortraitMeta {
   headgear?: string;
   facialHair?: string;
   accessories?: string;
+  // 🆕 Выводится сервером из размера PNG: всё, что не атлас 128×112 —
+  // статичный портрет (используется как есть, без blink/talk). Только чтение:
+  // в форме не редактируется, на сервер не отправляется.
+  staticPortrait?: boolean;
 }
 
 export interface PortraitEntry {
@@ -43,6 +47,8 @@ export interface AddResponse {
   portrait?: PortraitMeta;
   width?: number;
   height?: number;
+  // 🆕 сервер подтверждает, что портрет сохранён как статичный
+  staticPortrait?: boolean;
   warnings?: string[];
   // 🆕 mtime свежезаписанного PNG
   imageMtimeMs?: number | null;
@@ -54,6 +60,7 @@ export interface AutoFrameResponse {
   success: boolean;
   blinkingOffset?: [number, number];
   smilingOffset?: [number, number];
+  staticPortrait?: boolean;
   error?: string;
 }
 

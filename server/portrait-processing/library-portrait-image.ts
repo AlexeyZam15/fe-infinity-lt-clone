@@ -1,18 +1,24 @@
 // ============================================================================
 // Отдача PNG БИБЛИОТЕКИ (server/assets/portraits) для менеджера портретов.
-//   GET /portrait-manager/image?name=X        — сырой атлас (Edit-превью)
+//   GET /portrait-manager/image?name=X        — сырой файл (Edit-превью)
 //   GET /portrait-manager/image?name=X&crop=1 — первый фрейм 96×80 (сетка/досье)
 // Копии внутри *.ltproj здесь НЕ участвуют — менеджер всегда показывает библиотеку.
 // ETag + 304 + in-memory LRU-кэш по (name, crop, mtime, size).
+//
+// 🆕 crop=1 кропит ТОЛЬКО атлас 128×112. Статичный портрет (любой другой
+// размер) отдаётся целиком — ровно то, что покажет игра.
 // ============================================================================
 import { Image } from "imagescript";
 import { join } from "@std/path";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
 
 const PORTRAITS_DIR = getPathWithinServer("assets/portraits");
+const ATLAS_W = 128;
+const ATLAS_H = 112;
 const CROP_W = 96;
 const CROP_H = 80;
 const CACHE_MAX = 512;
+
 const cache = new Map<string, Uint8Array>();
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -67,7 +73,8 @@ function pngDimensions(buf: Uint8Array): { width: number; height: number } | nul
 
 async function cropToFirstFrame(buf: Uint8Array): Promise<Uint8Array> {
   const dims = pngDimensions(buf);
-  if (dims && dims.width <= CROP_W && dims.height <= CROP_H) return buf;
+  // 🆕 Не атлас → статичный портрет, отдаём как есть.
+  if (!dims || dims.width !== ATLAS_W || dims.height !== ATLAS_H) return buf;
   try {
     const img = await Image.decode(buf);
     // ⚠️ imagescript.crop() мутирует изображение — размеры снимаем ДО кропа
@@ -89,6 +96,7 @@ export async function handlePortraitManagerImage(req: Request): Promise<Response
   const url = new URL(req.url);
   const name = cleanName(url.searchParams.get("name"));
   if (!name) return jsonResponse({ success: false, error: "Invalid name" }, 400);
+
   const crop = url.searchParams.get("crop") === "1";
   const path = join(PORTRAITS_DIR, `${name}.png`);
 
@@ -109,6 +117,7 @@ export async function handlePortraitManagerImage(req: Request): Promise<Response
     "Last-Modified": new Date(mtimeMs).toUTCString(),
     "X-Portrait-Mtime": String(mtimeMs),
   };
+
   if (req.headers.get("if-none-match") === etag) {
     return new Response(null, { status: 304, headers });
   }
@@ -125,5 +134,6 @@ export async function handlePortraitManagerImage(req: Request): Promise<Response
       return jsonResponse({ success: false, error: String(err) }, 500);
     }
   }
+
   return new Response(bytes, { headers });
 }

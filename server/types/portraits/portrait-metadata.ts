@@ -31,6 +31,12 @@ export const PortraitMetadataSchema = z.object({
   distinctiveFeatures: z.string().optional().describe(
     "Prominent non-human traits, e.g. tusks, pointed ears, horns, scales, fangs."
   ),
+  // 🆕 Выводится СЕРВЕРОМ из размера PNG: всё, что не атлас 128×112 — статичный
+  // портрет (используется как есть, без blink/talk). Вручную не задаётся:
+  // при add/update/list значение пересчитывается по реальному файлу.
+  staticPortrait: z.boolean().optional().describe(
+    "Server-derived: true when the PNG is not a 128x112 atlas. Static portraits are used as-is (no blink/talk frames); offsets are ignored and stored as [0,0]."
+  ),
 });
 
 export type PortraitMetadata = z.infer<typeof PortraitMetadataSchema>;

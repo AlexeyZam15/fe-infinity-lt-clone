@@ -23,6 +23,7 @@ import {
   isPngBytes,
   metaToForm,
 } from "./helpers";
+import { preparePortraitPng } from "./optimize-portrait-png";
 import type {
   AddResponse,
   AgeFilter,
@@ -47,24 +48,41 @@ import PortraitDossier from "./components/portrait-dossier";
 // Менеджер портретов: страница (/#/portraits) и пикер замены портрета.
 // Досье = форма. Выбор PNG стартует в папке портретов (см. portrait-file-picker).
 //
+// 🆕 RENAME: originalName больше НЕ откатывается при Apply to fields. Изменение
+// имени в Edit — полноценная операция: Save спрашивает подтверждение и сервер
+// переносит nid сквозь библиотеку, векторы и все *.ltproj (units/portraits/events).
+//
 // 🆕 Картинки берутся из /portrait-manager/image?crop=1 на абсолютном origin
 //    бэкенда: (а) мимо Vite-proxy, (б) только библиотека, без копий из *.ltproj.
 // 🆕 Cache-bust точечный (по mtime конкретного портрета), а не всей сетки.
-// 🆕 Save раскатывает PNG + offsets в *.ltproj — список проектов приходит в warnings.
+// 🆕 Большие PNG НЕ ресайзятся — уходят исходные байты, вес снимает сервер.
+// 🆕 CURRENT-СОСТОЯНИЕ в режиме выбора ведётся локально (prop — снапшот).
 // ============================================================================
 const DETAIL_IMG_MAX_RETRIES = 3;
+const ASSIGN_FLASH_MS = 2400;
+
+/** nid без расширения/пробелов/регистра — для сравнения «это текущий портрет?». */
+function normalizePortraitNid(raw?: string | null): string | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim().replace(/\.png$/i, "");
+  return v ? v.toLowerCase() : null;
+}
 
 export function PortraitManager({ selection, embedded = false }: PortraitManagerProps) {
   const navigate = useNavigate();
-
   const [portraits, setPortraits] = useState<PortraitEntry[]>([]);
   const [loading, setLoading] = useState(true);
-  // name → версия картинки (mtime). Пусто = берём imageMtimeMs из списка.
   const [imageVersions, setImageVersions] = useState<Record<string, number>>({});
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<StatusMessage | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [assigningName, setAssigningName] = useState<string | null>(null);
+
+  const propCurrentNid = selection?.currentPortraitNid ?? null;
+  const [currentPortrait, setCurrentPortrait] = useState<string | null>(propCurrentNid);
+  const [justAssignedNid, setJustAssignedNid] = useState<string | null>(null);
+  const propCurrentRef = useRef<string | null>(normalizePortraitNid(propCurrentNid));
+  const assignFlashTimer = useRef<number | undefined>(undefined);
 
   const [savedView] = useState<SavedView | null>(() => {
     try {
@@ -131,7 +149,25 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
   useEffect(() => () => {
     window.clearTimeout(detailTimerRef.current);
     window.clearTimeout(reloadTimerRef.current);
+    window.clearTimeout(assignFlashTimer.current);
   }, []);
+
+  useEffect(() => {
+    const next = normalizePortraitNid(propCurrentNid);
+    if (propCurrentRef.current === next) return;
+    propCurrentRef.current = next;
+    setCurrentPortrait(propCurrentNid);
+  }, [propCurrentNid]);
+
+  const currentNidNormalized = normalizePortraitNid(currentPortrait);
+
+  const isCurrentPortrait = useCallback(
+    (entry: PortraitEntry) =>
+      !!selection &&
+      !!currentNidNormalized &&
+      normalizePortraitNid(entry.metadata.originalName) === currentNidNormalized,
+    [selection, currentNidNormalized],
+  );
 
   const resetDetailRetry = useCallback(() => {
     window.clearTimeout(detailTimerRef.current);
@@ -181,18 +217,40 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
 
   const handleFile = useCallback((file: File) => {
     if (!file.type.includes("png") && !file.name.toLowerCase().endsWith(".png")) {
-      setStatus({ kind: "error", title: "PNG required", text: "Upload a .png portrait (128×112 atlas or 96×80 frame)." });
+      setStatus({
+        kind: "error",
+        title: "PNG required",
+        text: "Upload a .png portrait — a 128×112 atlas, or any other size (it becomes a static portrait).",
+      });
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result);
-      setPreviewUrl(dataUrl);
-      setImageBase64(dataUrl.split(",")[1] ?? "");
-      setDims(null);
-      setForm((f) => (f.originalName.trim() ? f : { ...f, originalName: file.name.replace(/\.png$/i, "") }));
-    };
-    reader.readAsDataURL(file);
+
+    setLoadingEditImage(true);
+    void (async () => {
+      try {
+        const prepared = await preparePortraitPng(file);
+        setPreviewUrl(prepared.dataUrl);
+        setImageBase64(prepared.base64);
+        setDims({ w: prepared.width, h: prepared.height });
+        setForm((f) => (f.originalName.trim() ? f : { ...f, originalName: file.name.replace(/\.png$/i, "") }));
+        if (prepared.note) {
+          setStatus({ kind: "success", title: "Image ready for upload", text: prepared.note });
+        } else {
+          setStatus(null);
+        }
+      } catch (err) {
+        setPreviewUrl(null);
+        setImageBase64(null);
+        setDims(null);
+        setStatus({
+          kind: "error",
+          title: "Could not read the PNG",
+          text: `${err instanceof Error ? err.message : String(err)} Try re-exporting the image as a plain 8-bit RGBA PNG.`,
+        });
+      } finally {
+        setLoadingEditImage(false);
+      }
+    })();
   }, []);
 
   const handlePickImage = useCallback(async () => {
@@ -298,7 +356,26 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
           portraitName: name,
         },
       });
-      selection.onAssigned(res.portraitNid ?? name);
+      const nid = res.portraitNid ?? name;
+      const normalized = normalizePortraitNid(nid);
+
+      setCurrentPortrait(nid);
+      propCurrentRef.current = normalizePortraitNid(selection.currentPortraitNid);
+      setJustAssignedNid(normalized);
+      window.clearTimeout(assignFlashTimer.current);
+      assignFlashTimer.current = window.setTimeout(() => setJustAssignedNid(null), ASSIGN_FLASH_MS);
+
+      setStatus({
+        kind: "success",
+        title: `Portrait assigned to ${selection.unitName}`,
+        text: `«${nid}» is now the current portrait. units.json, portraits.json and the game database are updated.`,
+      });
+
+      try {
+        selection.onAssigned(nid);
+      } catch (cbErr) {
+        console.warn("[portrait-manager] onAssigned callback failed:", cbErr);
+      }
     } catch (err) {
       setStatus({ kind: "error", title: "Replace failed", text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -372,9 +449,11 @@ Copies inside existing game projects are NOT touched.`)) {
         .toLowerCase()
         .includes(q);
     });
+
     const byName = (a: PortraitEntry, b: PortraitEntry) =>
       a.metadata.originalName.localeCompare(b.metadata.originalName);
     const dateVal = (p: PortraitEntry) => (p.addedAt ? Date.parse(p.addedAt) || 0 : 0);
+
     arr.sort((a, b) => {
       switch (sortKey) {
         case "name-desc":
@@ -451,19 +530,17 @@ Copies inside existing game projects are NOT touched.`)) {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedName, isEditing, stepSelection]);
 
+  // 🆕 Имя из JSON применяется КАК ЕСТЬ — прежний кламп
+  // «next.originalName = selected.metadata.originalName» молча откатывал правку.
   const applyJson = useCallback(() => {
     try {
       const obj = JSON.parse(jsonText) as Partial<import("./types").PortraitMeta>;
-      setForm((f) => {
-        const next = metaToForm(obj, f);
-        if (editorMode === "edit" && selected) next.originalName = selected.metadata.originalName;
-        return next;
-      });
+      setForm((f) => metaToForm(obj, f));
       setStatus(null);
     } catch (err) {
       setStatus({ kind: "error", title: "Invalid JSON", text: err instanceof Error ? err.message : String(err) });
     }
-  }, [jsonText, editorMode, selected]);
+  }, [jsonText]);
 
   const handleEdit = useCallback(async () => {
     if (!selected) return;
@@ -507,9 +584,13 @@ Copies inside existing game projects are NOT touched.`)) {
 
   const handleSubmit = useCallback(async () => {
     const isNewMode = editorMode === "new";
-    const editName = editorMode === "edit" ? selected?.metadata.originalName ?? null : null;
-    if (editorMode === "edit" && !editName) return;
-    const name = isNewMode ? form.originalName.trim() : editName!;
+    const oldName = editorMode === "edit" ? selected?.metadata.originalName ?? null : null;
+    if (editorMode === "edit" && !oldName) return;
+
+    const typedName = form.originalName.trim().replace(/\.png$/i, "");
+    const isRename = !isNewMode && !!oldName && typedName !== oldName;
+    const name = isNewMode ? typedName : (isRename ? typedName : oldName!);
+
     const required: Array<[string, string]> = [
       ["originalName", name],
       ["hairColor", form.hairColor],
@@ -522,6 +603,10 @@ Copies inside existing game projects are NOT touched.`)) {
       setStatus({ kind: "error", title: "Missing required fields", text: missing.join(", ") });
       return;
     }
+    if (/[\/\\]|\.\.|\0/.test(name)) {
+      setStatus({ kind: "error", title: "Invalid name", text: "Use letters, digits, _ and - only — no path separators." });
+      return;
+    }
     if (!imageBase64 && isNewMode) {
       setStatus({ kind: "error", title: "Image required", text: "Drop or choose a PNG first." });
       return;
@@ -531,6 +616,17 @@ Copies inside existing game projects are NOT touched.`)) {
       setStatus({ kind: "error", title: "Offsets must be numbers" });
       return;
     }
+    if (isRename && portraits.some((p) => p.metadata.originalName === typedName)) {
+      setStatus({ kind: "error", title: "Name already taken", text: `Portrait "${typedName}" already exists — pick another name.` });
+      return;
+    }
+    if (isRename && !window.confirm(
+      `Rename portrait "${oldName}" → "${typedName}"?
+
+This moves the library PNG, its metadata and vector, and re-points every game project that uses it:
+portraits.json, units.json and portrait references inside events.`,
+    )) return;
+
     const metadata = { ...formToMeta(form), originalName: name };
     setSubmitting(true);
     try {
@@ -549,45 +645,88 @@ Copies inside existing game projects are NOT touched.`)) {
       } else {
         const res = await apiCall<AddResponse>("portrait-manager/update", {
           method: "POST",
-          body: { originalName: name, metadata, ...(imageBase64 ? { imageBase64 } : {}) },
+          body: {
+            originalName: oldName,
+            metadata,
+            ...(isRename ? { rename: true } : {}),
+            ...(imageBase64 ? { imageBase64 } : {}),
+          },
         });
         const warn = res.warnings?.length ? " " + res.warnings.join(" ") : "";
         const nextVersion = res.imageMtimeMs ?? Date.now();
+
         setPortraits((prev) =>
           prev.map((p) =>
-            p.metadata.originalName === name
+            p.metadata.originalName === oldName
               ? {
                 ...p,
                 metadata: res.portrait ?? metadata,
                 hasImage: p.hasImage || !!imageBase64,
                 imageMtimeMs: res.imageMtimeMs ?? p.imageMtimeMs ?? null,
               }
-              : p,
+              : p
           ),
         );
-        setImageVersions((prev) => ({ ...prev, [name]: nextVersion }));
+        setImageVersions((prev) => {
+          const next = { ...prev };
+          if (isRename) delete next[oldName!];
+          next[name] = nextVersion;
+          return next;
+        });
         setFailedImages((prev) => {
-          if (!prev.has(name)) return prev;
           const next = new Set(prev);
+          next.delete(oldName!);
           next.delete(name);
           return next;
         });
+        if (isRename) {
+          setSelectedName(name);
+          if (normalizePortraitNid(currentPortrait) === normalizePortraitNid(oldName)) {
+            setCurrentPortrait(name);
+            // Режим выбора: сразу синхронизируем БД через assign под новым nid.
+            if (selection) {
+              try {
+                await apiCall<AssignResponse>("portrait-manager/assign", {
+                  method: "POST",
+                  body: {
+                    directory: selection.directory,
+                    gameNid: selection.gameNid,
+                    unitNid: selection.unitNid,
+                    portraitName: name,
+                  },
+                });
+                propCurrentRef.current = normalizePortraitNid(name);
+                try { selection.onAssigned(name); } catch (cbErr) {
+                  console.warn("[portrait-manager] onAssigned after rename failed:", cbErr);
+                }
+              } catch (assignErr) {
+                console.warn("[portrait-manager] re-assign after rename failed:", assignErr);
+              }
+            }
+          }
+        }
         setDetailImgFailed(false);
         resetDetailRetry();
         setStatus({
           kind: "success",
-          title: `Portrait "${name}" updated`,
-          text: `Library and game projects updated — no server restart, no re-assign needed. Reload an already open game page (F5) to see the new face; restart the game/editor if it is running.${warn}`,
+          title: isRename ? `Renamed to "${name}"` : `Portrait "${name}" updated`,
+          text: isRename
+            ? `Library and every game project now use "${name}". Restart the game/editor if it is running.${warn}`
+            : `Library and game projects updated — no server restart, no re-assign needed. Reload an already open game page (F5) to see the new face; restart the game/editor if it is running.${warn}`,
         });
         resetEditorState();
       }
       scheduleReload();
     } catch (err) {
-      setStatus({ kind: "error", title: isNewMode ? "Add failed" : "Update failed", text: err instanceof Error ? err.message : String(err) });
+      setStatus({
+        kind: "error",
+        title: isNewMode ? "Add failed" : isRename ? "Rename failed" : "Update failed",
+        text: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       setSubmitting(false);
     }
-  }, [editorMode, selected, form, imageBase64, closeDossier, resetEditorState, resetDetailRetry, scheduleReload]);
+  }, [editorMode, selected, form, imageBase64, portraits, currentPortrait, selection, closeDossier, resetEditorState, resetDetailRetry, scheduleReload]);
 
   const copySelectedJson = useCallback(async () => {
     if (!selected) return;
@@ -630,8 +769,10 @@ Copies inside existing game projects are NOT touched.`)) {
     ? libraryImageUrl(selected.metadata.originalName, versionFor(selected), detailRetry)
     : "";
   const detailImgOk = !!selected && selected.hasImage && !detailImgFailed;
-  const selectedIsCurrent = !!selection && !!selected &&
-    selected.metadata.originalName === selection.currentPortraitNid;
+  const selectedIsCurrent = !!selected && isCurrentPortrait(selected);
+  const selectedJustAssigned = !!selected &&
+    !!justAssignedNid &&
+    normalizePortraitNid(selected.metadata.originalName) === justAssignedNid;
 
   const editorApi: DossierEditorApi = {
     form,
@@ -701,7 +842,7 @@ Copies inside existing game projects are NOT touched.`)) {
           <div className="mt-0.5 text-xs text-muted-foreground">
             Current:{" "}
             <code className="rounded bg-muted px-1 py-0.5 text-[11px]">
-              {selection.currentPortraitNid ?? "unknown"}
+              {currentPortrait ?? "unknown"}
             </code>
             {" — "}click a card to open its dossier and press «Use this portrait», or hit the ✓ button on a card for a quick replace.
           </div>
@@ -759,6 +900,7 @@ Copies inside existing game projects are NOT touched.`)) {
             </Button>
           )}
         </div>
+
         <div className="mt-2 text-sm text-muted-foreground">
           {filtered.length} / {portraits.length} portraits
           {issuesCount > 0 && <span className="text-destructive"> · {issuesCount} with issues</span>}
@@ -781,25 +923,30 @@ Copies inside existing game projects are NOT touched.`)) {
           </div>
         ) : (
           <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-            {filtered.map((p) => (
-              <PortraitCard
-                key={p.metadata.originalName}
-                entry={p}
-                imgSrc={libraryImageUrl(p.metadata.originalName, versionFor(p))}
-                imgFailed={failedImages.has(p.metadata.originalName)}
-                onImgError={() => setFailedImages((s) => new Set(s).add(p.metadata.originalName))}
-                onInspect={() => setSelectedName(p.metadata.originalName)}
-                onDelete={() => handleDelete(p.metadata.originalName)}
-                deleting={deleting === p.metadata.originalName}
-                isCurrent={!!selection && p.metadata.originalName === selection.currentPortraitNid}
-                selection={selection ? {
-                  unitName: selection.unitName,
-                  busy: !!assigningName,
-                  assigning: assigningName === p.metadata.originalName,
-                  onAssign: () => handleAssign(p.metadata.originalName),
-                } : undefined}
-              />
-            ))}
+            {filtered.map((p) => {
+              const isCurrent = isCurrentPortrait(p);
+              const normalized = normalizePortraitNid(p.metadata.originalName);
+              return (
+                <PortraitCard
+                  key={p.metadata.originalName}
+                  entry={p}
+                  imgSrc={libraryImageUrl(p.metadata.originalName, versionFor(p))}
+                  imgFailed={failedImages.has(p.metadata.originalName)}
+                  onImgError={() => setFailedImages((s) => new Set(s).add(p.metadata.originalName))}
+                  onInspect={() => setSelectedName(p.metadata.originalName)}
+                  onDelete={() => handleDelete(p.metadata.originalName)}
+                  deleting={deleting === p.metadata.originalName}
+                  isCurrent={isCurrent}
+                  justAssigned={isCurrent && !!justAssignedNid && normalized === justAssignedNid}
+                  selection={selection ? {
+                    unitName: selection.unitName,
+                    busy: !!assigningName,
+                    assigning: assigningName === p.metadata.originalName,
+                    onAssign: () => handleAssign(p.metadata.originalName),
+                  } : undefined}
+                />
+              );
+            })}
           </div>
         )}
       </BlurFade>
@@ -826,7 +973,9 @@ Copies inside existing game projects are NOT touched.`)) {
         selection={selection ? {
           unitName: selection.unitName,
           isCurrent: selectedIsCurrent,
-          assigning: !!assigningName,
+          assigning: assigningName === selected?.metadata.originalName,
+          busy: !!assigningName,
+          justAssigned: selectedJustAssigned,
           onAssign: handleAssign,
         } : undefined}
       />

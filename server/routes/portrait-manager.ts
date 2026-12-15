@@ -3,11 +3,20 @@
 // assign и image вынесены в отдельные модули и реэкспортируются ниже,
 // поэтому routes/index.ts менять не нужно.
 //
-// Рантайм НЕ пишет all-portrait-options.ts (это рестартило --watch) — правки
-// уходят в data/portrait-library.json через portrait-library-store.
-// Замена картинки/offsets раскатывается в *.ltproj (sync-portrait-to-projects).
+// 🆕 RENAME: имя больше НЕ фиксировано. update принимает metadata.originalName
+// отличным от originalName запроса при явном флаге rename:true и переносит nid
+// сквозь библиотеку, векторы, checkpoint и все *.ltproj (rename-portrait.ts).
+//
+// 🆕 STATIC PORTRAITS: любой PNG размером НЕ 128×112 — статичный портрет.
+// Он НИКОГДА не уменьшается: вес снимается lossless-перекодом
+// (optimize-portrait-png.ts), фон красится в точный #80A080 в полном разрешении.
+// Нетронутый аплоад хранится в assets/portraits/originals/<name>.png.
+//
+// 🆕 Save без новой картинки берёт оригинал из originals/ (если есть) и сжимает
+// его заново — это отменяет прежний ресайз в 96×80 одним кликом.
+//
+// 🆕 Лимит загрузки — 32 МБ base64 (~24 МБ PNG). Размеры читаются из IHDR.
 // ============================================================================
-import { Image } from "imagescript";
 import { ensureDir } from "@std/fs";
 import { join } from "@std/path";
 import { PortraitMetadataSchema, type PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
@@ -19,6 +28,17 @@ import {
 } from "@/portrait-processing/portrait-library-store.ts";
 import { syncPortraitToProjects, type PortraitSyncResult } from "@/portrait-processing/sync-portrait-to-projects.ts";
 import { invalidatePortraitImageCache } from "@/portrait-processing/library-portrait-image.ts";
+import {
+  optimizePortraitPng,
+  optimizeNote,
+  saveOriginalPortrait,
+  readOriginalPortrait,
+} from "@/portrait-processing/optimize-portrait-png.ts";
+import {
+  renamePortrait,
+  renameReportLines,
+  cleanPortraitName,
+} from "@/portrait-processing/rename-portrait.ts";
 import { savePortraitMetadataToCheckpoint, deletePortraitMetadataFromCheckpoint } from "@/portrait-processing/portrait-metadata-checkpoint.ts";
 import buildPortraitEmbeddingText from "@/portrait-processing/build-portrait-embedding-text.ts";
 import autoFramePortrait from "@/portrait-processing/auto-frame-portrait.ts";
@@ -35,58 +55,157 @@ const PORTRAITS_DIR = getPathWithinServer("assets/portraits");
 const SEED_DIR = getPathWithinServer("vector-db/seed-data");
 const CHECKPOINT_FILE = getPathWithinServer("data/portrait-checkpoints/portrait-metadata.json");
 const ADDED_DATES_FILE = getPathWithinServer("data/portrait-checkpoints/portrait-added-dates.json");
+
 const PORTRAIT_VECTOR_TYPES: VectorType[] = ["portraits-male", "portraits-female"];
+
+const ATLAS_WIDTH = 128;
+const ATLAS_HEIGHT = 112;
+
+const MAX_IMAGE_BASE64_CHARS = 32 * 1024 * 1024;
+const MAX_IMAGE_BYTES = Math.floor(MAX_IMAGE_BASE64_CHARS * 3 / 4);
 
 applyPortraitLibraryOverlay();
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
+
 function cleanName(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  const name = raw.trim().replace(/\.png$/i, "");
-  if (!name || /[\/\\]|\.\.|\0/.test(name)) return null;
-  return name;
+  return cleanPortraitName(raw);
 }
-function decodeBase64Image(b64: unknown): Uint8Array | null {
-  if (typeof b64 !== "string" || b64.length === 0) return null;
+
+function fmtMb(chars: number): string {
+  return `${(chars * 3 / 4 / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function imagePayloadError(b64: unknown): string | null {
+  if (typeof b64 !== "string" || b64.length === 0) {
+    return "No image was sent (imageBase64 is empty). Choose or drop a PNG first.";
+  }
   const raw = b64.startsWith("data:") && b64.includes(",") ? b64.split(",")[1] : b64;
-  if (!raw || raw.length > 4 * 1024 * 1024) return null;
+  if (!raw) return "The image payload is empty (data URL without data).";
+  if (raw.length > MAX_IMAGE_BASE64_CHARS) {
+    return `Image is too large: ~${fmtMb(raw.length)} (limit ~${fmtMb(MAX_IMAGE_BASE64_CHARS)}). ` +
+      `The manager never resizes your art — export the PNG at 8-bit depth or fewer pixels ` +
+      `(2048 px is plenty: the dialog frame shows 96×80).`;
+  }
+  return null;
+}
+
+function decodeBase64Image(b64: unknown): Uint8Array | null {
+  if (imagePayloadError(b64)) return null;
+  const raw = (b64 as string).startsWith("data:") ? (b64 as string).split(",")[1] : (b64 as string);
   try { return Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); } catch { return null; }
 }
+
 function bytesToBase64(buf: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+
 function vectorTypeFor(gender: string): VectorType {
   return gender === "male" ? "portraits-male" : "portraits-female";
 }
+
+// ============================================================================
+// PNG helpers + STATIC PORTRAIT RULE
+// ============================================================================
+interface PngSize { width: number; height: number }
+
+function isAtlasSize(width: number, height: number): boolean {
+  return width === ATLAS_WIDTH && height === ATLAS_HEIGHT;
+}
+
+function pngSizeFromBytes(buf: Uint8Array): PngSize | null {
+  if (buf.length < 24) return null;
+  if (buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return null;
+  const width = ((buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19]) >>> 0;
+  const height = ((buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23]) >>> 0;
+  if (!width || !height) return null;
+  return { width, height };
+}
+
+function validatePngBytes(buf: Uint8Array): string | null {
+  if (buf.length < 33) return "File is too small to be a PNG.";
+  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let i = 0; i < sig.length; i++) {
+    if (buf[i] !== sig[i]) return "Not a PNG (bad file signature). Re-export the image as PNG.";
+  }
+  if (String.fromCharCode(buf[12], buf[13], buf[14], buf[15]) !== "IHDR") {
+    return "PNG is malformed: the first chunk is not IHDR.";
+  }
+  const tail = buf.subarray(Math.max(0, buf.length - 64));
+  let found = false;
+  for (let i = 0; i + 3 < tail.length; i++) {
+    if (tail[i] === 0x49 && tail[i + 1] === 0x45 && tail[i + 2] === 0x4e && tail[i + 3] === 0x44) { found = true; break; }
+  }
+  if (!found) return "PNG looks truncated (no IEND chunk at the end). Re-export the image.";
+  if (!pngSizeFromBytes(buf)) return "PNG header reports a zero size.";
+  return null;
+}
+
+async function readPngSize(path: string): Promise<PngSize | null> {
+  let file: Deno.FsFile | null = null;
+  try {
+    file = await Deno.open(path, { read: true });
+    const head = new Uint8Array(24);
+    const n = await file.read(head);
+    if (n !== 24) return null;
+    return pngSizeFromBytes(head);
+  } catch {
+    return null;
+  } finally {
+    try { file?.close(); } catch { /* already closed */ }
+  }
+}
+
+function applyStaticPortraitRule(meta: PortraitMetadata, width: number, height: number): boolean {
+  if (isAtlasSize(width, height)) {
+    delete meta.staticPortrait;
+    return false;
+  }
+  meta.staticPortrait = true;
+  meta.blinkingOffset = [0, 0];
+  meta.smilingOffset = [0, 0];
+  return true;
+}
+
+function staticNote(width: number, height: number): string {
+  return `Static portrait ${width}x${height} — full resolution kept, no blink/talk frames; offsets stored as 0,0. The engine fits it into the 96×80 dialog frame at load.`;
+}
+
 async function readSeed(type: VectorType): Promise<Record<string, unknown>[]> {
   try { return JSON.parse(await Deno.readTextFile(join(SEED_DIR, `${type}.json`))); } catch { return []; }
 }
+
 async function writeSeed(type: VectorType, vectors: Record<string, unknown>[]): Promise<void> {
   await Deno.writeTextFile(join(SEED_DIR, `${type}.json`), JSON.stringify(vectors, null, 2));
 }
+
 async function fileExists(path: string): Promise<boolean> {
   try { await Deno.stat(path); return true; } catch { return false; }
 }
+
 async function imageMtimeMs(path: string): Promise<number | null> {
   try {
     const st = await Deno.stat(path);
     return st.isFile ? (st.mtime?.getTime() ?? null) : null;
   } catch { return null; }
 }
+
 async function readAddedDates(): Promise<Record<string, string>> {
   try {
     const p = JSON.parse(await Deno.readTextFile(ADDED_DATES_FILE));
     return p && typeof p === "object" && !Array.isArray(p) ? p : {};
   } catch { return {}; }
 }
+
 async function writeAddedDates(d: Record<string, string>): Promise<void> {
   await ensureDir(getPathWithinServer("data/portrait-checkpoints"));
   await Deno.writeTextFile(ADDED_DATES_FILE, JSON.stringify(d, null, 2));
 }
+
 async function findLibraryMetadata(name: string): Promise<PortraitMetadata | null> {
   const fromTs = allPortraitOptions.find((m) => m.originalName === name);
   if (fromTs) return fromTs;
@@ -99,7 +218,6 @@ async function findLibraryMetadata(name: string): Promise<PortraitMetadata | nul
   return null;
 }
 
-// Раскатка в проекты: PNG + offsets. Никогда не роняет основной запрос.
 async function pushToProjects(
   name: string,
   meta: PortraitMetadata,
@@ -135,8 +253,10 @@ export async function handlePortraitManagerList(): Promise<Response> {
         if (typeof n === "string") vectorNames.add(n);
       }
     }
+
     let checkpoint: Record<string, PortraitMetadata> = {};
     try { checkpoint = JSON.parse(await Deno.readTextFile(CHECKPOINT_FILE)); } catch { /* optional */ }
+
     const merged = new Map<string, { metadata: PortraitMetadata; inTsSource: boolean; inCheckpoint: boolean }>();
     for (const [key, m] of Object.entries(checkpoint)) {
       if (m?.originalName) merged.set(m.originalName, { metadata: m, inTsSource: false, inCheckpoint: true });
@@ -146,20 +266,41 @@ export async function handlePortraitManagerList(): Promise<Response> {
       const prev = merged.get(m.originalName);
       merged.set(m.originalName, { metadata: m, inTsSource: true, inCheckpoint: !!prev?.inCheckpoint });
     }
+
     const addedDates = await readAddedDates();
     const portraits = await Promise.all(
       [...merged.values()].map(async (e) => {
         const name = e.metadata.originalName;
         let hasImage = false;
         let mtimeMs: number | null = null;
+        const imagePath = join(PORTRAITS_DIR, `${name}.png`);
         try {
-          const st = await Deno.stat(join(PORTRAITS_DIR, `${name}.png`));
+          const st = await Deno.stat(imagePath);
           if (st.isFile) { hasImage = true; mtimeMs = st.mtime?.getTime() ?? null; }
         } catch { /* no png */ }
+
+        const metadata: PortraitMetadata = { ...e.metadata };
+        if (hasImage) {
+          const size = await readPngSize(imagePath);
+          if (size) {
+            if (isAtlasSize(size.width, size.height)) delete metadata.staticPortrait;
+            else metadata.staticPortrait = true;
+          }
+        }
+
         const addedAt = addedDates[name] ?? (mtimeMs !== null ? new Date(mtimeMs).toISOString() : null);
-        return { ...e, hasImage, hasVector: vectorNames.has(name), addedAt, imageMtimeMs: mtimeMs };
+        return {
+          metadata,
+          inTsSource: e.inTsSource,
+          inCheckpoint: e.inCheckpoint,
+          hasImage,
+          hasVector: vectorNames.has(name),
+          addedAt,
+          imageMtimeMs: mtimeMs,
+        };
       }),
     );
+
     portraits.sort((a, b) => a.metadata.originalName.localeCompare(b.metadata.originalName));
     return jsonResponse({ success: true, portraits });
   } catch (err) {
@@ -172,28 +313,52 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
   try {
     const body = await req.json().catch(() => null);
     if (!body) return jsonResponse({ success: false, error: "Invalid JSON body" }, 400);
+
     const parsed = PortraitMetadataSchema.safeParse(body.metadata);
     if (!parsed.success) return jsonResponse({ success: false, error: "Invalid metadata: " + parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, 400);
     const meta = parsed.data;
     const name = cleanName(meta.originalName);
     if (!name) return jsonResponse({ success: false, error: "Invalid originalName" }, 400);
     meta.originalName = name;
+
     if (allPortraitOptions.some((m) => m.originalName === name)) return jsonResponse({ success: false, error: `Portrait "${name}" already exists — delete it first or use Edit` }, 409);
-    const bytes = decodeBase64Image(body.imageBase64);
-    if (!bytes) return jsonResponse({ success: false, error: "Missing or invalid imageBase64 (max 4 MB)" }, 400);
-    let width = 0, height = 0;
-    try { const img = await Image.decode(bytes); width = img.width; height = img.height; }
-    catch { return jsonResponse({ success: false, error: "Cannot decode image — upload a valid PNG" }, 400); }
+
+    const payloadErr = imagePayloadError(body.imageBase64);
+    if (payloadErr) return jsonResponse({ success: false, error: payloadErr }, 413);
+    const uploaded = decodeBase64Image(body.imageBase64);
+    if (!uploaded) return jsonResponse({ success: false, error: "imageBase64 is not valid base64." }, 400);
+
+    const pngErr = validatePngBytes(uploaded);
+    if (pngErr) return jsonResponse({ success: false, error: pngErr }, 400);
+    const srcSize = pngSizeFromBytes(uploaded)!;
+    const width = srcSize.width;
+    const height = srcSize.height;
+
     const warnings: string[] = [];
-    if (!(width === 128 && height === 112) && !(width === 96 && height === 80)) warnings.push(`Image is ${width}x${height}; expected 128x112 atlas or 96x80 single frame.`);
+    let storedBytes = uploaded;
+
+    await saveOriginalPortrait(name, uploaded, true);
+    const opt = await optimizePortraitPng(uploaded);
+    if (opt) {
+      storedBytes = opt.bytes;
+      warnings.push(optimizeNote(opt));
+    } else {
+      warnings.push(`PNG already optimal — stored as uploaded (${(uploaded.length / 1024).toFixed(0)} KB, ${width}×${height}). No resizing.`);
+    }
+
+    const isStatic = applyStaticPortraitRule(meta, width, height);
+    if (isStatic) warnings.push(staticNote(width, height));
+
     const text = buildPortraitEmbeddingText(meta);
     let embedding: number[];
     try { embedding = await createEmbedding({ text }); }
     catch (err) { return jsonResponse({ success: false, error: `Embedding failed (is the local proxy running on :5000?): ${err instanceof Error ? err.message : String(err)}. Nothing was saved.` }, 502); }
+
     await ensureDir(PORTRAITS_DIR);
     const imagePath = join(PORTRAITS_DIR, `${name}.png`);
-    await Deno.writeFile(imagePath, bytes);
+    await Deno.writeFile(imagePath, storedBytes);
     invalidatePortraitImageCache(name);
+
     const store = await getVectorStore();
     const type = vectorTypeFor(meta.gender);
     const id = shortUuid();
@@ -202,18 +367,23 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
     const seed = await readSeed(type);
     seed.push({ id, embedding, text, metadata });
     await writeSeed(type, seed);
+
     await savePortraitMetadataToCheckpoint(`${name}.png`, meta);
     upsertPortraitInLibrary(meta);
     try { const d = await readAddedDates(); d[name] = new Date().toISOString(); await writeAddedDates(d); } catch (e) { console.warn("[portrait-manager] addedAt:", e); }
+
     const sync = await pushToProjects(name, meta, true);
     warnings.push(...sync.warnings);
+
     const mtimeMs = await imageMtimeMs(imagePath);
+    console.log(`[portrait-manager] added "${name}" ${width}x${height}, ${(storedBytes.length / 1024).toFixed(0)} KB${isStatic ? " (static)" : " (atlas)"}`);
     return jsonResponse({
       success: true,
       portrait: meta,
       vectorId: id,
       width,
       height,
+      staticPortrait: isStatic,
       warnings,
       imageMtimeMs: mtimeMs,
       syncedProjects: sync.results.filter((r) => r.copied && !r.error).map((r) => r.project),
@@ -225,31 +395,111 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
 }
 
 // POST /portrait-manager/update
+// 🆕 metadata.originalName может отличаться от originalName запроса — это
+// переименование, требуется явный rename:true (клиент спрашивает подтверждение).
 export async function handlePortraitManagerUpdate(req: Request): Promise<Response> {
   try {
     const body = await req.json().catch(() => null);
     if (!body) return jsonResponse({ success: false, error: "Invalid JSON body" }, 400);
-    const name = cleanName(body.originalName);
-    if (!name) return jsonResponse({ success: false, error: "Invalid originalName" }, 400);
+    const requestedFrom = cleanName(body.originalName);
+    if (!requestedFrom) return jsonResponse({ success: false, error: "Invalid originalName" }, 400);
+
     const parsed = PortraitMetadataSchema.safeParse(body.metadata);
     if (!parsed.success) return jsonResponse({ success: false, error: "Invalid metadata: " + parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, 400);
     const meta = parsed.data;
-    if (cleanName(meta.originalName) !== name) return jsonResponse({ success: false, error: "Renaming is not supported — delete and re-add" }, 400);
+
+    const warnings: string[] = [];
+    let name = requestedFrom;
+    let renamedFrom: string | null = null;
+
+    const targetName = cleanName(meta.originalName);
+    if (!targetName) return jsonResponse({ success: false, error: "Invalid new originalName (letters, digits, _ and - only; no path separators)" }, 400);
+
+    // --- существует ли исходный портрет -----------------------------------
+    const preIdx = allPortraitOptions.findIndex((m) => m.originalName === name);
+    const preHadImage = await fileExists(join(PORTRAITS_DIR, `${name}.png`));
+    const preMeta = await findLibraryMetadata(name);
+    if (preIdx < 0 && !preHadImage && !preMeta) {
+      return jsonResponse({ success: false, error: `Portrait "${name}" not found` }, 404);
+    }
+
+    // --- 🆕 RENAME ---------------------------------------------------------
+    if (targetName !== name) {
+      if (body.rename !== true) {
+        return jsonResponse({
+          success: false,
+          error: `Renaming "${name}" → "${targetName}" needs explicit confirmation (send rename:true). ` +
+            `It moves the library PNG, metadata, vectors and every project reference.`,
+        }, 400);
+      }
+      const report = await renamePortrait(name, targetName, preMeta ?? { ...meta, originalName: name });
+      warnings.push(...renameReportLines(report));
+      warnings.push(...report.warnings);
+      renamedFrom = name;
+      name = targetName;
+    }
     meta.originalName = name;
+
     const idx = allPortraitOptions.findIndex((m) => m.originalName === name);
     const imagePath = join(PORTRAITS_DIR, `${name}.png`);
     const hadImage = await fileExists(imagePath);
-    if (idx < 0 && !hadImage && !(await findLibraryMetadata(name))) return jsonResponse({ success: false, error: `Portrait "${name}" not found` }, 404);
-    const warnings: string[] = [];
-    let bytes: Uint8Array | null = null;
+    if (idx < 0 && !hadImage && !(await findLibraryMetadata(name))) {
+      return jsonResponse({ success: false, error: `Portrait "${name}" not found after rename` }, 500);
+    }
+
+    let storedBytes: Uint8Array | null = null;
     let width = 0, height = 0;
+    let isStatic = false;
+    let imageChanged = false;
+
     if (typeof body.imageBase64 === "string" && body.imageBase64.length > 0) {
-      bytes = decodeBase64Image(body.imageBase64);
-      if (!bytes) return jsonResponse({ success: false, error: "Invalid imageBase64 (max 4 MB)" }, 400);
-      try { const img = await Image.decode(bytes); width = img.width; height = img.height; }
-      catch { return jsonResponse({ success: false, error: "Cannot decode image" }, 400); }
-      if (!(width === 128 && height === 112) && !(width === 96 && height === 80)) warnings.push(`Image is ${width}x${height}; expected 128x112 or 96x80.`);
-    } else if (!hadImage) warnings.push("No PNG and no new image — saved metadata only.");
+      const payloadErr = imagePayloadError(body.imageBase64);
+      if (payloadErr) return jsonResponse({ success: false, error: payloadErr }, 413);
+      const uploaded = decodeBase64Image(body.imageBase64);
+      if (!uploaded) return jsonResponse({ success: false, error: "imageBase64 is not valid base64." }, 400);
+      const pngErr = validatePngBytes(uploaded);
+      if (pngErr) return jsonResponse({ success: false, error: pngErr }, 400);
+      const srcSize = pngSizeFromBytes(uploaded)!;
+      width = srcSize.width;
+      height = srcSize.height;
+      storedBytes = uploaded;
+      imageChanged = true;
+
+      await saveOriginalPortrait(name, uploaded, true);
+      const opt = await optimizePortraitPng(uploaded);
+      if (opt) {
+        storedBytes = opt.bytes;
+        warnings.push(optimizeNote(opt));
+      } else {
+        warnings.push(`PNG already optimal — stored as uploaded (${(uploaded.length / 1024).toFixed(0)} KB, ${width}×${height}). No resizing.`);
+      }
+      isStatic = applyStaticPortraitRule(meta, width, height);
+      if (isStatic) warnings.push(staticNote(width, height));
+    } else if (hadImage) {
+      const original = await readOriginalPortrait(name);
+      const source = original ?? await Deno.readFile(imagePath);
+      const srcSize = pngSizeFromBytes(source);
+      if (srcSize) { width = srcSize.width; height = srcSize.height; }
+
+      const opt = await optimizePortraitPng(source);
+      const nextBytes = opt?.bytes ?? source;
+      const current = await Deno.readFile(imagePath);
+      const differs = nextBytes.length !== current.length ||
+        nextBytes.some((b, i) => b !== current[i]);
+
+      if (differs) {
+        if (!original) await saveOriginalPortrait(name, source, false);
+        storedBytes = nextBytes;
+        imageChanged = true;
+        warnings.push(opt
+          ? optimizeNote(opt)
+          : `Restored full-resolution original (${width}×${height}) — it was already optimally compressed.`);
+      }
+      if (width && height) isStatic = applyStaticPortraitRule(meta, width, height);
+    } else {
+      warnings.push("No PNG and no new image — saved metadata only.");
+    }
+
     const store = await getVectorStore();
     const text = buildPortraitEmbeddingText(meta);
     let embedding: number[] | null = null;
@@ -262,11 +512,13 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       try { embedding = await createEmbedding({ text }); }
       catch (err) { return jsonResponse({ success: false, error: `Embedding failed: ${err instanceof Error ? err.message : String(err)}. Nothing was saved.` }, 502); }
     }
-    if (bytes) {
+
+    if (storedBytes) {
       await ensureDir(PORTRAITS_DIR);
-      await Deno.writeFile(imagePath, bytes);
+      await Deno.writeFile(imagePath, storedBytes);
       invalidatePortraitImageCache(name);
     }
+
     for (const t of PORTRAIT_VECTOR_TYPES) {
       const before = store.vectors[t].length;
       store.vectors[t] = store.vectors[t].filter((v) => v.metadata?.originalName !== name);
@@ -277,6 +529,7 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
         if (filtered.length !== seed.length) await writeSeed(t, filtered);
       }
     }
+
     const type = vectorTypeFor(meta.gender);
     const id = oldId ?? shortUuid();
     const metadata = meta as unknown as Record<string, unknown>;
@@ -284,23 +537,32 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
     const seed = await readSeed(type);
     seed.push({ id, embedding, text, metadata });
     await writeSeed(type, seed);
+
     await savePortraitMetadataToCheckpoint(`${name}.png`, meta);
     upsertPortraitInLibrary(meta);
-    const sync = await pushToProjects(name, meta, !!bytes);
+
+    const sync = await pushToProjects(name, meta, imageChanged || !!renamedFrom);
     warnings.push(...sync.warnings);
+
     const mtimeMs = await imageMtimeMs(imagePath);
     return jsonResponse({
       success: true,
       portrait: meta,
+      renamedFrom: renamedFrom ?? undefined,
       width: width || undefined,
       height: height || undefined,
+      staticPortrait: isStatic,
       warnings,
       imageMtimeMs: mtimeMs,
       syncedProjects: sync.results.filter((r) => r.copied && !r.error).map((r) => r.project),
-      note: "Library and project copies updated — no server restart.",
+      note: renamedFrom
+        ? `Renamed "${renamedFrom}" → "${name}" across the library and game projects — no server restart.`
+        : "Library and project copies updated — no server restart.",
     });
   } catch (err) {
-    return jsonResponse({ success: false, error: String(err) }, 500);
+    const message = err instanceof Error ? err.message : String(err);
+    const status = /already exists/i.test(message) ? 409 : 400;
+    return jsonResponse({ success: false, error: message }, status);
   }
 }
 
@@ -310,9 +572,11 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
     const body = await req.json().catch(() => null);
     const name = cleanName(body?.originalName);
     if (!name) return jsonResponse({ success: false, error: "Invalid originalName" }, 400);
+
     const inLibrary = allPortraitOptions.some((m) => m.originalName === name);
     const imagePath = join(PORTRAITS_DIR, `${name}.png`);
     const hadImage = await fileExists(imagePath);
+
     const store = await getVectorStore();
     let removedVectors = 0;
     for (const t of PORTRAIT_VECTOR_TYPES) {
@@ -326,12 +590,15 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
         if (filtered.length !== seed.length) await writeSeed(t, filtered);
       }
     }
+
     const hadCheckpoint = await deletePortraitMetadataFromCheckpoint(`${name}.png`);
     if (!inLibrary && !hadImage && !hadCheckpoint && removedVectors === 0) return jsonResponse({ success: false, error: `Portrait "${name}" not found` }, 404);
+
     removePortraitFromLibrary(name);
     invalidatePortraitImageCache(name);
     if (hadImage) await Deno.remove(imagePath).catch(() => {});
     try { const d = await readAddedDates(); if (d[name]) { delete d[name]; await writeAddedDates(d); } } catch (e) { console.warn("[portrait-manager] addedAt:", e); }
+
     return jsonResponse({ success: true, removedVectors, note: "Library updated live — no server restart. Copies inside *.ltproj NOT touched." });
   } catch (err) {
     return jsonResponse({ success: false, error: String(err) }, 500);
@@ -340,8 +607,21 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
 
 // POST /portrait-manager/auto-frame
 export async function handlePortraitManagerAutoFrame(req: Request): Promise<Response> {
-  const bytes = decodeBase64Image((await req.json().catch(() => null))?.imageBase64);
-  if (!bytes) return jsonResponse({ success: false, error: "Missing or invalid imageBase64" }, 400);
+  const body = await req.json().catch(() => null);
+  const payloadErr = imagePayloadError(body?.imageBase64);
+  if (payloadErr) return jsonResponse({ success: false, error: payloadErr }, 413);
+  const bytes = decodeBase64Image(body.imageBase64);
+  if (!bytes) return jsonResponse({ success: false, error: "imageBase64 is not valid base64." }, 400);
+
+  const size = pngSizeFromBytes(bytes);
+  if (size && !isAtlasSize(size.width, size.height)) {
+    return jsonResponse({
+      success: false,
+      staticPortrait: true,
+      error: `This is a static portrait (${size.width}x${size.height}) — full resolution is kept and there are no blink/talk frames. Auto-detect applies only to 128x112 atlases.`,
+    }, 400);
+  }
+
   const tmp = await Deno.makeTempFile({ suffix: ".png" });
   try {
     await Deno.writeFile(tmp, bytes);
@@ -384,6 +664,12 @@ if ($result -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write(
     const filePath = new TextDecoder().decode(stdout).trim();
     if (!filePath) return jsonResponse({ success: true, canceled: true });
     const bytes = await Deno.readFile(filePath);
+    if (bytes.length > MAX_IMAGE_BYTES) {
+      return jsonResponse({
+        success: false,
+        error: `The selected file is ~${(bytes.length / 1024 / 1024).toFixed(1)} MB, above the ~${(MAX_IMAGE_BYTES / 1024 / 1024).toFixed(0)} MB upload limit. The manager never resizes your art — export the PNG at 8-bit depth or fewer pixels.`,
+      }, 413);
+    }
     const fileName = filePath.split(/[\\/]/).pop() || "portrait.png";
     return jsonResponse({ success: true, canceled: false, filePath, fileName, base64: bytesToBase64(bytes) });
   } catch (err) {

@@ -1,6 +1,31 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14T12:55:42.728Z",
-  "upserts": [],
+  "updatedAt": "2026-12-14T17:37:43.524Z",
+  "upserts": [
+    {
+      "originalName": "zhnec",
+      "gender": "male",
+      "age": "young adult",
+      "hairColor": "none",
+      "eyeColor": "glowing amber",
+      "vibe": "grim, menacing, silent death knight",
+      "clothing": "black hooded cloak with purple lining and spiked blackened steel pauldrons",
+      "smilingOffset": [
+        0,
+        0
+      ],
+      "blinkingOffset": [
+        0,
+        0
+      ],
+      "headgear": "black hood with dark purple inner lining",
+      "facialHair": "none",
+      "accessories": "none",
+      "species": "skeleton (undead knight)",
+      "skinColor": "bone white",
+      "distinctiveFeatures": "bare skull face, glowing amber eyes in deep purple-shadowed sockets, jagged toothy grin",
+      "staticPortrait": true
+    }
+  ],
   "deleted": []
 }

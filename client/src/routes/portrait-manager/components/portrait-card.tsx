@@ -14,6 +14,8 @@ interface PortraitCardProps {
   onDelete: () => void;
   deleting: boolean;
   isCurrent: boolean;
+  // 🆕 только что назначен — короткая изумрудная подсветка вместо обычной current
+  justAssigned?: boolean;
   // Режим выбора: быстрая замена ✓ на карточке
   selection?: {
     unitName: string;
@@ -36,6 +38,7 @@ export default function PortraitCard({
   onDelete,
   deleting,
   isCurrent,
+  justAssigned = false,
   selection,
 }: PortraitCardProps) {
   const m = entry.metadata;
@@ -64,12 +67,15 @@ export default function PortraitCard({
     }, 350 * attempt);
   };
 
+  // Одно кольцо за раз — иначе два ring-color utility конфликтуют по CSS-порядку.
+  const ringCls = justAssigned
+    ? "border-emerald-500 ring-2 ring-emerald-400/80"
+    : isCurrent
+    ? "border-primary ring-2 ring-primary/50"
+    : "";
+
   return (
-    <Card
-      className={`group relative overflow-hidden transition-colors hover:border-primary/60 ${
-        isCurrent ? "border-primary ring-2 ring-primary/50" : ""
-      }`}
-    >
+    <Card className={`group relative overflow-hidden transition-colors hover:border-primary/60 ${ringCls}`}>
       <CardContent className="p-2">
         <button
           type="button"
@@ -96,12 +102,22 @@ export default function PortraitCard({
           <div className="mt-1 truncate text-xs font-medium" title={m.originalName}>{m.originalName}</div>
           <div className="mt-1 flex flex-wrap gap-1 text-[10px] text-muted-foreground">
             {isCurrent && (
-              <span className="rounded bg-primary px-1 font-bold text-primary-foreground">current</span>
+              <span className={`rounded px-1 font-bold ${justAssigned ? "bg-emerald-500 text-white" : "bg-primary text-primary-foreground"}`}>
+                {justAssigned ? "assigned ✓" : "current"}
+              </span>
             )}
             <span className="rounded bg-muted px-1">{m.gender}</span>
             <span className="rounded bg-muted px-1">{m.age}</span>
             {m.species && (
               <span className="rounded bg-amber-500/20 px-1 text-amber-700 dark:text-amber-400">{m.species}</span>
+            )}
+            {m.staticPortrait && (
+              <span
+                className="rounded bg-sky-500/20 px-1 text-sky-700 dark:text-sky-400"
+                title="Static portrait — used as-is, no blink/talk frames"
+              >
+                static
+              </span>
             )}
           </div>
           {hasIssues(entry) && (
@@ -120,7 +136,7 @@ export default function PortraitCard({
             className="absolute left-1 top-1 z-10 h-7 w-7 text-emerald-600 hover:bg-emerald-500/10 hover:text-emerald-500 dark:text-emerald-400"
             disabled={!entry.hasImage || selection.busy || isCurrent}
             onClick={selection.onAssign}
-            title={isCurrent ? "Already the current portrait" : `Use for ${selection.unitName}`}
+            title={isCurrent ? `Already the current portrait of ${selection.unitName}` : `Use for ${selection.unitName}`}
           >
             {selection.assigning
               ? <Loader2 className="h-4 w-4 animate-spin" />

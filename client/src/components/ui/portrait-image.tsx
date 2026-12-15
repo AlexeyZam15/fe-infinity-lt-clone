@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { User } from "lucide-react";
 
 interface PortraitImageProps {
@@ -15,6 +16,11 @@ interface PortraitImageProps {
  * 🔧 После переноса обрезки на сервер (get-portrait.ts), этот компонент
  * просто отображает готовый single-frame PNG без всяких CSS-трюков.
  *
+ * 🆕 Статичные портреты (размер ≠ 128×112) сервер отдаёт целиком, поэтому их
+ * пропорции могут отличаться от 96×80. Для стандартных кадров (96×80 портрет,
+ * 80×72 иконка класса) сохраняем object-cover как раньше, для всего остального
+ * переключаемся на object-contain — лицо вписывается целиком, без обрезки.
+ *
  * Больше не использует usePortraitFrame хук — HEAD-запросы для получения
  * размеров фрейма были ненадёжными из-за браузерного кэша.
  */
@@ -26,6 +32,10 @@ export default function PortraitImage({
   onError,
   showFallback = true,
 }: PortraitImageProps) {
+  const [fit, setFit] = useState<"cover" | "contain">("cover");
+
+  useEffect(() => { setFit("cover"); }, [url]);
+
   if (!url) {
     if (showFallback) {
       return (
@@ -44,7 +54,13 @@ export default function PortraitImage({
       <img
         src={url}
         alt={alt}
-        className={`w-full h-full object-cover ${className}`}
+        className={`w-full h-full ${fit === "contain" ? "object-contain" : "object-cover"} ${className}`}
+        onLoad={(e) => {
+          const w = e.currentTarget.naturalWidth;
+          const h = e.currentTarget.naturalHeight;
+          const standardFrame = (w === 96 && h === 80) || (w === 80 && h === 72);
+          setFit(standardFrame ? "cover" : "contain");
+        }}
         onError={(e) => {
           if (onError) onError();
           else (e.currentTarget as HTMLImageElement).style.display = "none";
