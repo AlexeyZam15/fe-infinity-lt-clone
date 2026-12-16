@@ -1,44 +1,53 @@
-import { Image } from "https://deno.land/x/imagescript@1.2.15/mod.ts";
+// ============================================================================
+// LEGACY-CLI «заменить цвет фона». Раньше тупо красил цвет пикселя (1,1) во
+// всём изображении — это ломало тело и оставляло кайму. Теперь это тонкая
+// обёртка над optimizePortraitPng: статик запекается в игровой кадр 96×80 с
+// деконтаминацией каймы, атлас пережимается lossless. Оригинал → originals/.
+// ============================================================================
+import { join } from "@std/path";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
-import getAllPortraitFileNames from "@/portrait-processing/get-all-portrait-paths.ts";
+import {
+  optimizePortraitPng,
+  readOriginalPortrait,
+  saveOriginalPortrait,
+} from "@/portrait-processing/optimize-portrait-png.ts";
+import { invalidatePortraitImageCache } from "@/portrait-processing/library-portrait-image.ts";
 
 export default async function replaceBackgroundColorInPortraits(): Promise<void> {
   const portraitsDir = getPathWithinServer("assets/portraits");
-  const fileNames = getAllPortraitFileNames();
+  let processed = 0, skipped = 0;
 
-  for (const fileName of fileNames) {
-    const filePath = `${portraitsDir}/${fileName}`;
-    const imageData = await Deno.readFile(filePath);
-    const img = await Image.decode(imageData);
+  for await (const entry of Deno.readDir(portraitsDir)) {
+    if (!entry.isFile || !entry.name.toLowerCase().endsWith(".png")) continue;
+    const name = entry.name.replace(/\.png$/i, "");
+    const path = join(portraitsDir, entry.name);
 
-    if (img.width === 0 || img.height === 0) {
-      console.warn(`Skipping empty image: ${fileName}`);
+    let current: Uint8Array;
+    try {
+      current = await Deno.readFile(path);
+    } catch (err) {
+      console.warn(`[replace-bg] cannot read ${entry.name}:`, err);
       continue;
     }
 
-    // Get the color of the top-left pixel at (1,1) due to 1-based indexing in imagescript
-    const referencePixel = img.getPixelAt(1, 1);
+    const source = (await readOriginalPortrait(name)) ?? current;
+    const res = await optimizePortraitPng(source, { keyBackground: true });
+    if (!res) { skipped++; continue; }
 
-    // New color to replace the background
-    const newPixel = (128 << 24) | (160 << 16) | (128 << 8) | 255;
-
-    // Iterate over every pixel and replace matching colors
-    for (let x = 1; x <= img.width; x++) {
-      for (let y = 1; y <= img.height; y++) {
-        if (img.getPixelAt(x, y) === referencePixel) {
-          img.setPixelAt(x, y, newPixel);
-        }
-      }
-    }
-
-    const encoded = await img.encode();
-    await Deno.writeFile(filePath, encoded);
+    await saveOriginalPortrait(name, source, false);
+    await Deno.writeFile(path, res.bytes);
+    invalidatePortraitImageCache(name);
+    processed++;
+    console.log(
+      `[replace-bg] ${name}: ${res.sourceWidth}×${res.sourceHeight} → ${res.width}×${res.height}, ` +
+      `${(res.beforeBytes / 1024).toFixed(0)} KB → ${(res.afterBytes / 1024).toFixed(0)} KB` +
+      (res.mattePixels ? `, decontaminated ${res.mattePixels} px` : ""),
+    );
   }
+
+  console.log(`[replace-bg] done: ${processed} processed, ${skipped} already optimal`);
 }
 
 if (import.meta.main) {
-  replaceBackgroundColorInPortraits().then(() => {
-    console.log("Completed processing all portrait images.");
-  });
+  await replaceBackgroundColorInPortraits();
 }
-

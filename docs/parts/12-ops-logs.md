@@ -1,0 +1,243 @@
+## 🎮 Incomplete Games System
+
+**Игра считается incomplete, если `chapters.length === 0`.**
+| Тип | Условие | Цвет | Отображение |
+|-----|---------|------|-------------|
+| **Interrupted** | `!worldSummary \|\| !initialGameIdea` | 🟡 | "Incomplete — creation was interrupted" + **Resume
+Creation** |
+| **Awaiting first chapter** | `!!worldSummary && !!initialGameIdea` | 🔵 | "Ready — generate first chapter to play" + *
+*Generate Prologue** |
+| Локация | Interrupted | Awaiting first chapter |
+|---------|-------------|------------------------|
+| `games-grid.tsx` | Янтарный текст под карточкой | Синий текст под карточкой |
+| `GameDetailActions.tsx` | AlertCircle (amber) + Resume Creation | Sparkles (blue) + Generate Prologue |
+| `WorldLorePanel.tsx` | Подсказка «resume creation to continue» | Бейдж **Pre-prologue**, панель раскрыта |
+| `NewGameModal.tsx` | — | "...you'll generate the first chapter separately" |
+| LT Maker | — | Проект открывается без глав, Test-экшены выключены |
+
+### Polling создания игры (`useGameDetail.ts`)
+
+Создание считается завершённым при **любом** из:
+
+- `res.game.chapters.length > 0` (старый flow);
+- `!!initialGameIdea && !!worldSummary && chapters.length === 0` (Вариант B).
+  После этого — `navigate(/games/:nid, { replace: true })` + `window.location.reload()`.
+
+---
+
+## 👥 Characters Panel Grouping
+
+| Секция | Цвет | Критерий |
+|--------|------|----------|
+| ⭐ Protagonist | Жёлтый | `unitData.nid === level.party` последней главы |
+| 🟦 Main Party | Синий | `firstSeenAs === "ally"` |
+| 🟩 Allies & NPCs | Зелёный | `"allied NPC"` / `"non-playable character"` |
+| 🟥 Enemies & Bosses | Красный | `"boss"` / `"enemy non-boss"` |
+| 💀 Fallen | Серый | Есть в `game.deadCharacters` (tolerant: `characterNid \|\| name \|\| firstName`) |
+| 🟧 Generic Forces | Оранжевый | 🆕 Дженерики из `chapters[].level.units`, группа = `klass\|faction\|team`, ×N + Lv. X–Y + фракция; клик → `UnitDetailModal` |
+| ⬜ Other Units | Slate | 🆕 Именованные юниты уровней, которых нет в `game.characters` (UnitData из `/game-roster`); клик → `UnitDetailModal` |
+
+**5-level fallback для Protagonist:** `level.party` → первый `ally` в `chapters[0].newCharacters` → первый `ally`
+среди всех → первый из `initialGameIdea.characterIdeas` → первый персонаж в списке.
+Дополнительно:
+
+- Персонажи **дедуплицируются по nid** (сервер иногда возвращал дубли между главами — 🆕 исправлено в `mergeCharacters`).
+- Все персонажи проходят **гидратацию** живыми данными `/game-roster` (unitData из units.json) — см. «🪖 Ростер всех
+  юнитов».
+- Технические юниты `Wall*` / `Snag*` в ростер не попадают (`isObstacleKlass`).
+- Gender-фильтр действует только на персонажей; поиск матчит также класс/фракцию дженериков.
+- 🆕 После замены портрета (`handlePortraitChanged`): `rosterVersion + 1` → перезапрос ростера, `sessionVersion`
+  bump → cache-bust всех URL; лицо обновляется синхронно.
+- 🆕 Живое обновление: при изменении PNG в менеджере (даже без assign) шина `portrait-live-refresh`
+  подставляет новый `?v=` всем `<img src*="/portraits/">` в DOM без перезагрузки страницы.
+- 🆕 URL портрета несёт `project=<directory>` — сервер отдаёт PNG именно этого проекта (фикс залипшего портрета).
+
+---
+
+## 🌐 Slug / NID: обработка не-ASCII названий
+
+`sluggify()` выбрасывает не-ASCII, поэтому русский title дал бы NID `_-`. Клиент передаёт **два названия**:
+`title` (для UI, любой язык) и `originalTitle` (английский, для slug/NID/пути).
+
+```typescript
+// server/game-engine-io/initialize-project.ts
+const projectSlug = sluggify(originalTitle || title);
+const projectNid = projectSlug;
+const newProjectNameEndingInDotLtProj = `_${projectSlug}.ltproj`;
+```
+
+`WorldLorePanel` показывает `originalTitle`, если оно отличается от `title`.
+---
+
+## 🚀 Запуск проекта
+
+### Терминал 1 — Backend (Deno)
+
+```powershell
+cd C:\fe-infinity-lt-clone\fe-infinity-lt\server
+deno task server
+# = deno run --allow-all --watch --watch-exclude=portrait-processing/all-portrait-options.ts server.ts
+# (Deno 2.9.8 LTS)
+# 🆕 Автоперезагрузка при изменении файлов (--watch), ИСКЛЮЧАЯ all-portrait-options.ts —
+#    запись TS при автоэкспорте портретов НЕ рестартит сервер
+# --allow-all обязателен: нативный пикер портретов спавнит powershell.exe (Deno.Command)
+```
+
+**Дополнительные deno-task'и и CLI (server/):**
+| Таск / команда | Назначение |
+|------|---------|
+| `deno task server` | Dev-сервер с автоперезагрузкой |
+| `deno task portraits:export-ts` | 🆕 Ручной экспорт runtime-оверлея в `all-portrait-options.ts`. Обычно не нужен —
+автоэкспорт делает это сам на каждой мутации |
+| `deno task portraits:sync-projects` | 🆕 Массовая раскатка портретов из библиотеки во все `*.ltproj` (PNG +
+portraits.json). Автоматически запускается при assign из менеджера |
+| `deno run --allow-all portrait-processing/optimize-portrait-png.ts [name] [--no-key]` | 🆕 Lossless-оптимизация всей
+библиотеки (или одного портрета); **восстанавливает полное разрешение из `originals/`**, отменяя прежний ресайз;
+`--no-key` — без правки фона |
+| `deno run --allow-all portrait-processing/repair-portrait-refs.ts [--dry-run] [project.ltproj]` | 🆕 Починка ссылок:
+PNG+manifest в проектах, валидность PNG по содержимому, регистрация PNG-сирот; не зависит от читаемости units.json |
+
+### Терминал 2 — Frontend (Vite)
+
+```powershell
+cd C:\fe-infinity-lt-clone\fe-infinity-lt\client
+npm run dev
+# HMR + http://localhost:5173
+```
+
+### Терминал 3 — Mantella Proxy (LLM + Embeddings + 🆕 Images)
+
+```powershell
+cd P:\Users\Alexey\Desktop\mantella_deepseek
+python main.py
+# Flask на http://127.0.0.1:5000 (chat/completions + embeddings + 🆕 images/generations)
+# 🆕 Генерация изображений: модель-селектор = qwen, авто-режим включён,
+#    браузер подключён и авторизован в chat.qwen.ai (src/image_gen.py)
+```
+
+> **Python-окружения:** движок и редактор на Windows запускаются embedded-питоном
+> `electron\python_embed\python.exe` (pygame-ce 2.3.2), **а не `.venv`**. В `.venv` (3.11.9) есть `fonttools`,
+> но нет `pygame` — он только для шрифтовой тулзы. Превью шрифтов делать движковым интерпретатором.
+---
+
+## 📝 Логи
+
+**Backend:** `server/_logs/ltproj/0.log` (pretty-print JSON), контекст задаётся
+`setCurrentLogger({ projectName, chapterNumber })`.
+
+```powershell
+python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 30
+```
+
+**Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
+`approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`
+Полезные сообщения пайплайна:
+
+- `Checkpoint saved: …`, `Resuming: skipping …`
+- `Resuming from saved generated chapter — skipping LLM generation`
+- `Resumed from cache — skipping LLM call`
+- `[generateStructuredData: <fn>] Resumed from cache — skipping LLM call`
+- 🆕 `[generateStructuredData: <fn>] LLM returned null for N optional field(s) — normalized to omitted keys`
+- 🆕 `[generateStructuredData: <fn>] Identical call already in flight — joining it instead of a new LLM request`
+- `Batch phase failed — completed branches are cached and will be reused on retry`
+- `Translation failed — continuing with English only`
+- `displayTranslation missing in LLM response — showing English draft`
+- `[append-events] Applied "<lang>" translation to _source for N event(s)`
+- `[append-events] Preserved English canon (_source_original) for N event(s)` 🆕
+- `[resolve-klass] Unknown class "X" for <unit> -> fallback "Y" (role=...)`
+- `[translate-locale] Compiled <po> -> <mo> using Python`
+- `[translate-locale] Engine UI: N translations applied`
+- `[translate-locale] Engine UI: all N strings already cached — no LLM call`
+- `[translate-locale] Reusing N existing translations from <po>`
+- `[translate-locale] Wrote events.json: N newly translated, M reused event(s) (applied to _source)`
+- `[translate-character-lore] N character(s) already translated — skipped`
+- `[translate-character-lore] Translated lore for N character(s) to <lang>`
+- `[appearance-dossier] Attached N/M dossier(s) during chapter generation`
+- `[appearance-dossier] Generated dossier for <name> (lang=<lang>)`
+- `[translateStrings] Deduplicated: N -> M unique strings`
+- `[translateStrings] Split into K chunk(s) (budget 8000 chars / 120 strings per chunk)`
+- `[classes] Loaded N class nids from <project>`
+- `[get-portrait] 🛡️ Class icon <klass>: cropped … → 80x72`
+- `[get-portrait] ✗ Class icon NOT FOUND: <klass>`
+- 🆕 `[get-portrait] ✓ Serving: <name>.png (from <project>) (N bytes)` — видно, какой проект отдал файл
+- 🆕 `[get-portrait] 🖼️ Static portrait WxH — served as-is`
+- 🆕 `[portrait-generate] <unit>: WxH, N KB (cached)` — генерация через прокси завершилась и закэширована
+- `[game-roster] Error: …`
+- 🆕 `[approved-draft] Blueprint was edited by the user — re-drafting from text`
+- 🆕 `Using approved chapter draft — skipping second LLM draft`
+- 🆕 `Reconciled initial roster roles against the concept` + `changes: [...]`
+- 🆕 `[battle-beats] Compiled in-battle moments`
+- 🆕 `[build-events] Prologue economy adapted to concept policy`
+- 🆕 `[build-events] Weaponless start: granting scavenged weapon at battle start`
+- 🆕 `[build-level] Non-party characters kept out of the player squad`
+- 🆕 `[append-party] Created party for protagonist`
+- 🆕 `[write-chapter] Restored level integrity` (fixes: [...])
+- 🆕 `[genChapterIdea] Draft attempt N/3 failed fidelity checks`
+- 🆕 `[genInitialGameIdea] Attempt N/3 failed the cast contract`
+- 🆕 `[genInitialGameIdea] Normalized initial roster`
+- 🆕 `[createUnitDatas] Duplicate character idea skipped`
+- 🆕 `[unit-coords] Recruitable nid "X" is not in the provided list — skipped`
+- 🆕 `[unit-coords] No valid tile for recruitable/ally "X" — skipped`
+- 🆕 `[unit-coords] No valid tile found for the boss on this map`
+  **🆕 Runtime-библиотека портретов (`portrait-library-store.ts`):**
+- `[portrait-library] overlay applied: N upsert(s), M deletion(s)` — при старте, когда оверлей из
+  `data/portrait-library.json` накатывается на in-memory массив
+- `[portrait-library] auto-exported all-portrait-options.ts (N portraits)` — после мутации (add/update/delete) через
+  дебаунс ~800 мс
+- `[portrait-library] all-portrait-options.ts refreshed (N portraits)` — ручной `deno task portraits:export-ts`
+- `[portrait-library] all-portrait-options.ts already up to date` — ручной экспорт, изменений не было
+- `[portrait-library] N portraits (K upsert(s), L deletion(s) pending export)` — статистика store
+  **🆕 Статичные портреты / оптимизация / rename / repair:**
+- `[portrait-manager] added "<name>" WxH, N KB (static|atlas)` — итог добавления
+- 🆕 `[portrait-optimize] <name>: …, protected N px` — пиксели персонажа сдвинуты от KEY (защита от дыр)
+- `[portraits] static '<nid>' WxH -> frame w×h (smooth fit, bg keyed rgb(...), mini alpha-cut)` — движок собрал атлас
+- `[portraits] static '<nid>' WxH -> FALLBACK atlas (nearest)` — аварийный путь (любые ошибки основного)
+- `[portraits] static normalize failed for '<nid>': …` / `static fallback failed for '<nid>': …`
+- `[icons] recovered portrait '<nid>' from PNG (missing catalog entry)` — prefab восстановлен на ходу
+- `[icons] portraits dir recovered via <catalog>: <path>` — путь выведен из соседнего каталога (пустой каталог
+  портретов)
+- `[icons] chibi fallback failed for '<nid>': …`
+- `[portrait-rename] "<old>" → "<new>" (N vector(s), M project(s))` + построчно по проектам
+- `[portrait-optimize] <name>: WxH <format>, A KB → B KB, bg keyed N px (refreshed in M project(s))`
+- `[portrait-optimize] done: N processed (K from originals), M already optimal, F unreadable, X MB saved`
+- `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
+  `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
+  **🆕 Прокси генерации изображений (консоль mantella_deepseek):**
+- `image_gen: картинка готова за Nс, скачиваю оригинал` / `image_gen: скачано N байт`
+- `image_gen: транзиентная ошибка evaluate (навигация?): …` — Qwen перезагрузил страницу, опрос переживает
+- `POST /v1/images/generations` с `{bytes, elapsed}` — итог HTTP-генерации
+  **Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
+  `[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
+  `[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
+  `[portrait-picker] pick canceled`, `[portrait-picker] pick failed: …`, `[portrait-picker] powershell exited, code: …`,
+  `[portrait-picker][powershell] <stderr>` — ошибки самого PowerShell.
+  Диагностика шрифтов движка — отдельно: `LT_FONT_DEBUG=1` → строки калибровки `FONT …` в stdout движка +
+  дампы глифов в `font_debug/` (см. «🔤 Кириллица и TTF-фоллбэк»).
+
+---
+
+## ⚙️ Конфигурация embedding
+
+```typescript
+// server/vector-db/create-embedding.ts
+const localClient = new OpenAI({
+baseURL: Deno.env.get("EMBEDDING_BASE_URL") ?? "http://127.0.0.1:5000/v1",
+apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
+});
+```
+
+---
+
+## 📦 Размеры seed-data файлов
+
+| Файл | Размер | Описание |
+|------|--------|----------|
+| `items.json` | 36 KB | Предметы + векторы |
+| `maps.json` | 4.8 MB | Карты + векторы |
+| `music.json` | 6.2 MB | Треки + векторы |
+| `portraits-female.json` | 7.6 MB | ~100 женских портретов |
+| `portraits-male.json` | 11.7 MB | ~100 мужских портретов |
+| `scene-backgrounds.json` | 18.6 MB | Фоны сцен + векторы |
+
+**Общий размер seed-data:** ~49 MB
+---

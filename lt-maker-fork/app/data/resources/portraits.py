@@ -1,7 +1,7 @@
 # C:\fe-infinity-lt-clone\fe-infinity-lt\lt-maker-fork\app\data\resources\portraits.py
 from collections import deque
 from pathlib import Path
-from typing import List, Optional, Set, Tuple
+from typing import List, Optional, Tuple
 from typing_extensions import override
 
 from app.constants import COLORKEY, PORTRAIT_WIDTH, PORTRAIT_HEIGHT
@@ -12,51 +12,51 @@ from app.utilities.data import Prefab
 # ============================================================================
 # STATIC PORTRAITS
 #
-# Картинка размером НЕ 128x112 — статичный портрет: используется целиком, без
-# моргания и анимации рта. Нормализация живёт в сеттере image, поэтому все
-# потребители (event_portrait, icons, info_menu_portrait, simple_menu_wrapper,
-# string_options, dialog_log) работают без правок.
+# Картинка размером НЕ 128x112 — статичный портрет: один кадр лица, без
+# моргания и анимации рта. Нормализация живёт в сеттере image.
 #
-# БЕЗОПАСНОСТЬ (главное в этой версии):
-#   • атлас 128x112 проходит НАСКВОЗЬ — ни одной операции над ним;
-#   • любая ошибка нормализации НЕ оставляет портрет пустым: срабатывает
-#     предельно простой fallback (nearest scale + обычные blit + глобальный
-#     snap фона), который не использует smoothscale/SRCALPHA/get_at-обходы;
-#   • попытка делается один раз: при неудаче флаг не даёт повторять работу
-#     на каждом кадре и на каждом .convert().
+# PRE-BAKED FRAME. Сервер хранит в библиотеке УЖЕ готовый игровой кадр 96x80
+# (фон = точный COLORKEY, кайма деконтаминирована, бюст прижат к НИЖНЕЙ
+# границе). Такой кадр проходит без повторного resize/keying → игра показывает
+# ровно те же пиксели, что и сайт.
 #
-# Качество основного пути:
-#   • даунскейл smoothscale (усреднение площадей), не nearest;
-#   • пустые поля обрезаются по ink-bbox;
-#   • фон → ТОЧНЫЙ COLORKEY flood-fill'ом ОТ КРАЕВ (внутренняя зелёная кожа
-#     не задевается) + 1 проход по кайме;
-#   • мини/чиби — через alpha и ЖЁСТКИЙ ПОРОГ, чтобы повторное масштабирование
-#     не давало дрейф ±1 и не ломало colorkey.
+# 🆕 Признак pre-baked больше НЕ «все 4 угла = COLORKEY»: прижатый к низу бюст
+# занимает нижние углы, и прежняя проверка ошибочно гнала готовый кадр через
+# повторную нормализацию. Теперь это доля точного COLORKEY по периметру (≥20%):
+# у готового кадра верхняя строка и боковые поля — фон, у сырой картинки ключа
+# нет вовсе.
 #
-# 🆕 COLOR-KEY SAFETY (фикс «дыр в теле»): допуски flood/каймы снижены
-# (BG_TOL 30→14, HALO_TOL 62→26, HALO_PASSES 2→1), а после заливки не-ключевые
-# пиксели, лежащие близко к COLORKEY (в т.ч. артефакты усреднения smoothscale,
-# случайно попавшие в точный KEY), сдвигаются ОТ него — прозрачных дыр в
-# персонаже не остаётся.
+# LEGACY (в проектах ещё лежат фуллрез-статики): фон не «удаляется по допуску»,
+# кайма разбирается на долю фона a и чистый цвет F = (C - (1-a)*bg)/a; градиентный
+# рост flood'а доедает виньетку, останавливаясь на контуре персонажа.
 #
-# Файл на диске и формат portraits.json не меняются.
+# Безопасность прежняя: атлас 128x112 проходит насквозь; любая ошибка →
+# простейший fallback (nearest + blit + глобальный snap); попытка один раз.
 # ============================================================================
 
 MAIN_W, MAIN_H = 96, 80
 MINI_SIZE = 32
 PATCH_W, PATCH_H = 32, 16
-CHIBI_POS = (96, 16)  # engine: EventPortrait.chibi_coords / icons.get_chibi
+CHIBI_POS = (96, 16)
 MINI_POS = (96, 0)
 BLINK_SLOTS = ((96, 48), (96, 64))
 MOUTH_SLOTS = ((0, 80), (32, 80), (64, 80), (0, 96), (32, 96), (64, 96), (96, 80))
 
-BG_TOL = 14
-HALO_TOL = 26
-HALO_PASSES = 1
+BG_TOL_MIN = 8
+BG_TOL_MAX = 28
+GROW_GLOBAL = 80
+GROW_STEP = 8
+BAND = 2
+REF_R = 5
+SOLID_MIN_DIST = 24
+ALPHA_CUT = 0.5
 PROTECT_TOL = 18
 HEAD_CROP_SIDE = 48
 ALPHA_CUTOFF = 128
 FALLBACK_TOL = 26
+PANIC_MASKED = 0.97
+# 🆕 доля точного COLORKEY по периметру кадра для признака pre-baked
+PREBAKED_BORDER_SHARE = 0.20
 
 
 def _read_png_size(full_path) -> Optional[Tuple[int, int]]:
@@ -78,11 +78,28 @@ def _near(c, bg, tol: int) -> bool:
   return abs(c[0] - bg[0]) <= tol and abs(c[1] - bg[1]) <= tol and abs(c[2] - bg[2]) <= tol
 
 
-def _detect_background(surf):
+def _dist(c, bg) -> int:
+  return max(abs(c[0] - bg[0]), abs(c[1] - bg[1]), abs(c[2] - bg[2]))
+
+
+def _detect_bg(surf):
+  """Доминирующий цвет кромки + адаптивный допуск (фон бывает с виньеткой)."""
   w, h = surf.get_size()
-  pts = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
-         (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2)]
+  if w < 2 or h < 2:
+    return None, BG_TOL_MIN
+  step_x = max(1, w // 64)
+  step_y = max(1, h // 64)
+  pts = []
+  for x in range(0, w, step_x):
+    pts.append((x, 0))
+    pts.append((x, h - 1))
+  for y in range(0, h, step_y):
+    pts.append((0, y))
+    pts.append((w - 1, y))
+  pts += [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)]
+
   buckets = {}
+  samples = []
   transparent = 0
   for p in pts:
     try:
@@ -92,6 +109,7 @@ def _detect_background(surf):
     if c[3] < 128:
       transparent += 1
       continue
+    samples.append(c)
     key = (c[0] >> 3, c[1] >> 3, c[2] >> 3)
     acc = buckets.get(key)
     if acc is None:
@@ -102,12 +120,48 @@ def _detect_background(surf):
       acc[2] += c[1]
       acc[3] += c[2]
   if transparent * 2 >= len(pts) or not buckets:
-    return None
+    return None, BG_TOL_MIN
   best = max(buckets.values(), key=lambda a: a[0])
-  return (best[1] // best[0], best[2] // best[0], best[3] // best[0])
+  bg = (best[1] // best[0], best[2] // best[0], best[3] // best[0])
+  spread = 0
+  for c in samples:
+    d = _dist(c, bg)
+    if d <= 90 and d > spread:
+      spread = d
+  tol = max(BG_TOL_MIN, min(BG_TOL_MAX, int(round(spread + 4))))
+  return bg, tol
 
 
-def _ink_rect(surf, bg, stride: int):
+def _is_prebaked(surf) -> bool:
+  """
+  🆕 Готовый кадр с сервера: 96x80 + точный COLORKEY по периметру (≥20%).
+  Нижние углы может занимать бюст (арт прижат к нижней границе), поэтому
+  проверка «все 4 угла» больше не используется.
+  """
+  try:
+    if surf.get_size() != (MAIN_W, MAIN_H):
+      return False
+    key = (COLORKEY[0], COLORKEY[1], COLORKEY[2])
+    total = 0
+    hits = 0
+    for x in range(MAIN_W):
+      for y in (0, MAIN_H - 1):
+        c = surf.get_at((x, y))
+        total += 1
+        if c[3] >= 128 and (c[0], c[1], c[2]) == key:
+          hits += 1
+    for y in range(1, MAIN_H - 1):
+      for x in (0, MAIN_W - 1):
+        c = surf.get_at((x, y))
+        total += 1
+        if c[3] >= 128 and (c[0], c[1], c[2]) == key:
+          hits += 1
+    return total > 0 and hits >= total * PREBAKED_BORDER_SHARE
+  except Exception:
+    return False
+
+
+def _ink_rect(surf, bg, tol, stride: int):
   w, h = surf.get_size()
   min_x, min_y, max_x, max_y = w, h, -1, -1
   for y in range(0, h, stride):
@@ -118,7 +172,7 @@ def _ink_rect(surf, bg, stride: int):
         continue
       if c[3] < 128:
         continue
-      if bg is not None and _near(c, bg, BG_TOL):
+      if bg is not None and _near(c, bg, tol):
         continue
       if x < min_x:
         min_x = x
@@ -138,89 +192,147 @@ def _ink_rect(surf, bg, stride: int):
   return (x0, y0, x1 - x0, y1 - y0)
 
 
-def _key_background(surf, bg):
-  w, h = surf.get_size()
-  keyed = [[False] * w for _ in range(h)]
+def _flood(px, w, h, bg, tol, grow):
+  mask = [[False] * w for _ in range(h)]
   q = deque()
 
-  def push(x, y):
-    if keyed[y][x]:
+  def push(x, y, ref):
+    if mask[y][x]:
       return
-    try:
-      c = surf.get_at((x, y))
-    except Exception:
-      return
-    if c[3] >= 128 and not _near(c, bg, BG_TOL):
-      return
-    keyed[y][x] = True
-    q.append((x, y))
+    c = px[y][x]
+    if c[3] < 128:
+      ok = True
+    else:
+      d = _dist(c, bg)
+      ok = d <= tol
+      if not ok and grow and ref is not None and d <= GROW_GLOBAL:
+        r = px[ref[1]][ref[0]]
+        ok = max(abs(c[0] - r[0]), abs(c[1] - r[1]), abs(c[2] - r[2])) <= GROW_STEP
+    if ok:
+      mask[y][x] = True
+      q.append((x, y))
 
   for x in range(w):
-    push(x, 0)
-    push(x, h - 1)
+    push(x, 0, None)
+    push(x, h - 1, None)
   for y in range(h):
-    push(0, y)
-    push(w - 1, y)
+    push(0, y, None)
+    push(w - 1, y, None)
 
   while q:
     x, y = q.popleft()
     if x > 0:
-      push(x - 1, y)
+      push(x - 1, y, (x, y))
     if x < w - 1:
-      push(x + 1, y)
+      push(x + 1, y, (x, y))
     if y > 0:
-      push(x, y - 1)
+      push(x, y - 1, (x, y))
     if y < h - 1:
-      push(x, y + 1)
+      push(x, y + 1, (x, y))
+  return mask
 
-  for _ in range(HALO_PASSES):
-    extra = []
-    for y in range(h):
-      for x in range(w):
-        if keyed[y][x]:
-          continue
-        touching = ((x > 0 and keyed[y][x - 1]) or (x < w - 1 and keyed[y][x + 1]) or
-                    (y > 0 and keyed[y - 1][x]) or (y < h - 1 and keyed[y + 1][x]))
-        if not touching:
-          continue
-        try:
-          c = surf.get_at((x, y))
-        except Exception:
-          continue
-        if c[3] < 128 or _near(c, bg, HALO_TOL):
-          extra.append((x, y))
-    if not extra:
-      break
-    for x, y in extra:
-      keyed[y][x] = True
+
+def _key_background(surf, bg, tol):
+  """
+  Фон → точный COLORKEY + ДЕКОНТАМИНАЦИЯ каймы.
+  Смесь «персонаж+фон» разбирается: a = d(px,bg)/d(F,body), цвет = (C-(1-a)bg)/a.
+  a < 0.5 → ключ, иначе чистый цвет персонажа.
+  """
+  w, h = surf.get_size()
+  px = [[surf.get_at((x, y)) for x in range(w)] for y in range(h)]
+  mask = _flood(px, w, h, bg, tol, True)
+  eaten = sum(1 for y in range(h) for x in range(w) if mask[y][x])
+  if eaten > PANIC_MASKED * w * h:
+    mask = _flood(px, w, h, bg, min(tol, 12), False)
+
+  dist = [[255] * w for _ in range(h)]
+  q = deque()
+  for y in range(h):
+    for x in range(w):
+      if mask[y][x]:
+        dist[y][x] = 0
+        q.append((x, y))
+  while q:
+    x, y = q.popleft()
+    d = dist[y][x]
+    if d >= BAND:
+      continue
+    for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+      if 0 <= nx < w and 0 <= ny < h and not mask[ny][nx] and dist[ny][nx] > d + 1:
+        dist[ny][nx] = d + 1
+        q.append((nx, ny))
+
+  def solid(x, y):
+    return (not mask[y][x]) and dist[y][x] > BAND
 
   for y in range(h):
-    row = keyed[y]
     for x in range(w):
-      if row[x]:
+      if mask[y][x]:
         surf.set_at((x, y), COLORKEY)
 
-  # 🆕 Защита персонажа: не-ключевые пиксели около COLORKEY (включая точные
-  # попадания от усреднения smoothscale) сдвигаются ОТ него, чтобы colorkey не
-  # сделал в персонаже прозрачную дыру.
   for y in range(h):
-    row = keyed[y]
     for x in range(w):
-      if row[x]:
+      if mask[y][x] or dist[y][x] == 0 or dist[y][x] > BAND:
         continue
-      try:
-        c = surf.get_at((x, y))
-      except Exception:
-        continue
+      c = px[y][x]
       if c[3] < 128:
+        surf.set_at((x, y), COLORKEY)
+        continue
+      ref = None
+      for r in range(1, REF_R + 1):
+        x0, x1 = max(0, x - r), min(w - 1, x + r)
+        y0, y1 = max(0, y - r), min(h - 1, y + r)
+        for sx in range(x0, x1 + 1):
+          if solid(sx, y0):
+            ref = (sx, y0)
+            break
+          if solid(sx, y1):
+            ref = (sx, y1)
+            break
+        if ref:
+          break
+        for sy in range(y0 + 1, y1):
+          if solid(x0, sy):
+            ref = (x0, sy)
+            break
+          if solid(x1, sy):
+            ref = (x1, sy)
+            break
+        if ref:
+          break
+      if ref is None:
+        surf.set_at((x, y), COLORKEY)
+        continue
+      f = px[ref[1]][ref[0]]
+      df = _dist(f, bg)
+      if df < SOLID_MIN_DIST:
+        surf.set_at((x, y), COLORKEY)
+        continue
+      a = min(1.0, max(0.0, _dist(c, bg) / float(df)))
+      if a < ALPHA_CUT:
+        surf.set_at((x, y), COLORKEY)
+        continue
+      nr = min(255, max(0, int(round((c[0] - (1 - a) * bg[0]) / a))))
+      ng = min(255, max(0, int(round((c[1] - (1 - a) * bg[1]) / a))))
+      nb = min(255, max(0, int(round((c[2] - (1 - a) * bg[2]) / a))))
+      surf.set_at((x, y), (nr, ng, nb, 255))
+
+  for y in range(h):
+    for x in range(w):
+      if mask[y][x]:
+        continue
+      c = surf.get_at((x, y))
+      if c[3] < 128:
+        continue
+      if (c[0], c[1], c[2]) == (COLORKEY[0], COLORKEY[1], COLORKEY[2]):
         continue
       dr = c[0] - COLORKEY[0]
       dg = c[1] - COLORKEY[1]
       db = c[2] - COLORKEY[2]
-      dist = max(abs(dr), abs(dg), abs(db))
-      if dist > PROTECT_TOL:
+      d = max(abs(dr), abs(dg), abs(db))
+      if d > PROTECT_TOL:
         continue
-      need = PROTECT_TOL + 8 - dist
+      need = PROTECT_TOL + 8 - d
       nr = min(255, max(0, c[0] + (need if dr > 0 else -need)))
       ng = min(255, max(0, c[1] + (need if dg > 0 else -need)))
       nb = min(255, max(0, c[2] + (need if db > 0 else -need)))
@@ -228,7 +340,7 @@ def _key_background(surf, bg):
 
 
 def _snap_background(surf, bg, tol: int):
-  """Простейший глобальный snap — используется только в fallback."""
+  """Простейший глобальный snap — только для fallback."""
   w, h = surf.get_size()
   for y in range(h):
     for x in range(w):
@@ -316,17 +428,25 @@ def _assemble_atlas(engine, main, blinking_offset, smiling_offset, mini):
   return atlas
 
 
+def _build_prebaked_atlas(src, blinking_offset, smiling_offset, nid=''):
+  """Кадр уже запечён сервером: ни resize, ни keying — пиксель в пиксель."""
+  from app.engine import engine
+  main = engine.create_simple_surface((MAIN_W, MAIN_H))
+  main.fill(COLORKEY)
+  main.blit(src, (0, 0))
+  engine.set_colorkey(main, COLORKEY)
+  mini = _build_mini(main)
+  print("[portraits] static '%s' pre-baked %dx%d frame -> atlas (as-is)" % (nid, MAIN_W, MAIN_H))
+  return _assemble_atlas(engine, main, blinking_offset, smiling_offset, mini)
+
+
 def _build_fallback_atlas(src, blinking_offset, smiling_offset, nid=''):
-  """
-  Аварийный путь: только nearest scale, обычные blit и глобальный snap фона.
-  Никаких smoothscale / SRCALPHA / flood-fill — работает всегда, лишь бы
-  портрет был виден, а не пустой квадрат.
-  """
+  """Аварийный путь: nearest + blit + глобальный snap. Портрет всегда виден."""
   from app.engine import engine
   sw, sh = src.get_width(), src.get_height()
   bg = None
   try:
-    bg = _detect_background(src)
+    bg, _tol = _detect_bg(src)
   except Exception:
     pass
 
@@ -355,10 +475,10 @@ def _build_fallback_atlas(src, blinking_offset, smiling_offset, nid=''):
 def _build_static_atlas(src, blinking_offset, smiling_offset, nid=''):
   from app.engine import engine
   sw, sh = src.get_width(), src.get_height()
-  bg = _detect_background(src)
+  bg, tol = _detect_bg(src)
 
   stride = max(1, max(sw, sh) // 128)
-  ix, iy, iw, ih = _ink_rect(src, bg, stride)
+  ix, iy, iw, ih = _ink_rect(src, bg, tol, stride)
   face_src = engine.subsurface(src, (ix, iy, iw, ih)) if (iw, ih) != (sw, sh) else src
 
   factor = min(float(MAIN_W) / iw, float(MAIN_H) / ih, 1.0)
@@ -369,13 +489,13 @@ def _build_static_atlas(src, blinking_offset, smiling_offset, nid=''):
   main = engine.create_simple_surface((MAIN_W, MAIN_H))
   main.fill(COLORKEY)
   main.blit(face, ((MAIN_W - tw) // 2, MAIN_H - th))
-  _key_background(main, bg if bg is not None else COLORKEY)
+  _key_background(main, bg if bg is not None else COLORKEY, tol)
   engine.set_colorkey(main, COLORKEY)
 
   mini = _build_mini(main)
   atlas = _assemble_atlas(engine, main, blinking_offset, smiling_offset, mini)
 
-  print("[portraits] static '%s' %dx%d -> frame %dx%d (smooth fit, bg keyed%s, mini alpha-cut)"
+  print("[portraits] static '%s' %dx%d -> frame %dx%d (smooth fit, bg keyed%s, edge decontaminated)"
         % (nid, sw, sh, tw, th, "" if bg is None else " rgb%s" % (bg,)))
   return atlas
 
@@ -420,6 +540,16 @@ class PortraitPrefab(WithResources, Prefab):
 
     self._source_size = size
     self._normalize_done = True
+
+    # 🆕 Готовый кадр 96x80 с сервера — берём как есть.
+    if _is_prebaked(surf):
+      try:
+        self._image = _build_prebaked_atlas(surf, self.blinking_offset,
+                                            self.smiling_offset, self.nid)
+        return
+      except Exception as e:
+        print("[portraits] pre-baked assemble failed for '%s': %s" % (self.nid, e))
+
     try:
       self._image = _build_static_atlas(surf, self.blinking_offset,
                                         self.smiling_offset, self.nid)

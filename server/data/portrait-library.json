@@ -1,31 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-15T13:19:39.792Z",
-  "upserts": [
-    {
-      "originalName": "orc_ref_native",
-      "gender": "male",
-      "age": "young adult",
-      "hairColor": "black",
-      "eyeColor": "amber",
-      "vibe": "brutal, gruff, commanding veteran warboss",
-      "clothing": "heavy black plate armor with layered pauldrons and a golden eagle emblem on the chest",
-      "smilingOffset": [
-        0,
-        0
-      ],
-      "blinkingOffset": [
-        0,
-        0
-      ],
-      "headgear": "none",
-      "facialHair": "none",
-      "accessories": "bone shards woven into the long black mohawk braid",
-      "species": "orc",
-      "skinColor": "saturated olive-green",
-      "distinctiveFeatures": "vertical scar across brow and cheek; rusted bolted iron lower-jaw implant; two upward-pointing lower tusks; dark sclera around amber eyes",
-      "staticPortrait": true
-    }
-  ],
+  "updatedAt": "2026-12-16T00:19:33.610Z",
+  "upserts": [],
   "deleted": []
 }

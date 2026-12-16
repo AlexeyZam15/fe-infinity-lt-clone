@@ -1,14 +1,21 @@
 // ============================================================================
-// 🆕 POST /portrait-manager/generate { gameNid, unitNid }
-// 🆕 GET  /portrait-manager/generate-result?gameNid&unitNid
+// POST /portrait-manager/generate { gameNid, unitNid }
+// GET  /portrait-manager/generate-result?gameNid&unitNid
 //
 // Промпт строится СЕРВЕРОМ из актуального досье + tone (без LLM) → локальный
 // прокси :5000 /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
 //
-// 🆕 УСТОЙЧИВОСТЬ К ЗАКРЫТИЮ КАРТОЧКИ: результат кэшируется (память + диск
-// data/generated-portraits/), а повторный POST для того же персонажа, пока_job
-// ещё идёт, НЕ запускает вторую генерацию в Qwen (дедуп). Модалка при открытии
-// читает generate-result и восстанавливает превью / спиннер.
+// 🆕 АСПЕКТ: прокси (src/image_gen.py::generate_image(prompt)) поле size
+// ИГНОРИРУЕТ — он шлёт текст в Qwen-чат и качает оригинал. Поэтому 6:5 и
+// «canvas 2048 / блоки 21×21» заданы В САМОМ ПРОМПТЕ (build-portrait-prompt.ts).
+// Поле size оставлено 6:5 для OpenAI-совместимости.
+//
+// 🆕 КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash. Если канон промпта
+// сменился (например, стиль переехал на 90s JRPG grid), старый результат НЕ
+// показывается как готовый — карточка предлагает сгенерировать заново.
+//
+// Возвращается ПОЛНОРАЗМЕРНЫЙ оригинал: /portrait-manager/add кладёт его в
+// originals/ и запекает библиотечный кадр 96×80 (optimize-portrait-png.ts).
 // ============================================================================
 import { Image, decode } from "imagescript";
 import { ensureDir } from "@std/fs";
@@ -20,6 +27,8 @@ import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
 const PROXY_URL = Deno.env.get("IMAGE_PROXY_URL") ?? "http://127.0.0.1:5000/v1/images/generations";
 const FETCH_TIMEOUT_MS = 320_000;
 const CACHE_DIR = getPathWithinServer("data/generated-portraits");
+// 🆕 6:5 (2048 / 1707 ≈ 1.2). Прокси это поле игнорирует — аспект задаёт промпт.
+const REQUEST_SIZE = "2048x1707";
 
 interface Job {
   status: "running" | "done" | "error";
@@ -27,6 +36,7 @@ interface Job {
   imageBase64?: string;
   width?: number;
   height?: number;
+  promptHash?: string;
   error?: string;
 }
 const jobs = new Map<string, Job>();
@@ -61,22 +71,68 @@ function bytesToBase64(buf: Uint8Array): string {
   return btoa(bin);
 }
 
-async function saveCache(g: string, u: string, bytes: Uint8Array, w: number, h: number): Promise<void> {
+async function hashPrompt(text: string): Promise<string> {
+  try {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].slice(0, 8).map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return "";
+  }
+}
+
+/** Текущий канонический промпт персонажа (null — игру/персонажа не прочитать). */
+function currentPrompt(gameNid: string, unitNid: string): string | null {
+  try {
+    const game = getGameByNid(gameNid);
+    if (!game) return null;
+    const character = game.characters.find(
+      (c) => (c.unitData?.nid || c.characterIdea?.firstName) === unitNid,
+    );
+    if (!character?.appearanceDossier) return null;
+    return buildPortraitPrompt(character.appearanceDossier, {
+      tone: game.tone,
+      worldName: game.worldSummary?.worldName,
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function saveCache(
+  g: string,
+  u: string,
+  bytes: Uint8Array,
+  w: number,
+  h: number,
+  promptHash: string,
+): Promise<void> {
   try {
     await ensureDir(CACHE_DIR);
     const base = join(CACHE_DIR, safeFile(g, u));
     await Deno.writeFile(`${base}.png`, bytes);
-    await Deno.writeTextFile(`${base}.json`, JSON.stringify({ width: w, height: h, savedAt: Date.now() }));
+    await Deno.writeTextFile(
+      `${base}.json`,
+      JSON.stringify({ width: w, height: h, promptHash, savedAt: Date.now() }),
+    );
   } catch (e) {
     console.warn("[portrait-generate] cache write failed:", e);
   }
 }
-async function readCache(g: string, u: string): Promise<{ imageBase64: string; width: number; height: number } | null> {
+
+async function readCache(
+  g: string,
+  u: string,
+): Promise<{ imageBase64: string; width: number; height: number; promptHash: string } | null> {
   try {
     const base = join(CACHE_DIR, safeFile(g, u));
     const bytes = await Deno.readFile(`${base}.png`);
     const meta = JSON.parse(await Deno.readTextFile(`${base}.json`));
-    return { imageBase64: bytesToBase64(bytes), width: meta.width ?? 0, height: meta.height ?? 0 };
+    return {
+      imageBase64: bytesToBase64(bytes),
+      width: meta.width ?? 0,
+      height: meta.height ?? 0,
+      promptHash: typeof meta.promptHash === "string" ? meta.promptHash : "",
+    };
   } catch {
     return null;
   }
@@ -88,14 +144,34 @@ export async function handlePortraitManagerGenerateResult(req: Request): Promise
   const g = url.searchParams.get("gameNid") ?? "";
   const u = url.searchParams.get("unitNid") ?? "";
   if (!g || !u) return json({ success: false, error: "gameNid and unitNid are required" }, 400);
+
+  const prompt = currentPrompt(g, u);
+  const hash = prompt ? await hashPrompt(prompt) : "";
+
   const job = jobs.get(keyOf(g, u));
   if (job) {
-    if (job.status === "done") return json({ success: true, status: "done", imageBase64: job.imageBase64, width: job.width, height: job.height });
+    if (job.status === "running") return json({ success: true, status: "running" });
     if (job.status === "error") return json({ success: true, status: "error", error: job.error });
-    return json({ success: true, status: "running" });
+    // 🆕 результат, полученный по устаревшему промпту, не выдаём за готовый
+    if (hash && job.promptHash && job.promptHash !== hash) {
+      return json({ success: true, status: "idle", stale: true });
+    }
+    return json({ success: true, status: "done", imageBase64: job.imageBase64, width: job.width, height: job.height });
   }
+
   const cached = await readCache(g, u);
-  if (cached) return json({ success: true, status: "done", ...cached });
+  if (cached) {
+    if (hash && cached.promptHash !== hash) {
+      return json({ success: true, status: "idle", stale: true });
+    }
+    return json({
+      success: true,
+      status: "done",
+      imageBase64: cached.imageBase64,
+      width: cached.width,
+      height: cached.height,
+    });
+  }
   return json({ success: true, status: "idle" });
 }
 
@@ -111,14 +187,14 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
   const k = keyOf(gameNid, unitNid);
   const existing = jobs.get(k);
   if (existing?.status === "running") {
-    // 🆕 Дедуп: не шлём второй запрос в Qwen, клиент поллит generate-result.
+    // Дедуп: не шлём второй запрос в Qwen, клиент поллит generate-result.
     return json({ success: true, running: true });
   }
 
   const game = getGameByNid(gameNid);
   if (!game) return json({ success: false, error: "Game not found" }, 404);
   const character = game.characters.find(
-    (c) => (c.unitData?.nid || c.characterIdea?.firstName) === unitNid
+    (c) => (c.unitData?.nid || c.characterIdea?.firstName) === unitNid,
   );
   if (!character) return json({ success: false, error: "Character not found" }, 404);
   if (!character.appearanceDossier) {
@@ -129,8 +205,9 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     tone: game.tone,
     worldName: game.worldSummary?.worldName,
   });
+  const promptHash = await hashPrompt(prompt);
 
-  const job: Job = { status: "running", startedAt: Date.now() };
+  const job: Job = { status: "running", startedAt: Date.now(), promptHash };
   jobs.set(k, job);
 
   try {
@@ -139,7 +216,13 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
       res = await fetch(PROXY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt: `Generate an image.\n\n${prompt}`, model: "qwen-image", n: 1, size: "1024x1024", response_format: "b64_json" }),
+        body: JSON.stringify({
+          prompt: `Generate an image.\n\n${prompt}`,
+          model: "qwen-image",
+          n: 1,
+          size: REQUEST_SIZE,
+          response_format: "b64_json",
+        }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
     } catch (err) {
@@ -182,9 +265,11 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     job.imageBase64 = imageBase64;
     job.width = width;
     job.height = height;
-    await saveCache(gameNid, unitNid, bytes, width, height);
+    job.promptHash = promptHash;
+    await saveCache(gameNid, unitNid, bytes, width, height, promptHash);
 
-    console.log(`[portrait-generate] ${unitNid}: ${width}x${height}, ${(bytes.length / 1024).toFixed(0)} KB (cached)`);
+    const ratio = width && height ? (width / height).toFixed(3) : "?";
+    console.log(`[portrait-generate] ${unitNid}: ${width}x${height} (aspect ${ratio}, want 1.200), ${(bytes.length / 1024).toFixed(0)} KB (cached)`);
     return json({ success: true, imageBase64, width, height });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

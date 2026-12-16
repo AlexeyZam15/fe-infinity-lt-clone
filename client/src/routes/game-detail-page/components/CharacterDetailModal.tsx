@@ -41,6 +41,8 @@ type GenResult = {
   width?: number;
   height?: number;
   error?: string;
+  /** 🆕 результат есть, но сделан по устаревшему канону промпта */
+  stale?: boolean;
 };
 
 function mapAge(raw?: string): "child" | "young adult" | "mature adult" | "elderly" {
@@ -85,6 +87,7 @@ export default function CharacterDetailModal({
   const [genError, setGenError] = useState<string | null>(null);
   const [genImage, setGenImage] = useState<GeneratedImage | null>(null);
   const [genSavedMsg, setGenSavedMsg] = useState<string | null>(null);
+  const [genStale, setGenStale] = useState(false);
 
   const runGenerateAppearance = async (force: boolean) => {
     if (!onGenerateAppearance) return;
@@ -119,6 +122,8 @@ export default function CharacterDetailModal({
           setGenBusy(true);
         } else if (r.status === "error") {
           setGenError(r.error ?? "Generation failed");
+        } else if (r.stale) {
+          setGenStale(true);
         }
       } catch { /* сервер недоступен — не фатально */ }
     })();
@@ -149,7 +154,7 @@ export default function CharacterDetailModal({
 
   const runGeneratePortrait = async () => {
     if (genBusy || genSaving) return;
-    setGenBusy(true); setGenError(null); setGenSavedMsg(null);
+    setGenBusy(true); setGenError(null); setGenSavedMsg(null); setGenStale(false);
     try {
       const res = await apiCall<GenResult>("portrait-manager/generate", {
         method: "POST", body: { gameNid, unitNid },
@@ -203,7 +208,8 @@ export default function CharacterDetailModal({
       if (!savedName) throw new Error("All candidate names are taken — rename an existing portrait first.");
       await apiCall("portrait-manager/assign", { method: "POST", body: { directory, gameNid, unitNid, portraitName: savedName } });
       setGenImage(null);
-      setGenSavedMsg(`Portrait «${savedName}» saved & assigned to ${name}. The face updates live.`);
+      setGenStale(false);
+      setGenSavedMsg(`Portrait «${savedName}» saved & assigned to ${name}: the library holds the baked 96×80 game frame, the full-resolution original stays in originals/. The face updates live.`);
       onPortraitChanged();
     } catch (e) { setGenError(e instanceof Error ? e.message : String(e)); }
     finally { setGenSaving(false); }
@@ -360,11 +366,11 @@ export default function CharacterDetailModal({
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}
-                        title="Copy the English portrait prompt (story-driven style + flat RGB(128,160,128) background)">
+                        title="Copy the English portrait prompt (90s JRPG canon: 96×80 art-pixel grid, nearest-neighbor blocks, flat RGB(128,160,128) background)">
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
                       </Button>
                       <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy}
-                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this dossier. Closing the card no longer loses the result.">
+                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this dossier (96×80 art-pixel grid). Closing the card no longer loses the result.">
                         {genBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<ImagePlus className="h-3.5 w-3.5 mr-1" />)}
                         {genImage ? "Regenerate image" : "Generate portrait"}
                       </Button>
@@ -377,6 +383,16 @@ export default function CharacterDetailModal({
 
                     {genError && <p className="text-xs text-red-500 whitespace-pre-line">{genError}</p>}
                     {genSavedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{genSavedMsg}</p>}
+                    {genStale && !genImage && !genBusy && (
+                      <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
+                        <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          An earlier image exists for this character, but it was made with an older prompt canon.
+                          Press <b className="font-semibold">Generate portrait</b> to get the current 90s JRPG
+                          96×80 pixel-grid style.
+                        </span>
+                      </div>
+                    )}
                     {genBusy && (
                       <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-xs text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -386,15 +402,22 @@ export default function CharacterDetailModal({
                     {genImage && !genBusy && (
                       <div className="rounded-md border bg-background p-3 space-y-2">
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
-                          Generated {genImage.width}×{genImage.height} — stored as a static portrait (full resolution, lossless)
+                          Generated {genImage.width}×{genImage.height} — source image (kept in originals/)
                         </div>
                         <img src={`data:image/png;base64,${genImage.base64}`} alt="Generated portrait" className="max-h-64 w-auto rounded border" />
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                          On <b className="font-medium text-foreground/80">Save & assign</b> the server bakes the
+                          96×80 game frame from this image (6:5 crop → area-average → snap to its own palette, flat
+                          <code className="mx-1 rounded bg-muted px-1">#80A080</code> background, no background-colored
+                          fringe). The library, the site and the game all show that frame; this full-resolution
+                          original stays in <code className="mx-1 rounded bg-muted px-1">assets/portraits/originals/</code>.
+                        </p>
                         <div className="flex items-center gap-2">
                           <Button size="sm" onClick={saveGeneratedPortrait} disabled={genSaving}>
                             {genSaving ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Save className="h-3.5 w-3.5 mr-1" />)}
                             Save & assign
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => setGenImage(null)} disabled={genSaving}>
+                          <Button size="sm" variant="outline" onClick={() => { setGenImage(null); setGenStale(false); }} disabled={genSaving}>
                             <X className="h-3.5 w-3.5 mr-1" /> Discard
                           </Button>
                         </div>

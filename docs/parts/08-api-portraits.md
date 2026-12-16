@@ -1,0 +1,89 @@
+## 📡 API Endpoints (Backend)
+
+### Games
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/games` | Список всех игр |
+| `GET` | `/games/:nid` | Детали игры (+ `creationError`, если создание упало) |
+| `GET` | `/game-roster?directory=X.ltproj` | 🆕 Живой ростер проекта: `{ units: UnitData[], classes: ClassInfo[], portraits: Record<nid, PortraitMetadata> }` для расширенных карточек и гидратации |
+| `POST` | `/create-game` | Создание игры: `title`, `originalTitle`, `description`, `narrativeOverview`, `tone`, `targetLanguage` |
+| `POST` | `/resume-game` | Возобновление incomplete игры по `gameNid` (пропуск сохранённых checkpoint'ов) |
+| `POST` | `/generate-next-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage, nonlinear? }` |
+| `POST` | `/regenerate-current-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage, nonlinear? }` |
+| `POST` | `/draft-chapter-idea` | `{ gameNid, mode: "next"\|"regenerate", chapterPrompt?, targetLanguage?, feedback? }` → `{ draftText, draftTextOriginal, chapterNumber }` |
+| `POST` | `/test-chapter-generation` | `{ gameNid }` — тестовая генерация (использует `handleTestGeneration`) |
+| `POST` | `/delete-game` | Удаление игры |
+
+### Game Actions
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `POST` | `/run-game` | Запуск Lex Talionis (fire-and-forget) |
+| `POST` | `/run-editor` | Открытие LT Maker (fire-and-forget, работает и для проекта без глав) |
+| `POST` | `/repair-game` | AI-автопочинка багов |
+| `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json (UI + ENGINE_UI_STRINGS + overrides) + 🆕 лор персонажей (`charactersTranslated`) |
+| `GET` | `/portraits/:name?unitNid=X&project=Y.ltproj&v=T` | 🆕 Кроп **только атласа 128×112** → 96×80 с резолвом через units.json **запрошенного проекта** (`project=`); статик отдаётся целиком; поиск PNG: свой проект → библиотека → другие проекты |
+| `GET` | `/portraits/_class.png?klass=X&project=Y.ltproj&v=T` | 🆕 Лицо дженерика: иконка класса из icons80, кроп 80×72 по icon_index (как `icons.py::get_portrait`) |
+| `POST` | `/appearance-dossier` | 🆕 Генерация/возврат досье внешности: `{ gameNid, unitNid, targetLanguage?, force? }` → `{ dossier, dossierTranslated }`; 🆕 portraitPrompt пересобирается детерминированно (без LLM) и persist'ится при каждом обращении; идемпотентно по языку |
+
+### Portrait Manager
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` + `addedAt`. Мержит checkpoint + TS-источник + 🆕 runtime-оверлей; 🆕 `staticPortrait` выводится из IHDR файла |
+| `POST` | `/portrait-manager/add` | Добавление: `{ metadata: PortraitMetadata, imageBase64 }` — валидация Zod + 🆕 структурная валидация PNG, 🆕 lossless-оптимизация + originals, эмбеддинг, запись в 4 места (assets + vectors + checkpoint + 🆕 runtime-оверлей); 🆕 TS-источник обновляется автоэкспортом (дебаунс ~800 мс, watcher не рестартит сервер thanks to `--watch-exclude`); 🆕 sync PNG+offsets в *.ltproj через `sync-portrait-to-projects` |
+| `POST` | `/portrait-manager/update` | 🆕 Редактирование: `{ originalName, metadata, imageBase64?, rename? }` — картинка опциональна; 🆕 `rename:true` + отличающееся `metadata.originalName` = переименование сквозь библиотеку/векторы/все *.ltproj (без флага — 400 с пояснением); 🆕 без картинки переоптимизирует текущий файл или оригинал из `originals/`; эмбеддинг переиспользуется при неизменном тексте; 🆕 оверлей + sync в проекты при изменении картинки/rename |
+| `POST` | `/portrait-manager/delete` | Удаление: `{ originalName }` — 🆕 оверлей `deleted[]` + PNG + векторы (data/ + seed-data/) + checkpoint; автоэкспорт TS через дебаунс; копии в *.ltproj **не трогаются** |
+| `POST` | `/portrait-manager/auto-frame` | 🆕 Автодетект: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset }` для атласов 128×112; blink-источник (96,48), рот-источник (96,64) + fallback (96,80) если (96,64) пустой/однородный; 🆕 статик → 400 «offsets не нужны» |
+| `GET` | `/portrait-manager/image?name=X` | 🆕 Сырой PNG без кропа (`no-store`) — Edit-превью полного атласа |
+| `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа**; статик — целиком (сетка/досье) |
+| `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell, старт в папке портретов) → `{ canceled, filePath, fileName, base64 }`; `?probe=1` — готовность без диалога; busy → 409; non-Windows → `{ unsupported:true }` |
+| `POST` | `/portrait-manager/assign` | 🆕 Назначение юниту: `{ directory, gameNid, unitNid, portraitName }` → копия PNG в проект + portraits.json (offsets) + units.json (`portrait_nid`) + БД (characters, usedPortraits) |
+| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки портрета: `{ gameNid, unitNid }` → промпт строится СЕРВЕРОМ (`buildPortraitPrompt` из досье + tone, без LLM и без доверия клиентскому промпту) → прокси :5000 `/v1/images/generations` (Qwen в браузере) → сырой PNG (без кропа 240×160) → `{ success, imageBase64, width, height }`. Дедуп: повторный POST при running-job → `{ success:true, running:true }` (второй запрос в Qwen не шлётся). Ошибки прокси маппятся в понятные тексты (wrong model / busy / quota / browser not ready) |
+| `GET` | `/portrait-manager/generate-result?gameNid&unitNid` | 🆕 Статус и результат генерации: `{ success, status: "idle"\|"running"\|"done"\|"error", imageBase64?, width?, height?, error? }`. Читает job-кэш (memory), при отсутствии — дисковый кэш `data/generated-portraits/<game>__<unit>.png/.json`. Используется модалкой для восстановления превью/спиннера после закрытия карточки и после рестарта сервера |
+
+### Portrait Live Refresh
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/portrait-library-version` | 🆕 Максимальный mtime PNG в библиотеке и копиях `*.ltproj`. Query `since=<ms>` — baseline; `directory=X.ltproj` (опц.) — ограничивает сканирование. Возвращает `{ success, version, since, count, dirs, changed[] }`. Клиентский polling раз в 5 с из `portrait-live-refresh.ts` |
+
+### Progress
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/generation-progress?gameNid=X` | `{ progress: { step, message, error? } }`; `step: -1` + `error: true` = провал |
+| `GET` | `/game-creation-progress?gameNid=X` | То же для создания игры (шаги 0–7) |
+
+---
+
+## 🎯 GET /portraits — детальная логика
+
+**Ветка 0 (class icons):** если есть query `?klass=` — резолв иконки класса (см. «Конвейер 3»): classes.json проекта
+(кэш по mtime) → `icon_nid`/`icon_index` → лист `resources/icons80/<icon_nid>.png` (скан всех проектов, запрошенный
+первым) → кроп `(idx0*80, idx1*72, 80, 72)` → ETag/304. Не найдено → прозрачный 1×1.
+Именованные портреты:
+
+1. **Резолв имени файла:** 🆕 если передан `?project=` — читает `units.json` **этого** проекта → `portrait_nid`;
+   если юнита там нет (или `project` не передан) — фоллбэк-скан остальных `*.ltproj`. Иначе имя из URL.
+2. **Поиск PNG:** 🆕 🥇 **запрошенный проект** `<project>.ltproj/resources/portraits/` → 🥈 `server/assets/portraits/`
+   (библиотека) → 🥉 другие `*.ltproj` (крайний фоллбэк) → прозрачный 1×1.
+   Раньше сканировались все проекты и бралось первое совпадение — чужая старая копия того же имени могла перекрыть
+   свежую копию нужной игры; `project=` это устраняет.
+3. **🆕 Кроп:** PNG header (IHDR) → кроп 96×80 из (0,0) **ТОЛЬКО если размер ровно 128×112** (атлас).
+   Любой другой размер = статичный портрет → отдаётся **целиком, как есть** (движок и редактор делают то же самое).
+   Раньше кропали всё, что больше 96×80, — статик резался углом.
+4. **Кэш:** 🆕 `ETag` = `"<mtime>-<size>-<pathHash>"` (хэш пути файла, чтобы разные копии одного имени не давали
+   одинаковый ETag / ложный 304), `Cache-Control: no-cache, must-revalidate, max-age=0`, 304 при `If-None-Match`.
+
+```text
+[get-portrait] 🎯 Snirk → orc_portrait_gba (from _spore-to-warlord.ltproj)
+[get-portrait] ✂️  Cropped 128x112 → 96x80 (from 0,0)
+[get-portrait] 🖼️  Static portrait 1024x1024 — served as-is
+[get-portrait] ✓ Serving: orc_portrait_gba.png (from _spore-to-warlord.ltproj) (3421 bytes)
+[get-portrait] 🛡️  Class icon Soldier: cropped 320x72 → 80x72 (from 0,0)
+[get-portrait] ✗ Class icon NOT FOUND: SomeCustomClass
+```
+
+---

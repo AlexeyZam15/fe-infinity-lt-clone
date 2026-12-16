@@ -69,6 +69,21 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const isRenaming = !isNew && isEditing && !!storedName && typedName !== storedName;
   const nameInvalid = isEditing && typedName.length > 0 && /[\/\\]|\.\.|\0/.test(typedName);
 
+  // 🆕 Строка размеров: атлас хранится как есть, статик запекается в кадр 96×80.
+  // Новая картинка (hasImageBase64) = исходник, который УЖЕ будет запечён при Save;
+  // без новой картинки 96×80 = готовый кадр из библиотеки (оригинал в originals/).
+  const atlasDims = !!editor.dims && editor.dims.w === 128 && editor.dims.h === 112;
+  const frameDims = !!editor.dims && editor.dims.w === 96 && editor.dims.h === 80;
+  const dimsNote = !editor.dims
+    ? (isNew ? "PNG is required for a new portrait." : "Image is optional — leave unchanged to keep the current PNG.")
+    : atlasDims
+      ? `${editor.dims.w}×${editor.dims.h} · ✓ atlas (blink + talk frames) — stored as-is`
+      : editor.hasImageBase64
+        ? `${editor.dims.w}×${editor.dims.h} · → baked into a 96×80 game frame on save; this original is kept in originals/`
+        : frameDims
+          ? `${editor.dims.w}×${editor.dims.h} · ✓ game frame — exactly what the game renders (original in originals/)`
+          : `${editor.dims.w}×${editor.dims.h} · ✓ static portrait — re-baked to 96×80 on save`;
+
   const canonicalJson = useMemo(() => JSON.stringify(formToFullMeta(editor.form), null, 2), [editor.form]);
   const jsonError = useMemo(() => {
     if (!isEditing) return null;
@@ -140,7 +155,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     )}
                   </DialogTitle>
                   <DialogDescription>
-                    {isNew ? "Pick a PNG (OS dialog opens in the portraits folder) and fill the metadata. Any size other than 128×112 becomes a static portrait."
+                    {isNew ? "Pick a PNG (OS dialog opens in the portraits folder) and fill the metadata. A 128×112 atlas is stored as-is; any other size is baked into a 96×80 game frame, and your original is kept in originals/."
                       : isEditing ? "Edit the fields or the JSON tab — including the name. Saving updates the library and every project that uses this portrait."
                       : "Library metadata used by portrait scoring, vector search and the LLM picker."}
                   </DialogDescription>
@@ -178,11 +193,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             <span className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-background/85 px-1.5 py-0.5 text-[10px] text-muted-foreground shadow"><Upload className="h-3 w-3" /> replace</span>
                           )}
                         </div>
-                        <div className="text-[11px] text-muted-foreground">
-                          {editor.dims
-                            ? `${editor.dims.w}×${editor.dims.h} · ${editor.dims.w === 128 && editor.dims.h === 112 ? "✓ atlas (blink + talk frames)" : "✓ static portrait — full resolution kept"}`
-                            : isNew ? "PNG is required for a new portrait." : "Image is optional — leave unchanged to keep the current PNG."}
-                        </div>
+                        <div className="text-[11px] text-muted-foreground">{dimsNote}</div>
                         <div className="text-[10px] text-muted-foreground/70">Library folder: <code className="rounded bg-muted px-1">{PORTRAITS_DIR_HINT}</code></div>
                       </>
                     ) : (
@@ -298,7 +309,10 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                                 <div className="mt-2 rounded-md border border-sky-400/40 bg-sky-500/5 p-2.5 text-[11px] leading-relaxed text-muted-foreground">
                                   <div className="mb-0.5 font-semibold text-sky-600 dark:text-sky-400">Static portrait — no offsets</div>
                                   This PNG is not a 128×112 atlas, so it is used as a single static face: no blinking, no talking frames.
-                                  Blink/smile offsets are not used and are saved as 0,0. Keep the background flat
+                                  Blink/smile offsets are not used and are saved as 0,0. On save the server bakes the
+                                  <b className="mx-1 font-medium text-foreground/80">96×80 game frame</b>
+                                  (crop → area-average → snap to the source palette) and keeps your full-resolution upload in
+                                  <code className="mx-1 rounded bg-muted px-1">originals/</code>. Keep the background flat
                                   <code className="mx-1 rounded bg-muted px-1">#80A080</code> or transparent so it disappears in game.
                                 </div>
                               ) : (
@@ -316,7 +330,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             <>
                               <DetailRow label="vibe" value={meta.vibe} />
                               <DetailRow label="clothing" value={meta.clothing} />
-                              <DetailRow label="type" value={isStaticPortrait ? "static portrait (full resolution)" : "128×112 atlas (blink + talk)"} />
+                              <DetailRow label="type" value={isStaticPortrait ? "static portrait — 96×80 game frame (original in originals/)" : "128×112 atlas (blink + talk)"} />
                               <DetailRow label="offsets" value={isStaticPortrait ? "not used — static portrait" : `blink (${meta.blinkingOffset.join(", ")}) · smile (${meta.smilingOffset.join(", ")})`} />
                               {selection && (
                                 <DetailRow label="assigned to" value={selection.isCurrent ? `${selection.unitName} (current)` : selection.unitName} />
@@ -344,7 +358,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         <div className="text-[11px] text-muted-foreground">
                           {jsonError
                             ? jsonError
-                            : "All fields are shown (empty optional fields are omitted on save). Edit any value — including originalName — then Apply to fields. Renaming moves the PNG, metadata, vector and every project reference. staticPortrait is derived from the PNG size on the server."}
+                            : "All fields are shown (empty optional fields are omitted on save). Edit any value — including originalName — then Apply to fields. Renaming moves the PNG, metadata, vector and every project reference. staticPortrait is derived from the PNG size on the server; non-atlas images are baked to a 96×80 game frame, the upload stays in originals/."}
                         </div>
                         {applyMsg && <Alert variant={applyMsg.kind === "error" ? "destructive" : "default"}><AlertTitle>{applyMsg.title}</AlertTitle>{applyMsg.text && <AlertDescription>{applyMsg.text}</AlertDescription>}</Alert>}
                       </div>
