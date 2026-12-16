@@ -1,5 +1,19 @@
 ## 🆕 Последние изменения (полный список волн)
 
+### 🆕 Волна 10: originals только для статиков + atlas guard + разовая зачистка + чистый deno check
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **`originals/` хранит только статики** 🆕 | `server/portrait-processing/optimize-portrait-png.ts`, `server/routes/portrait-manager.ts` | Атлас 128×112 проходит lossless as-is: библиотечный файл сам является нетронутыми пикселями, отдельный backup избыточен. Полный оригинал нужен только статику (≠128×112), который запекается в 96×80 |
+| **Центральный guard `saveOriginalPortrait`** 🆕 | `optimize-portrait-png.ts` | Если IHDR = 128×112 → original не пишется, а существующий legacy-original снимается. Чинит сразу все пути: add / update / CLI / legacy replace-bg |
+| **`removeOriginalPortrait` + delete cleanup** 🆕 | `optimize-portrait-png.ts`, `routes/portrait-manager.ts` | Delete удаляет и original статика, чтобы не копились сироты; update без новой картинки для атласа не читает legacy-original и не воскрешает старый арт |
+| **CLI atlas-aware** 🆕 | `optimize-portrait-png.ts` | Для атласа `source = current`, legacy-original снимается; для статика re-bake из originals. CLI больше не создаёт оригиналы атласов при прогоне всей библиотеки |
+| **`optimizeNote` больше не обещает original для атласа** 🆕 | `optimize-portrait-png.ts` | Ветка lossless as-is сообщает: atlas pixels untouched, library file itself is the original, no separate backup is kept |
+| **Разовая зачистка legacy atlas originals** 🆕 | PowerShell-скрипт (удаление только при orig=128×112 и lib=128×112 + IEND) | Удалено 306 избыточных оригиналов атласов; осталось 5 оригиналов статиков (2048×2048). Библиотека не тронута: 313 PNG / 308 атласов / 0 атласов с original |
+| **TS 5.7+ BodyInit fix** 🆕 | `optimize-portrait-png.ts` (`zlibDeflate`), `library-portrait-image.ts` | `new Response(new Uint8Array(bytes))` — копия с собственным `ArrayBuffer` даёт `Uint8Array<ArrayBuffer>`, совместимый с `BodyInit`; рантайм-поведение идентично |
+| **setTimeout type fix** 🆕 | `portrait-library-store.ts` | `exportTimer: ReturnType<typeof setTimeout>` вместо `number` — работает и с DOM-типом, и с NodeJS.Timeout из node-совместимости |
+| **Проверка** 🆕 | `deno check` + guard-маркеры + инвентарь originals | 9/9 guard-маркеров PASS; originals = 5 statics / 0 atlases; `deno check` exit 0 |
+
 ### 🆕 Волна 9: Генерация портретов через прокси + детерминированный промпт + color-key safety + UX менеджера
 
 | Что | Где | Зачем |

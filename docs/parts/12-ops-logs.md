@@ -91,9 +91,10 @@ deno task server
 автоэкспорт делает это сам на каждой мутации |
 | `deno task portraits:sync-projects` | 🆕 Массовая раскатка портретов из библиотеки во все `*.ltproj` (PNG +
 portraits.json). Автоматически запускается при assign из менеджера |
-| `deno run --allow-all portrait-processing/optimize-portrait-png.ts [name] [--no-key]` | 🆕 Lossless-оптимизация всей
-библиотеки (или одного портрета); **восстанавливает полное разрешение из `originals/`**, отменяя прежний ресайз;
-`--no-key` — без правки фона |
+| `deno run --allow-all portrait-processing/optimize-portrait-png.ts [name] [--no-key] [--no-bake]` | 🆕 Подготовка всей
+библиотеки или одного портрета: статики запекаются в 96×80 из `originals/` (если есть) или текущего файла; атласы
+128×112 проходят lossless as-is, legacy-оригиналы атласов снимаются; `--no-key` — без правки фона; `--no-bake` — без
+bake статиков |
 | `deno run --allow-all portrait-processing/repair-portrait-refs.ts [--dry-run] [project.ltproj]` | 🆕 Починка ссылок:
 PNG+manifest в проектах, валидность PNG по содержимому, регистрация PNG-сирот; не зависит от читаемости units.json |
 
@@ -190,6 +191,7 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
   **🆕 Статичные портреты / оптимизация / rename / repair:**
 - `[portrait-manager] added "<name>" WxH, N KB (static|atlas)` — итог добавления
 - 🆕 `[portrait-optimize] <name>: …, protected N px` — пиксели персонажа сдвинуты от KEY (защита от дыр)
+- 🆕 `[portrait-optimize] <name>: dropped redundant original (atlas is lossless as-is)` — legacy-оригинал атласа снят
 - `[portraits] static '<nid>' WxH -> frame w×h (smooth fit, bg keyed rgb(...), mini alpha-cut)` — движок собрал атлас
 - `[portraits] static '<nid>' WxH -> FALLBACK atlas (nearest)` — аварийный путь (любые ошибки основного)
 - `[portraits] static normalize failed for '<nid>': …` / `static fallback failed for '<nid>': …`
@@ -199,7 +201,8 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[icons] chibi fallback failed for '<nid>': …`
 - `[portrait-rename] "<old>" → "<new>" (N vector(s), M project(s))` + построчно по проектам
 - `[portrait-optimize] <name>: WxH <format>, A KB → B KB, bg keyed N px (refreshed in M project(s))`
-- `[portrait-optimize] done: N processed (K from originals), M already optimal, F unreadable, X MB saved`
+-
+`[portrait-optimize] done: N processed (K baked to 96×80, T bottom-trimmed, R from originals, S strict-keying fallback(s), W watermark px removed), M already optimal, F unreadable, X MB saved`
 - `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
   `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
   **🆕 Прокси генерации изображений (консоль mantella_deepseek):**

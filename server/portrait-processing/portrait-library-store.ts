@@ -44,7 +44,9 @@ let overlay: PortraitLibraryOverlay = emptyOverlay();
 let applied = false;
 
 // 🆕 Дебаунс автоэкспорта в TS (коалесит серию мутаций в одну запись).
-let exportTimer: number | undefined;
+// ReturnType<typeof setTimeout> — number (DOM-типы) или NodeJS.Timeout
+// (node-совместимость в графе): фикс TS2322 «Timeout is not assignable to number».
+let exportTimer: ReturnType<typeof setTimeout> | undefined;
 
 function readOverlayFile(): PortraitLibraryOverlay {
   try {

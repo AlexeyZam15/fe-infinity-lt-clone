@@ -29,6 +29,9 @@
 //   9. фон кадра = точный движковый #80A080 независимо от цвета ключа исходника.
 //
 // В библиотеке лежит ГОТОВЫЙ кадр; полный оригинал — только в originals/.
+// 🆕 originals/ хранит ТОЛЬКО статики (≠128×112): атлас проходит lossless as-is,
+//    его «оригинал» избыточен — библиотечный файл и есть нетронутые пиксели.
+//    Legacy-оригинал атласа (или устаревший статик под тем же именем) снимается.
 //
 // CLI:
 //   deno run --allow-all portrait-processing/optimize-portrait-png.ts
@@ -47,7 +50,6 @@ export const FRAME_W = 96;
 export const FRAME_H = 80;
 
 const KEY_R = 128, KEY_G = 160, KEY_B = 128;
-
 const SEED_TOL_MIN = 6;
 const SEED_TOL_MAX = 16;
 const BG_TOL_MIN = 10;
@@ -57,7 +59,6 @@ const GROW_STEP = 5;
 const BARRIER_LUM = 0.62;
 const PANIC_MASKED = 0.92;
 const PANIC_INK_BOX = 0.18;
-
 const BAND_MIN = 2;
 const BAND_MAX = 8;
 const SOLID_MIN_DIST = 24;
@@ -67,7 +68,6 @@ const PALETTE_MAX = 256;
 const PALETTE_DEDUP = 2;
 const BG_SNAP_DIST = 48;
 const MAX_PIXELS = 20_000_000;
-
 const WM_BOX_X = 0.70;
 const WM_BOX_Y = 0.82;
 const WM_MAX_AREA = 0.03;
@@ -99,7 +99,7 @@ export interface OptimizeResult {
   framing: "grid" | "fit" | "none";
   watermarkPixels: number;
   strictRetry: boolean;
-  /** 🆕 на сколько строк арт прижат к нижней границе кадра */
+  /** 🆕 На сколько строк арт прижат к нижней границе кадра */
   bottomTrimRows: number;
 }
 
@@ -131,7 +131,9 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
 }
 
 async function zlibDeflate(data: Uint8Array): Promise<Uint8Array> {
-  const body = new Response(data).body;
+  // 🆕 TS 5.7+: Uint8Array<ArrayBufferLike> не входит в BodyInit напрямую.
+  // Копия с собственным ArrayBuffer даёт Uint8Array<ArrayBuffer> — байты те же.
+  const body = new Response(new Uint8Array(data)).body;
   if (!body) throw new Error("Cannot stream PNG data");
   const stream = body.pipeThrough(new CompressionStream("deflate"));
   return new Uint8Array(await new Response(stream).arrayBuffer());
@@ -172,6 +174,21 @@ function isKey(data: Uint8Array, i: number): boolean {
   return data[i] === KEY_R && data[i + 1] === KEY_G && data[i + 2] === KEY_B;
 }
 
+/** 🆕 Размеры из IHDR без декодирования (для правила «атлас ≠ нужен оригинал»). */
+function pngSizeFromBytes(buf: Uint8Array): { width: number; height: number } | null {
+  if (buf.length < 24) return null;
+  if (buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return null;
+  const width = ((buf[16] << 24) | (buf[17] << 16) | (buf[18] << 8) | buf[19]) >>> 0;
+  const height = ((buf[20] << 24) | (buf[21] << 16) | (buf[22] << 8) | buf[23]) >>> 0;
+  if (!width || !height) return null;
+  return { width, height };
+}
+
+function isAtlasBytes(buf: Uint8Array): boolean {
+  const s = pngSizeFromBytes(buf);
+  return !!s && s.width === ATLAS_W && s.height === ATLAS_H;
+}
+
 // ------------------------------------------------------- background detection
 function detectBackground(src: Rgba): { bg: RGB | null; seedTol: number; bgTol: number; spread: number } {
   const { data, w, h } = src;
@@ -181,7 +198,6 @@ function detectBackground(src: Rgba): { bg: RGB | null; seedTol: number; bgTol: 
   for (let x = 0; x < w; x += stepX) { pts.push([x, 0]); pts.push([x, h - 1]); }
   for (let y = 0; y < h; y += stepY) { pts.push([0, y]); pts.push([w - 1, y]); }
   pts.push([0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]);
-
   const buckets = new Map<number, { n: number; r: number; g: number; b: number }>();
   let transparent = 0;
   for (const [x, y] of pts) {
@@ -194,7 +210,6 @@ function detectBackground(src: Rgba): { bg: RGB | null; seedTol: number; bgTol: 
     buckets.set(key, cur);
   }
   if (transparent * 2 >= pts.length) return { bg: null, seedTol: 0, bgTol: 0, spread: 0 };
-
   let best: { n: number; r: number; g: number; b: number } | null = null;
   for (const v of buckets.values()) if (!best || v.n > best.n) best = v;
   if (!best) return { bg: null, seedTol: 0, bgTol: 0, spread: 0 };
@@ -203,7 +218,6 @@ function detectBackground(src: Rgba): { bg: RGB | null; seedTol: number; bgTol: 
     g: Math.round(best.g / best.n),
     b: Math.round(best.b / best.n),
   };
-
   let spread = 0;
   for (const [x, y] of pts) {
     const i = (y * w + x) * 4;
@@ -225,7 +239,6 @@ function flood(src: Rgba, bg: RGB, seedTol: number, bgTol: number, grow: boolean
   let top = 0;
   const barrier = lum(bg.r, bg.g, bg.b) * BARRIER_LUM;
   const growCap = Math.min(bgTol, GROW_GLOBAL);
-
   const push = (n: number, ref: number): void => {
     if (mask[n]) return;
     const i = n * 4;
@@ -244,10 +257,8 @@ function flood(src: Rgba, bg: RGB, seedTol: number, bgTol: number, grow: boolean
     }
     if (ok) { mask[n] = 1; stack[top++] = n; }
   };
-
   for (let x = 0; x < w; x++) { push(x, -1); push((h - 1) * w + x, -1); }
   for (let y = 0; y < h; y++) { push(y * w, -1); push(y * w + w - 1, -1); }
-
   while (top > 0) {
     const p = stack[--top];
     const x = p % w, y = (p - x) / w;
@@ -318,7 +329,6 @@ function matte(src: Rgba, mask: Uint8Array, bg: RGB | null): { lay: Rgba; matteP
     }
   }
   if (!bg) return { lay: { data: lay, w, h }, mattePixels: 0 };
-
   const band = Math.max(BAND_MIN, Math.min(BAND_MAX, Math.round(Math.max(w, h) / 256)));
   const dist = new Uint8Array(total).fill(255);
   const queue = new Int32Array(total);
@@ -334,18 +344,15 @@ function matte(src: Rgba, mask: Uint8Array, bg: RGB | null): { lay: Rgba; matteP
     if (y > 0 && !mask[p - w] && dist[p - w] > d + 1) { dist[p - w] = d + 1; queue[qt++] = p - w; }
     if (y < h - 1 && !mask[p + w] && dist[p + w] > d + 1) { dist[p + w] = d + 1; queue[qt++] = p + w; }
   }
-
   const solid = (p: number): boolean => !mask[p] && dist[p] > band;
   const refR = band + 3;
   let mattePixels = 0;
-
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const p = y * w + x;
       if (mask[p] || dist[p] === 0 || dist[p] > band) continue;
       const i = p * 4;
       if (data[i + 3] < 128) { lay[i + 3] = 0; continue; }
-
       let ref = -1;
       for (let r = 1; r <= refR && ref < 0; r++) {
         const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
@@ -364,14 +371,12 @@ function matte(src: Rgba, mask: Uint8Array, bg: RGB | null): { lay: Rgba; matteP
         }
       }
       if (ref < 0) { lay[i + 3] = 0; mattePixels++; continue; }
-
       const j = ref * 4;
       const dF = distBg(data[j], data[j + 1], data[j + 2], bg);
       if (dF < SOLID_MIN_DIST) { lay[i + 3] = 0; mattePixels++; continue; }
       const d = distBg(data[i], data[i + 1], data[i + 2], bg);
       const a = Math.max(0, Math.min(1, d / dF));
       if (a < 0.08) { lay[i + 3] = 0; mattePixels++; continue; }
-
       lay[i] = clamp255(Math.round((data[i] - (1 - a) * bg.r) / a));
       lay[i + 1] = clamp255(Math.round((data[i + 1] - (1 - a) * bg.g) / a));
       lay[i + 2] = clamp255(Math.round((data[i + 2] - (1 - a) * bg.b) / a));
@@ -388,12 +393,10 @@ function dropCornerIslands(lay: Rgba): number {
   const x0 = Math.floor(w * WM_BOX_X), y0 = Math.floor(h * WM_BOX_Y);
   const bw = w - x0, bh = h - y0;
   if (bw < 4 || bh < 4) return 0;
-
   const seen = new Uint8Array(bw * bh);
   const stack = new Int32Array(bw * bh);
   const comp: number[] = [];
   let dropped = 0;
-
   for (let sy = 0; sy < bh; sy++) {
     for (let sx = 0; sx < bw; sx++) {
       const sp = sy * bw + sx;
@@ -512,12 +515,10 @@ function bakeFrame(lay: Rgba, crop: Box): Rgba {
   const th = Math.max(1, Math.min(FRAME_H, Math.round(crop.h * factor)));
   const wx = axisWeights(crop.x, crop.w, tw);
   const wy = axisWeights(crop.y, crop.h, th);
-
   const accR = new Float64Array(tw * th);
   const accG = new Float64Array(tw * th);
   const accB = new Float64Array(tw * th);
   const accA = new Float64Array(tw * th);
-
   for (let oy = 0; oy < th; oy++) {
     const rows = wy[oy];
     for (let ox = 0; ox < tw; ox++) {
@@ -540,7 +541,6 @@ function bakeFrame(lay: Rgba, crop: Box): Rgba {
       accR[o] = ar; accG[o] = ag; accB[o] = ab; accA[o] = aa;
     }
   }
-
   const frame = new Uint8Array(FRAME_W * FRAME_H * 4);
   for (let p = 0; p < FRAME_W * FRAME_H; p++) {
     const i = p * 4;
@@ -600,7 +600,6 @@ function buildPalette(src: Rgba, bg: RGB | null): { colors: RGB[]; bgIndex: numb
     counts.set(k, (counts.get(k) ?? 0) + 1);
   }
   const ordered = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-
   const colors: RGB[] = [];
   for (const [k] of ordered) {
     const r = (k >> 16) & 255, g = (k >> 8) & 255, b = k & 255;
@@ -615,7 +614,6 @@ function buildPalette(src: Rgba, bg: RGB | null): { colors: RGB[]; bgIndex: numb
     colors.push({ r, g, b });
     if (colors.length >= PALETTE_MAX - 1) break;
   }
-
   let bgIndex = -1;
   if (bg) {
     let bestD = Infinity;
@@ -690,7 +688,6 @@ function analyze(src: Rgba): { rep: Rep; opaque: boolean } {
   let opaque = true;
   let gray = true;
   let colors: Set<number> | null = new Set<number>();
-
   for (let p = 0; p < total; p++) {
     const i = p * 4;
     const a = data[i + 3];
@@ -703,7 +700,6 @@ function analyze(src: Rgba): { rep: Rep; opaque: boolean } {
       if (colors.size > 256) colors = null;
     }
   }
-
   if (colors && colors.size <= 256) {
     const palette = [...colors];
     palette.sort((x, y) => (y & 255) - (x & 255));
@@ -734,7 +730,6 @@ function packRows(src: Rgba, rep: Rep): { raw: Uint8Array; rowBytes: number; bpp
   else if (rep.kind === "gray") { rowBytes = rep.alpha ? w * 2 : w; bpp = rep.alpha ? 2 : 1; }
   else if (rep.kind === "rgb") { rowBytes = w * 3; bpp = 3; }
   else { rowBytes = w * 4; bpp = 4; }
-
   const raw = new Uint8Array(rowBytes * h);
   for (let y = 0; y < h; y++) {
     const rowOff = y * rowBytes;
@@ -785,24 +780,20 @@ function filterRows(raw: Uint8Array, h: number, rowBytes: number, bpp: number): 
     new Uint8Array(rowBytes), new Uint8Array(rowBytes),
   ];
   const best = new Uint8Array(rowBytes);
-
   for (let y = 0; y < h; y++) {
     const rowOff = y * rowBytes;
     const prevOff = rowOff - rowBytes;
     let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0;
-
     for (let i = 0; i < rowBytes; i++) {
       const x = raw[rowOff + i];
       const a = i >= bpp ? raw[rowOff + i - bpp] : 0;
       const b = y > 0 ? raw[prevOff + i] : 0;
       const c = (y > 0 && i >= bpp) ? raw[prevOff + i - bpp] : 0;
-
       const v0 = x;
       const v1 = (x - a) & 255;
       const v2 = (x - b) & 255;
       const v3 = (x - ((a + b) >> 1)) & 255;
       const v4 = (x - paeth(a, b, c)) & 255;
-
       cand[0][i] = v0; cand[1][i] = v1; cand[2][i] = v2; cand[3][i] = v3; cand[4][i] = v4;
       s0 += v0 < 128 ? v0 : 256 - v0;
       s1 += v1 < 128 ? v1 : 256 - v1;
@@ -810,14 +801,12 @@ function filterRows(raw: Uint8Array, h: number, rowBytes: number, bpp: number): 
       s3 += v3 < 128 ? v3 : 256 - v3;
       s4 += v4 < 128 ? v4 : 256 - v4;
     }
-
     let type = 0, score = s0;
     if (s1 < score) { type = 1; score = s1; }
     if (s2 < score) { type = 2; score = s2; }
     if (s3 < score) { type = 3; score = s3; }
     if (s4 < score) { type = 4; }
     best.set(cand[type]);
-
     const o = y * (rowBytes + 1);
     out[o] = type;
     out.set(best, o + 1);
@@ -830,7 +819,6 @@ async function encodePng(src: Rgba, rep: Rep): Promise<Uint8Array> {
   const { raw, rowBytes, bpp } = packRows(src, rep);
   const filtered = filterRows(raw, h, rowBytes, bpp);
   const idat = await zlibDeflate(filtered);
-
   const ihdr = new Uint8Array(13);
   const dv = new DataView(ihdr.buffer);
   dv.setUint32(0, w);
@@ -840,12 +828,10 @@ async function encodePng(src: Rgba, rep: Rep): Promise<Uint8Array> {
   else if (rep.kind === "rgb") { ihdr[8] = 8; ihdr[9] = 2; }
   else { ihdr[8] = 8; ihdr[9] = 6; }
   ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
-
   const parts: Uint8Array[] = [
     new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk("IHDR", ihdr),
   ];
-
   if (rep.kind === "indexed") {
     const plte = new Uint8Array(rep.palette.length * 3);
     rep.palette.forEach((c, i) => {
@@ -858,10 +844,8 @@ async function encodePng(src: Rgba, rep: Rep): Promise<Uint8Array> {
     rep.alphas.forEach((a, i) => { if (a !== 255) lastAlpha = i; });
     if (lastAlpha >= 0) parts.push(chunk("tRNS", Uint8Array.from(rep.alphas.slice(0, lastAlpha + 1))));
   }
-
   parts.push(chunk("IDAT", idat));
   parts.push(chunk("IEND", new Uint8Array(0)));
-
   let size = 0;
   for (const p of parts) size += p.length;
   const out = new Uint8Array(size);
@@ -898,34 +882,27 @@ export async function optimizePortraitPng(
   }
   const w = img.width, h = img.height;
   if (!w || !h || w * h > MAX_PIXELS) return null;
-
   const isAtlas = w === ATLAS_W && h === ATLAS_H;
   const doBake = !isAtlas && opts?.bake !== false;
-
   try {
     const src = readRgba(img);
-
     if (doBake) {
       const wantKey = opts?.keyBackground !== false;
       const det = wantKey ? detectBackground(src) : { bg: null, seedTol: 0, bgTol: 0, spread: 0 };
       const { mask, strict } = buildMask(src, det.bg, det.seedTol, det.bgTol);
       let keyedPixels = 0;
       for (let p = 0; p < mask.length; p++) if (mask[p]) keyedPixels++;
-
       const { lay, mattePixels } = matte(src, mask, det.bg);
       const watermarkPixels = dropCornerIslands(lay);
       const { crop, mode } = chooseCrop(lay, inkBox(lay));
       const frame = bakeFrame(lay, crop);
       const bottomTrimRows = anchorFrameBottom(frame);
-
       const { colors, bgIndex } = buildPalette(src, det.bg);
       const snappedPixels = snapToPalette(frame, colors, bgIndex);
       const protectedPixels = protectFrame(frame);
-
       const { rep } = analyze(frame);
       const encoded = await encodePng(frame, rep);
       if (sameBytes(encoded, bytes)) return null;
-
       return {
         bytes: encoded,
         width: FRAME_W,
@@ -949,7 +926,6 @@ export async function optimizePortraitPng(
         bottomTrimRows,
       };
     }
-
     const { rep } = analyze(src);
     const encoded = await encodePng(src, rep);
     if (encoded.length >= bytes.length) return null;
@@ -987,7 +963,6 @@ export function optimizeNote(r: OptimizeResult): string {
     : `${Math.max(1, Math.round(n / 1024))} KB`;
   const delta = r.beforeBytes > 0 ? Math.round((1 - r.afterBytes / r.beforeBytes) * 100) : 0;
   const size = `${kb(r.beforeBytes)} → ${kb(r.afterBytes)}${delta > 0 ? ` (−${delta}%)` : ""}`;
-
   if (r.baked) {
     const key = r.background
       ? ` Background rgb(${r.background.r},${r.background.g},${r.background.b}) keyed to #80A080.`
@@ -1005,14 +980,27 @@ export function optimizeNote(r: OptimizeResult): string {
       `${key}${matte}${snap}${wm}${trim}${strict} ` +
       `Full-resolution upload kept in assets/portraits/originals/.`;
   }
-
+  // 🆕 Атлас lossless as-is — отдельный оригинал не хранится (он избыточен).
+  const kept = r.width === ATLAS_W && r.height === ATLAS_H
+    ? "Atlas pixels are untouched — the library file itself is the original; no separate backup is kept."
+    : "Untouched upload kept in assets/portraits/originals/.";
   return `Weight optimized losslessly: ${size}, ${r.format}. ` +
     `Size ${r.width}×${r.height} preserved — no resizing, no quality loss. ` +
-    `Untouched upload kept in assets/portraits/originals/.`;
+    kept;
 }
 
+/**
+ * 🆕 Сохраняет нетронутый аплоад ТОЛЬКО для статиков (≠128×112).
+ * Атлас проходит lossless as-is — отдельный оригинал ему не нужен; заодно
+ * снимаем legacy-оригинал (в т.ч. устаревший статик, если картинку заменили
+ * атласом), чтобы Save без новой картинки не воскресил старый арт.
+ */
 export async function saveOriginalPortrait(name: string, bytes: Uint8Array, overwrite = true): Promise<void> {
   try {
+    if (isAtlasBytes(bytes)) {
+      await removeOriginalPortrait(name);
+      return;
+    }
     await ensureDir(ORIGINALS_DIR);
     const path = join(ORIGINALS_DIR, `${name}.png`);
     if (!overwrite) {
@@ -1021,6 +1009,16 @@ export async function saveOriginalPortrait(name: string, bytes: Uint8Array, over
     await Deno.writeFile(path, bytes);
   } catch (err) {
     console.warn(`[portrait-optimize] could not back up original "${name}":`, err);
+  }
+}
+
+/** 🆕 Удаляет оригинал (если есть). Возвращает true, если файл был удалён. */
+export async function removeOriginalPortrait(name: string): Promise<boolean> {
+  try {
+    await Deno.remove(join(ORIGINALS_DIR, `${name}.png`));
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1046,7 +1044,6 @@ if (import.meta.main) {
   } catch { /* работаем по TS-источнику */ }
   const { syncPortraitToProjects } = await import("./sync-portrait-to-projects.ts");
   const { invalidatePortraitImageCache } = await import("./library-portrait-image.ts");
-
   const names: string[] = [];
   if (args[0]) {
     names.push(args[0].replace(/\.png$/i, ""));
@@ -1056,23 +1053,27 @@ if (import.meta.main) {
     }
     names.sort();
   }
-
   let optimized = 0, skipped = 0, failed = 0, restored = 0, baked = 0, strict = 0, wm = 0, trimmed = 0;
   let savedBytes = 0;
-
   for (const name of names) {
     const path = join(PORTRAITS_DIR, `${name}.png`);
     let current: Uint8Array;
     try { current = await Deno.readFile(path); } catch { failed++; continue; }
-
     const original = await readOriginalPortrait(name);
-    const source = original ?? current;
-    if (original) restored++;
-
+    // 🆕 Атлас = lossless as-is: оригинал не нужен и не используется. Legacy-оригинал
+    // атласа (или устаревший статик под тем же именем) снимаем, чтобы он не воскрес.
+    const currentIsAtlas = isAtlasBytes(current);
+    if (currentIsAtlas && original) {
+      await removeOriginalPortrait(name);
+      console.log(`[portrait-optimize] ${name}: dropped redundant original (atlas is lossless as-is)`);
+    }
+    const useOriginal = !currentIsAtlas && !!original;
+    const source = useOriginal ? original! : current;
+    if (useOriginal) restored++;
     const res = await optimizePortraitPng(source, { keyBackground: !noKey, bake: !noBake });
     if (!res) {
-      if (original && !sameBytes(original, current) && noBake) {
-        await Deno.writeFile(path, original);
+      if (useOriginal && !sameBytes(original!, current) && noBake) {
+        await Deno.writeFile(path, original!);
         invalidatePortraitImageCache(name);
         const meta = allPortraitOptions.find((m) => m.originalName === name);
         await syncPortraitToProjects(name, meta ?? null, { force: true });
@@ -1083,17 +1084,15 @@ if (import.meta.main) {
       }
       continue;
     }
-
-    if (!original) await saveOriginalPortrait(name, source, false);
+    // guard внутри: атлас → skip/remove, статик → пишем только если оригинала нет
+    await saveOriginalPortrait(name, source, false);
     await Deno.writeFile(path, res.bytes);
     invalidatePortraitImageCache(name);
-
     const meta = allPortraitOptions.find((m) => m.originalName === name);
     const syncMeta = meta && res.width !== ATLAS_W
       ? { ...meta, staticPortrait: true, blinkingOffset: [0, 0] as [number, number], smilingOffset: [0, 0] as [number, number] }
       : meta ?? null;
     const synced = await syncPortraitToProjects(name, syncMeta, { force: true });
-
     savedBytes += Math.max(0, res.beforeBytes - res.afterBytes);
     optimized++;
     if (res.baked) baked++;
@@ -1116,7 +1115,6 @@ if (import.meta.main) {
       (synced.length ? ` (refreshed in ${synced.length} project(s))` : ""),
     );
   }
-
   console.log(
     `[portrait-optimize] done: ${optimized} processed (${baked} baked to ${FRAME_W}×${FRAME_H}, ` +
     `${trimmed} bottom-trimmed, ${restored} from originals, ${strict} strict-keying fallback(s), ` +

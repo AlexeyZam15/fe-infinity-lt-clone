@@ -135,5 +135,8 @@ export async function handlePortraitManagerImage(req: Request): Promise<Response
     }
   }
 
-  return new Response(bytes, { headers });
+  // 🆕 TS 5.7+: Uint8Array<ArrayBufferLike> не входит в BodyInit напрямую.
+  // Копия с собственным ArrayBuffer даёт Uint8Array<ArrayBuffer> — байты те же
+  // (кэшированные PNG — килобайты, накладные расходы пренебрежимы).
+  return new Response(new Uint8Array(bytes), { headers });
 }
