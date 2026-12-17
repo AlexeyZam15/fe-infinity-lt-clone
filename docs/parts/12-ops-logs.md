@@ -51,6 +51,11 @@ Creation** |
 - 🆕 Живое обновление: при изменении PNG в менеджере (даже без assign) шина `portrait-live-refresh`
   подставляет новый `?v=` всем `<img src*="/portraits/">` в DOM без перезагрузки страницы.
 - 🆕 URL портрета несёт `project=<directory>` — сервер отдаёт PNG именно этого проекта (фикс залипшего портрета).
+- 🆕 **Внешность — случайный ролл, а не канон**: кнопка **Re-roll look** в карточке перерождает лицо/волосы/одежду/
+  палитру; характер и лор не меняются. Раса **sticky** (лор → прошлый снапшот), а видовая анатомия (`raceTraits`)
+  **одинакова у всех персонажей одной расы** — дословная копия общего канона `data/race-dossiers/<gameNid>.json`.
+- 🆕 Открытие карточки **не шлёт запросов** на досье (ленивая дозаливка расы удалена): раса и промпт освежаются
+  на сервере при чтении БД и при нажатии кнопок.
 
 ---
 
@@ -97,6 +102,12 @@ portraits.json). Автоматически запускается при assign
 bake статиков |
 | `deno run --allow-all portrait-processing/repair-portrait-refs.ts [--dry-run] [project.ltproj]` | 🆕 Починка ссылок:
 PNG+manifest в проектах, валидность PNG по содержимому, регистрация PNG-сирот; не зависит от читаемости units.json |
+| 🆕
+`deno check ai/gen-appearance-dossier.ts ai/build-portrait-prompt.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts` |
+Проверка типов конвейера внешности после правок |
+🆕 **Миграция старых досье к общей анатомии рас** — не deno-task, а три фазы поверх HTTP API
+(A: `force:false` каждому без расы → B: один `forceRace:true` на расу → C: проверка `distinctTraits=1`).
+Полный PowerShell-скрипт и разобранный пример — в «🪖 Ростер всех юнитов» → «Миграция старых досье».
 
 ### Терминал 2 — Frontend (Vite)
 
@@ -131,7 +142,8 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 ```
 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
-`approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`
+`approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`,
+🆕 `appearance-dossier`, 🆕 `race-dossier`, 🆕 `portrait-generate`
 Полезные сообщения пайплайна:
 
 - `Checkpoint saved: …`, `Resuming: skipping …`
@@ -153,8 +165,6 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[translate-locale] Wrote events.json: N newly translated, M reused event(s) (applied to _source)`
 - `[translate-character-lore] N character(s) already translated — skipped`
 - `[translate-character-lore] Translated lore for N character(s) to <lang>`
-- `[appearance-dossier] Attached N/M dossier(s) during chapter generation`
-- `[appearance-dossier] Generated dossier for <name> (lang=<lang>)`
 - `[translateStrings] Deduplicated: N -> M unique strings`
 - `[translateStrings] Split into K chunk(s) (budget 8000 chars / 120 strings per chunk)`
 - `[classes] Loaded N class nids from <project>`
@@ -162,7 +172,6 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[get-portrait] ✗ Class icon NOT FOUND: <klass>`
 - 🆕 `[get-portrait] ✓ Serving: <name>.png (from <project>) (N bytes)` — видно, какой проект отдал файл
 - 🆕 `[get-portrait] 🖼️ Static portrait WxH — served as-is`
-- 🆕 `[portrait-generate] <unit>: WxH, N KB (cached)` — генерация через прокси завершилась и закэширована
 - `[game-roster] Error: …`
 - 🆕 `[approved-draft] Blueprint was edited by the user — re-drafting from text`
 - 🆕 `Using approved chapter draft — skipping second LLM draft`
@@ -180,6 +189,25 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - 🆕 `[unit-coords] Recruitable nid "X" is not in the provided list — skipped`
 - 🆕 `[unit-coords] No valid tile for recruitable/ally "X" — skipped`
 - 🆕 `[unit-coords] No valid tile found for the boss on this map`
+  **🆕 Внешность: случайный ролл + общий канон расы (волна 13):**
+-
+`[appearance-dossier] rolled a new look for <name> (seed=<hex8>, race=<Race>, species canon=shared|own, lore constraints=N, game=<gameNid>)`
+— новый ролл; `seed` = nonce ролла (в БД не хранится), `lore constraints` — сколько явных указаний внешности взято из
+лора
+- `[appearance-dossier] <unit>: rerolled|snapshot|rolled (lang=…, race=…, seed=…)` — итог `POST /appearance-dossier`
+- `[appearance-dossier] species canon "<Race>" regenerated → applied to N character(s) of <gameNid>` — bulk `forceRace`
+- `[appearance-dossier] Attached N/M random-look dossier(s) during chapter generation` — этап главы
+- `[appearance-dossier] Appearance dossier translation failed — keeping English` / `… keeping previous display copy`
+- `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid>` — первый (и единственный) LLM-вызов на расу
+- `[race-dossier] Race anatomy generation failed — continuing without shared canon` /
+  `Race anatomy translation failed — keeping English`
+- `[race-dossier] cache write failed for <game>/<key>: …` — кэш не записался (нефатально)
+- `[portrait-generate] <unit>: rerolled look (seed=…) before image generation` — `reroll:true`
+- `[portrait-generate] dossier refresh unavailable for <unit>: …` — освежение снапшота не удалось (нефатально)
+- `[portrait-generate] <unit>: WxH (aspect …, want 1.200), N KB, prompt N chars (cached)` — генерация через прокси
+  завершилась и закэширована; `prompt N chars` — длина однострочного промпта (лимит 3200)
+  ⚠️ Несколько вызовов `genAppearanceDossier` в прокси — **не дубли**: у каждого свой `ROLL SEED`, поэтому
+  per-call кэш и in-flight dedup их намеренно не склеивают. `genRaceDossier`, наоборот, дедупится: один вызов на расу.
   **🆕 Runtime-библиотека портретов (`portrait-library-store.ts`):**
 - `[portrait-library] overlay applied: N upsert(s), M deletion(s)` — при старте, когда оверлей из
   `data/portrait-library.json` накатывается на in-memory массив
@@ -202,7 +230,9 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[portrait-rename] "<old>" → "<new>" (N vector(s), M project(s))` + построчно по проектам
 - `[portrait-optimize] <name>: WxH <format>, A KB → B KB, bg keyed N px (refreshed in M project(s))`
 -
+
 `[portrait-optimize] done: N processed (K baked to 96×80, T bottom-trimmed, R from originals, S strict-keying fallback(s), W watermark px removed), M already optimal, F unreadable, X MB saved`
+
 - `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
   `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
   **🆕 Прокси генерации изображений (консоль mantella_deepseek):**

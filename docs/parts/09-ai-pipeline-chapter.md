@@ -41,8 +41,11 @@ Concept Coverage / End of Chapter Choice
 │   ├─ createUnitDatas (с loadoutPolicy + дедуп)
 │   ├─ batchGenerateNarrativeEvents (с battleBeatConversations)
 │   └─ buildEvents (victoryCondition + battleBeatEvents + экономика под концепт + безоружный старт)
-├─ 🆕 attachAppearanceDossiers (досье внешности новых персонажей; 🆕 portraitPrompt собирается
-│   детерминированно из полей + tone, без LLM и без спеки атласа)
+├─ 🆕 attachAppearanceDossiers — 🎲 СЛУЧАЙНЫЙ РОЛЛ внешности каждого нового персонажа
+│   (жёстко только явные указания внешности из лора; ROLL SEED = nonce против per-call кэша;
+│   🆕 race sticky из лора, raceTraits = ДОСЛОВНАЯ копия общего канона расы — один LLM-вызов
+│   на (игра, раса) через ensureRaceDossier; portraitPrompt собирается детерминированно
+│   из полей + tone ОДНОЙ СТРОКОЙ, без LLM и без спеки атласа)
 ├─ savePendingChapter
 ├─ перевод событий + лора персонажей
 ├─ writeChapter: appendParty + appendLevel + appendEvents + assertLevelIntegrity
@@ -104,7 +107,7 @@ Concept Coverage / End of Chapter Choice
 │ Шаг 4: Generate → resolveChapterBlueprint() → POST               │
 │         /generate-next-chapter или /regenerate-current-chapter   │
 │   → genChapter() → 🆕 reconciliation → 🆕 battleBeats →          │
-│     🆕 досье внешности → перевод → запись                        │
+│     🆕 🎲 ролл внешности → перевод → запись                      │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -157,8 +160,10 @@ Concept Coverage / End of Chapter Choice
 канон в `_source_original` и в БД |
 | UI-строки движка | `translate-locale.ts` + `ENGINE_UI_STRINGS` | `translations.json` (ключ = английская строка,
 значение = перевод); overrides для коротких меток поверх спрайтов |
-| 🆕 Досье внешности | `gen-appearance-dossier.ts` | `appearanceDossier_translated` + `appearanceDossier_lang`; 🆕
-переводятся только 11 визуальных полей — `portraitPrompt` НЕ переводится (детерминированный EN-канон) |
+| 🆕 Досье внешности | `gen-appearance-dossier.ts` (`translateDossierFields`) | `appearanceDossier_translated` +
+`appearanceDossier_lang`; 🆕 переводятся **14 визуальных полей** — `portraitPrompt` НЕ переводится (детерминированный
+EN-канон одной строкой). 🆕 `raceTraits` берётся из перевода **общего канона расы** (`entry.translated.anatomy`), чтобы
+строка была идентична у всех персонажей вида. 🆕 Смена языка = только перевод снапшота, **без нового ролла** |
 `shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
 Правила `displayTranslation`:
 

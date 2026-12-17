@@ -48,19 +48,19 @@ export interface CharacterIdea {
   [key: string]: any;
 }
 
-// 🆕 Подробное AI-досье внешности (канон EN; перевод — display-only копия).
-// Волна 12: поля плотные (не «≤12 слов»), добавлены race / raceTraits / expression,
-// palette — 6 записей "#RRGGBB name".
-// ⚠️ Новые поля ОПЦИОНАЛЬНЫ: старые досье в БД их не имеют до дозаливки
-// (backfillDossierRace на сервере) или до Regenerate.
+// 🆕 Волна 13: AI-досье внешности = СНАПШОТ последнего случайного ролла.
+// Канон персонажа — характер/лор (characterIdea); внешность каждый ролл новая.
+// Жёстко соблюдаются только явные указания внешности из лора, всё остальное
+// задаёт серверный RANDOM ROLL. Видового канона расы больше нет.
+// ⚠️ race / raceTraits / expression ОПЦИОНАЛЬНЫ: у старых досье их может не быть.
 export interface AppearanceDossier {
   summary: string;
-  /** 🆕 Имя расы (ключ общего видового канона мира). */
+  /** Имя вида из лора (детерминированно, без LLM). */
   race?: string;
-  /** 🆕 Видовая анатомия (не индивидуальные черты). */
+  /** Видовая анатомия ДЛЯ ЭТОГО РОЛЛА (общего канона расы нет). */
   raceTraits?: string;
   face: string;
-  /** 🆕 Взгляд/рот/эмоция (поза 3/4-left задаётся сервером). */
+  /** Взгляд/рот/эмоция (поза 3/4-left задаётся сервером). */
   expression?: string;
   build: string;
   skin: string;
@@ -71,22 +71,8 @@ export interface AppearanceDossier {
   distinctiveFeatures: string;
   palette: string;
   vibe: string;
+  /** 🆕 Детерминированный EN-промпт ОДНОЙ СТРОКОЙ (без блоков и переносов). */
   portraitPrompt: string;
-}
-
-// 🆕 Видовой канон РАСЫ: один на (мир, раса), общий для всех её персонажей.
-// Хранится на сервере в data/race-dossiers/<gameNid>.json, приходит в ответе
-// POST /appearance-dossier. В промпт входит блоком RACE: перед SKIN/HAIR/WEAR.
-export interface RaceDossier {
-  race: string;
-  summary: string;
-  anatomy: string;
-  skin: string;
-  hair: string;
-  eyes: string;
-  marks: string;
-  palette: string;
-  renderNotes: string;
 }
 
 // [Usable, Starting Exp, Max Exp]. Ранги: E=1, D=31, C=71, B=121, A=181, S=251
@@ -121,7 +107,7 @@ export interface Character {
   // 🆕 Display-only перевод лора (канон characterIdea остаётся английским)
   characterIdea_translated?: Partial<CharacterIdea>;
   characterIdea_translated_lang?: string;
-  // 🆕 AI-досье внешности + перевод
+  // 🆕 AI-досье внешности (снапшот последнего ролла) + перевод
   appearanceDossier?: AppearanceDossier;
   appearanceDossier_translated?: Partial<AppearanceDossier>;
   appearanceDossier_lang?: string;

@@ -1,20 +1,22 @@
 // ============================================================================
-// POST /portrait-manager/generate { gameNid, unitNid }
+// POST /portrait-manager/generate { gameNid, unitNid, reroll? }
 // GET  /portrait-manager/generate-result?gameNid&unitNid
 //
-// Промпт строится СЕРВЕРОМ из актуального досье + видового канона расы +
-// стилистики истории (tone + описание мира, без доверия клиенту) → локальный
-// прокси :5000 /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
+// Промпт строится СЕРВЕРОМ из снапшота досье + стилистики истории (tone +
+// описание мира, без доверия клиенту) → локальный прокси :5000
+// /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
+//
+// 🆕 Волна 13: индивидуальная внешность — случайный ролл, видовая анатомия —
+// общий канон расы. Перед сборкой промпта refreshDossierSnapshot дозаливает
+// имя расы из лора, выравнивает raceTraits по канону расы (без LLM) и
+// пересобирает промпт. reroll:true = сначала НОВЫЙ случайный ролл внешности
+// (имя расы берётся из снапшота — sticky), потом картинка по нему.
 //
 // 🆕 АСПЕКТ: прокси (src/image_gen.py) поле size ИГНОРИРУЕТ — 6:5 и
-// «1536x1280, спрайт 96x80, блок 16×16» заданы В САМОМ ПРОМПТЕ.
+// «1536x1280, спрайт 96x80, блок 16×16» заданы В САМОМ ПРОМПТЕ (одной строкой).
 //
-// 🆕 РАСА: перед сборкой промпта backfillDossierRace гарантирует, что у досье
-// есть race (выводится из лора, если поле пустое) и что видовой канон расы
-// существует. Дозаполненное досье ПЕРСИСТИТСЯ до хэширования — GET
-// generate-result собирает ровно тот же промпт (promptHash не пляшет).
-//
-// КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash; смена канона → stale.
+// КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash; новый ролл → новый
+// промпт → старое превью штатно становится stale.
 // Возвращается ПОЛНОРАЗМЕРНЫЙ оригинал: /portrait-manager/add кладёт его в
 // originals/ и запекает библиотечный кадр 96×80 (optimize-portrait-png.ts).
 // ============================================================================
@@ -23,13 +25,13 @@ import { ensureDir } from "@std/fs";
 import { join } from "@std/path";
 import { getGameByNid, insertGame } from "@/db/games.ts";
 import { buildPortraitPrompt } from "@/ai/build-portrait-prompt.ts";
-import { backfillDossierRace } from "@/ai/gen-appearance-dossier.ts";
+import genAppearanceDossier, { refreshDossierSnapshot } from "@/ai/gen-appearance-dossier.ts";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
 
 const PROXY_URL = Deno.env.get("IMAGE_PROXY_URL") ?? "http://127.0.0.1:5000/v1/images/generations";
 const FETCH_TIMEOUT_MS = 320_000;
 const CACHE_DIR = getPathWithinServer("data/generated-portraits");
-// 🆕 6:5 (1536 / 1280 = 1.2) — совпадает с GRID-каноном промпта.
+// 6:5 (1536 / 1280 = 1.2) — совпадает с GRID-каноном промпта.
 const REQUEST_SIZE = "1536x1280";
 
 interface Job {
@@ -95,7 +97,6 @@ function currentPrompt(gameNid: string, unitNid: string): string | null {
       tone: game.tone,
       worldName: game.worldSummary?.worldName,
       worldDescription: game.worldSummary?.description,
-      gameNid,
     });
   } catch {
     return null;
@@ -186,6 +187,7 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
   const body = await req.json().catch(() => null);
   const gameNid = typeof body?.gameNid === "string" ? body.gameNid : "";
   const unitNid = typeof body?.unitNid === "string" ? body.unitNid : "";
+  const wantReroll = body?.reroll === true;
   if (!gameNid || !unitNid) return json({ success: false, error: "gameNid and unitNid are required" }, 400);
 
   const k = keyOf(gameNid, unitNid);
@@ -201,50 +203,72 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     (c) => (c.unitData?.nid || c.characterIdea?.firstName) === unitNid,
   );
   if (!character) return json({ success: false, error: "Character not found" }, 404);
-  if (!character.appearanceDossier) {
+  if (!character.appearanceDossier && !wantReroll) {
     return json({ success: false, error: "No appearance dossier — press «Generate appearance» first." }, 400);
   }
 
-  // 🆕 Раса guarantee: старое досье без race doplучает метку из лора + видовой
-  // канон; изменения персистятся ДО хэширования. Провал не фатален.
-  let dossier = character.appearanceDossier;
+  const worldName = game.worldSummary?.worldName;
+  const worldDescription = game.worldSummary?.description;
+
+  // 🎲 reroll: новый случайный ролл внешности перед картинкой. Имя расы берётся
+  // из снапшота (sticky), видовая анатомия — из общего канона расы.
+  if (wantReroll) {
+    try {
+      const rolled = await genAppearanceDossier({
+        characterIdea: character.characterIdea,
+        unitDesc: character.unitData?.desc,
+        worldName,
+        worldDescription,
+        tone: game.tone,
+        targetLanguage: character.appearanceDossier_lang ?? character.characterIdea_translated_lang,
+        gameNid,
+        knownRace: character.appearanceDossier?.race,
+      });
+      character.appearanceDossier = rolled.dossier;
+      character.appearanceDossier_translated = rolled.dossierTranslated;
+      character.appearanceDossier_lang = rolled.lang;
+      insertGame(game);
+      console.log(`[portrait-generate] ${unitNid}: rerolled look (seed=${rolled.seed}) before image generation`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return json({ success: false, error: `Appearance reroll failed: ${msg}` }, 502);
+    }
+  }
+
+  let dossier = character.appearanceDossier!;
   try {
-    const backfill = await backfillDossierRace({
+    const refresh = await refreshDossierSnapshot({
       dossier,
       characterIdea: character.characterIdea,
       unitDesc: character.unitData?.desc,
       gameNid,
-      worldName: game.worldSummary?.worldName,
-      worldDescription: game.worldSummary?.description,
+      worldName,
+      worldDescription,
       tone: game.tone,
       targetLanguage: character.appearanceDossier_lang,
     });
-    dossier = backfill.dossier;
-    if (backfill.changed) {
-      character.appearanceDossier = backfill.dossier;
-      if (backfill.translatedPatch) {
+    dossier = refresh.dossier;
+    if (refresh.changed) {
+      character.appearanceDossier = refresh.dossier;
+      if (refresh.translatedPatch) {
         character.appearanceDossier_translated = {
           ...(character.appearanceDossier_translated ?? {}),
-          ...backfill.translatedPatch,
+          ...refresh.translatedPatch,
         };
       }
       insertGame(game);
-      console.log(
-        `[portrait-generate] ${unitNid}: race backfilled → ${backfill.dossier.race || "—"} (canon ${backfill.raceEntry ? "ready" : "absent"})`,
-      );
     }
   } catch (err) {
     console.warn(
-      `[portrait-generate] race backfill unavailable for ${unitNid}:`,
+      `[portrait-generate] dossier refresh unavailable for ${unitNid}:`,
       err instanceof Error ? err.message : String(err),
     );
   }
 
   const prompt = buildPortraitPrompt(dossier, {
     tone: game.tone,
-    worldName: game.worldSummary?.worldName,
-    worldDescription: game.worldSummary?.description,
-    gameNid,
+    worldName,
+    worldDescription,
   });
   const promptHash = await hashPrompt(prompt);
 

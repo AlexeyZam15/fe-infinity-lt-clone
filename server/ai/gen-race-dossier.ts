@@ -14,24 +14,20 @@ import {
 } from "@/ai/race-dossier-store.ts";
 
 // ============================================================================
-// 🆕 ГЕНЕРАЦИЯ ОПИСАНИЯ РАСЫ.
+// 🆕 Волна 13: ОБЩАЯ АНАТОМИЯ ВИДА (и только она).
 //
-// Один LLM-вызов на (мир, раса) — дальше канон берётся из кэша и попадает
-// в промпт КАЖДОГО персонажа этой расы блоком RACE:.
-// ensureRaceDossier идемпотентен, дедупит параллельные вызовы и умеет
-// до-перевести уже готовый канон без повторной генерации.
+// Один LLM-вызов на (мир, раса) — дальше канон берётся из кэша и ДОСЛОВНО
+// копируется в raceTraits каждого персонажа этой расы. Индивидуальные черты
+// (лицо, волосы, глаза, тон кожи, одежда, метки, палитра) роллятся случайно
+// у каждого персонажа и каноном НЕ связываются.
+//
+// ensureRaceDossier идемпотентен, дедупит параллельные вызовы (первая глава с
+// пятью орками = один вызов на расу) и умеет до-перевести готовый канон.
 // ============================================================================
 
 const FIELD_CHAR_LIMITS: Record<(typeof RACE_DOSSIER_FIELDS)[number], number> = {
   race: 48,
-  summary: 210,
-  anatomy: 230,
-  skin: 210,
-  hair: 150,
-  eyes: 120,
-  marks: 210,
-  palette: 230,
-  renderNotes: 200,
+  anatomy: 200,
 };
 
 const DANGLING_TAIL =
@@ -55,25 +51,10 @@ function compactField(value: string, limit: number): string {
   return t || s.slice(0, limit).trim();
 }
 
-/** Палитра режется ТОЛЬКО по границам записей — hex никогда не рвётся. */
-function compactPalette(value: string, limit: number): string {
-  const parts = (value ?? "").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
-  const out: string[] = [];
-  let len = 0;
-  for (const p of parts.slice(0, 6)) {
-    if (out.length >= 3 && len + p.length + 2 > limit) break;
-    out.push(p);
-    len += p.length + 2;
-  }
-  return out.join(", ");
-}
-
 function compactRace(dossier: RaceDossier): RaceDossier {
   const out = { ...dossier };
   for (const f of RACE_DOSSIER_FIELDS) {
-    out[f] = f === "palette"
-      ? compactPalette(out[f], FIELD_CHAR_LIMITS[f])
-      : compactField(out[f], FIELD_CHAR_LIMITS[f]);
+    out[f] = compactField(out[f], FIELD_CHAR_LIMITS[f]);
   }
   return out;
 }
@@ -81,8 +62,6 @@ function compactRace(dossier: RaceDossier): RaceDossier {
 function shouldTranslate(lang?: string): boolean {
   return !!lang && lang.trim() !== "" && lang !== "none" && lang !== "en";
 }
-
-const HEX_COUNT = /#[0-9a-fA-F]{6}/g;
 
 async function translateRace(
   dossier: RaceDossier,
@@ -94,18 +73,12 @@ async function translateRace(
   RACE_DOSSIER_FIELDS.forEach((f, i) => {
     const t = translated[i];
     if (!t || t === dossier[f]) return;
-    // 🆕 Перевод не имеет права потерять hex-коды палитры.
-    if (f === "palette") {
-      const before = (dossier[f].match(HEX_COUNT) ?? []).length;
-      const after = (t.match(HEX_COUNT) ?? []).length;
-      if (after < before) return;
-    }
     obj[f] = t;
   });
   return Object.keys(obj).length ? (obj as Partial<RaceDossier>) : undefined;
 }
 
-/** Прямая генерация видового канона (без кэша). */
+/** Прямая генерация видовой анатомии (без кэша). */
 export default async function genRaceDossier({
   race,
   worldName,
@@ -117,15 +90,13 @@ export default async function genRaceDossier({
   worldDescription?: string;
   tone?: string;
 }): Promise<RaceDossier> {
-  const systemMessage = `You are a creature/race concept artist for a gritty tactical RPG.
-Describe the SPECIES ITSELF as it looks in THIS world — the shared visual canon every member of that race follows. NOT an individual character, NOT a personality, NOT a backstory.
-Field budgets (HARD):
-- summary: ONE sentence, max ~26 words — what the species is here + its unmistakable silhouette.
-- anatomy / skin / hair / eyes / marks / renderNotes: ONE dense line of comma-separated visual traits, within the stated word budget. Colors, shapes, materials, values only.
-- skin must state base tone, saturation level, value range and texture.
-- marks must be described as irregular patches and clusters, never as scattered single dots.
-- palette: exactly 6 entries "#RRGGBB name", comma-separated, including one near-black outline tone; every tone darker and/or more saturated than #80A080.
-The species must look native to the world and consistent with the story tone.
+  const systemMessage = `You are a creature/race concept artist for a tactical RPG.
+Describe ONLY the SPECIES-LEVEL ANATOMY shared by EVERY member of this race in THIS world. This exact line will be reused verbatim for every character of the race, so it must contain nothing individual.
+Output rules:
+- race: canonical short species name (1-3 words).
+- anatomy: ONE dense line of comma-separated visual traits, max ~28 words: skull shape, jaw, brow, ears, nose, teeth/tusks, neck and shoulder mass, typical size, plus the species' own hide/skin base tone and texture.
+- FORBIDDEN in anatomy: individual scars/marks/tattoos, hairstyle or hair color, eye color, clothing/armor, accessories, hex palettes, personality, clan or faction names, famous individuals.
+- The species must look native to this world and consistent with the story tone.
 No explanations, no lore retelling, no "indicating/suggesting/emphasizing" filler.
 Do NOT write any image-generator prompt, coordinates, pixel sizes or atlas layout. No markdown.`;
 
@@ -134,7 +105,7 @@ World: ${worldName ?? "n/a"}
 World description: ${worldDescription ?? "n/a"}
 Story tone: ${tone ?? "n/a"}
 
-Produce the shared visual canon of this species in this world.`;
+Produce the shared species anatomy of this race in this world.`;
 
   const fields = await generateStructuredData({
     fnName: "genRaceDossier",
@@ -151,9 +122,9 @@ Produce the shared visual canon of this species in this world.`;
 const inFlight = new Map<string, Promise<RaceDossierEntry | null>>();
 
 /**
- * 🆕 Идемпотентно отдаёт видовой канон расы для игры: кэш → LLM → кэш.
- * Не бросает наружу при провале LLM (вернёт старый кэш или null) — раса не должна
- * ронять ни генерацию досье, ни генерацию портрета.
+ * Идемпотентно отдаёт общую анатомию расы для игры: кэш → LLM → кэш.
+ * Не бросает наружу при провале LLM (вернёт старый кэш или null) — раса не
+ * должна ронять ни генерацию досье, ни генерацию портрета.
  */
 export async function ensureRaceDossier({
   gameNid,
@@ -213,7 +184,7 @@ export async function ensureRaceDossier({
         try {
           translated = await translateRace(dossier, wantLang);
         } catch (err) {
-          logger.error("Race dossier translation failed — keeping English", {
+          logger.error("Race anatomy translation failed — keeping English", {
             error: err instanceof Error ? err.message : String(err),
           });
         }
@@ -227,10 +198,10 @@ export async function ensureRaceDossier({
         updatedAt: Date.now(),
       };
       putRaceEntry(gameNid, key, entry);
-      logger.info(`[race-dossier] Generated species canon "${entry.race}" for ${gameNid}`);
+      logger.info(`[race-dossier] Shared species anatomy "${entry.race}" ready for ${gameNid}`);
       return entry;
     } catch (err) {
-      logger.error("Race dossier generation failed — continuing without species canon", {
+      logger.error("Race anatomy generation failed — continuing without shared canon", {
         race,
         error: err instanceof Error ? err.message : String(err),
       });

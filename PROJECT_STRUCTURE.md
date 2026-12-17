@@ -80,6 +80,8 @@ python C:\fe-infinity-lt-clone\fe-infinity-lt\docs\merge-docs.py --source C:\fe-
 - ⚠️ Повторный сплит **перезаписывает части**: перед ним склей правки и подай `PROJECT_STRUCTURE.md` как исходник.
 - Склейщик: `--out <path>` (альтернативный вывод), `--source <path>` (сверка). 🆕 Автооткрытие удалено;
   `--no-open` принимается как no-op для совместимости со старыми командами.
+- 🆕 После **намеренных правок** частей сверку `--source` против старого исходника давать не нужно — она
+  закономерно вернёт `exit 1` (содержимое изменилось). Обычная склейка без `--source`.
 
 ---
 
@@ -117,8 +119,8 @@ client/
 │   │           ├── WorldLorePanel.tsx           # World & Lore: мир, предыстория, plot directions, заметки, музыка
 │   │           ├── ConfirmDialogs.tsx           # Диалоги подтверждения (delete, regenerate)
 │   │           ├── FixGameBugsDialog.tsx        # Диалог автопочинки через AI
-│   │           ├── CharactersPanel.tsx          # 🔑 7 секций (герои + Generic Forces + Other Units), ростер всех юнитов, гидратация из /game-roster, rosterVersion bump после замены портрета, 🆕 генерация досье внешности
-│   │           ├── CharacterDetailModal.tsx     # 🔑 Карточка только из сгенерированных данных + перевод лора (LoreText) + 🆕 Appearance (AI) досье (краткие поля) + спойлер Portrait prompt + Copy prompt + 🆕 Generate portrait (прокси→Qwen) + превью + Save & assign + восстановление после закрытия + Replace portrait; 🆕 stale-подсказка если кэш-превью старше канона промпта; 🆕 пояснение что Save печёт кадр 96×80, оригинал статика остаётся в originals/
+│   │           ├── CharactersPanel.tsx          # 🔑 7 секций (герои + Generic Forces + Other Units), ростер всех юнитов, гидратация из /game-roster, rosterVersion bump после замены портрета, 🆕 ролл внешности (appearanceByNid = { dossier, translated }; ленивая дозаливка расы и species-канон в состоянии УДАЛЕНЫ)
+│   │           ├── CharacterDetailModal.tsx     # 🔑 Карточка только из сгенерированных данных + перевод лора (LoreText) + 🆕 Appearance (AI) = СНАПШОТ случайного ролла (14 плотных полей, Palette-свотчи) + спойлер Portrait prompt (одна строка, N chars) + Copy prompt + Generate portrait (прокси→Qwen) + 🆕 Re-roll look (Dices) + превью + Save & assign + восстановление после закрытия + Replace portrait; 🆕 Species-спойлер и кнопка Generate species УДАЛЕНЫ; 🆕 смена portraitPrompt сбрасывает превью в stale, polling обрабатывает idle; 🆕 пояснение что Save печёт кадр 96×80, оригинал статика остаётся в originals/
 │   │           ├── PortraitPickerDialog.tsx     # 🆕 Пикер замены портрета = САМ PortraitManager в диалоге (selection-режим)
 │   │           └── UnitDetailModal.tsx          # 🆕 Модалка дженерика/юнита без профиля: класс, фракция, ×N, статы класса
 │   ├── components/
@@ -142,7 +144,7 @@ client/
 │   │   ├── unit-display.ts                      # 🆕 🔑 Хелперы юнитов: ранги оружия E–S, inferRace (только из текстов лора), classPortraitUrl, prettifyNid, isObstacleKlass, getApiBase
 │   │   └── game-ideas.ts                        # Пресеты игровых идей
 │   ├── types/
-│   │   └── game.ts                              # Game, WorldSummary, CharacterIdea, AppearanceDossier, ClassInfo, GameRoster, EnemyFactionInfo, WeaponExperienceTuple, tolerant DeadCharacterRecord
+│   │   └── game.ts                              # Game, WorldSummary, CharacterIdea, 🆕 AppearanceDossier (снапшот ролла: 14 полей + однострочный portraitPrompt; интерфейс RaceDossier УДАЛЁН), ClassInfo, GameRoster, EnemyFactionInfo, WeaponExperienceTuple, tolerant DeadCharacterRecord
 │   ├── App.tsx
 │   └── main.tsx                                 # 🆕 Хеш-роутер: добавлен роут `/portraits` → PortraitManagerPage
 ├── package.json
@@ -160,8 +162,8 @@ client/
 | `WorldLorePanel.tsx` | Раскрывающаяся панель лора: World / Backstory / Plot Directions / Additional Notes / Main Themes; перевод основным текстом, английский — под спойлером |
 | `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
 | `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (resume из pending-кэша **и** per-call LLM-кэша) |
-| `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName`; после замены портрета — `handlePortraitChanged` (rosterVersion + sessionVersion bump). 🆕 Генерация досье внешности (`handleGenerateAppearance` → `POST /appearance-dossier`). 🆕 Портреты обновляются **живо** без перезагрузки страницы через шину `portrait-live-refresh` (DOM-bump + MutationObserver) |
-| `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — 🆕 **краткое** досье внешности (однострочные заметки); 🆕 portrait prompt **скрыт спойлером по умолчанию** («Portrait prompt (EN — for image generator)»), кнопки **Copy prompt** (копирует детерминированный EN-канон — стиль истории + грид 96×80 + шалфейный фон #80A080, не раскрывая спойлер) + **Regenerate** + 🆕 **Generate portrait** (POST /portrait-manager/generate → прокси :5000 → Qwen; превью + **Save & assign** = add+assign+живое обновление; при открытии карточки превью/спиннер **восстанавливаются** через GET generate-result, закрытие карточки не теряет результат). 🆕 Если кэш-превью сделано по устаревшему канону промпта (`stale: true`) — янтарная подсказка «Generate portrait» вместо молчаливого старого арта. 🆕 Блок превью поясняет: Save печёт кадр 96×80 (crop → area-average → palette-snap, фон #80A080), оригинал статика остаётся в `originals/`. Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
+| `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName`; после замены портрета — `handlePortraitChanged` (rosterVersion + sessionVersion bump). 🆕 Ролл внешности: `handleGenerateAppearance(unitNid, force?)` → `POST /appearance-dossier`, состояние `appearanceByNid = { dossier, translated }`. 🆕 **Ленивая дозаливка при открытии карточки удалена** (`appearanceEnsuredRef` больше нет) — открытие карточки не шлёт запросов на досье. 🆕 Портреты обновляются **живо** без перезагрузки страницы через шину `portrait-live-refresh` (DOM-bump + MutationObserver) |
+| `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — 🆕 **снапшот последнего случайного ролла** (14 плотных полей + Palette-свотчи), с пояснением: характер и лор каноничны, жёстко соблюдаются только явные указания внешности из лора. 🆕 Portrait prompt **скрыт спойлером** («Portrait prompt (EN — one line, N chars)», `break-words` + `max-h-48`), кнопки **Copy prompt** (копирует детерминированный EN-канон одной строкой — стиль истории + грид 96×80 ×16 → 1536×1280 + шалфейный фон #80A080, не раскрывая спойлер) + **Generate portrait** (POST /portrait-manager/generate → прокси :5000 → Qwen; превью + **Save & assign** = add+assign+живое обновление; при открытии карточки превью/спиннер **восстанавливаются** через GET generate-result) + 🆕 **Re-roll look** (иконка `Dices`, `force:true` — новый случайный облик; характер/лор не меняются, раса sticky, видовая анатомия из общего канона). 🆕 Спойлер «Species canon» и кнопка «Generate species» **удалены**. 🆕 При смене `portraitPrompt` превью сбрасывается и ставится `stale`; поллинг корректно обрабатывает `status:"idle"`. 🆕 Если кэш-превью сделано по прежнему промпту (`stale: true`) — янтарная подсказка «Generate portrait». 🆕 Блок превью поясняет: Save печёт кадр 96×80 (crop → area-average → palette-snap, фон #80A080), оригинал статика остаётся в `originals/`. Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
 | `PortraitPickerDialog.tsx` | 🆕 Пикер замены = сам менеджер портретов в диалоге (`embedded` + `selection`): баннер «Replacing portrait for X», ✓ quick assign на карточке, «Use this portrait» в досье, подсветка current; монтируется только при открытии (свежий список) |
 | `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
 | `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap или static-панель, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (🆕 имя редактируемо = rename, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). 🆕 **Карандаш на карточке** (по ховеру, слева от корзины) открывает досье сразу в режиме Edit. 🆕 **Save changes / Rename & save возвращают к сетке** всех портретов. 🆕 **Футер кнопок прилипнут** снизу (DialogContent = flex-колонка: скролл-область + фиксированный футер). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields (🆕 имя применяется как есть), автодетект offsets (`/auto-frame`, только 128×112), валидация. 🆕 Строка размеров превью (`dimsNote`) различает: атлас (as-is, без separate original) / новый файл (→ будет запечён в 96×80) / готовый кадр 96×80 (то, что рисует игра) / legacy-статик (re-bake при Save из originals/) |
@@ -206,7 +208,7 @@ server/
 ├── main.ts                                 # Точка входа, старт HTTP-сервера
 ├── server.ts                               # Роутер
 ├── deno.json                               # Tasks: server (--watch --watch-exclude=portrait-processing/all-portrait-options.ts) + 🆕 portraits:export-ts + portraits:sync-projects
-├── create-next-chapter.ts                  # 🔑 Пайплайн главы: per-call LLM-кэш → gen → досье внешности → pending-кэш → перевод событий + лора → запись → БД → runGame
+├── create-next-chapter.ts                  # 🔑 Пайплайн главы: per-call LLM-кэш → gen → 🎲 ролл внешности (+ общий канон расы) → pending-кэш → перевод событий + лора → запись → БД → runGame
 ├── run-game.ts                             # Запуск движка (fire-and-forget; Windows: electron\python_embed\python.exe + run_with_embedded_python.py)
 ├── run-editor.ts                           # Запуск LT Maker (fire-and-forget; тот же embedded Python + run_editor_with_embedded_python.py)
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
@@ -217,8 +219,8 @@ server/
 │   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (🆕 кроп ТОЛЬКО атласа 128×112 → 96×80; статик отдаётся целиком — в библиотеке это готовый кадр 96×80) + ?klass=X (class icons 80×72 из icons80)
 │   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
 │   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: list / add / update (🆕 + rename) / delete (+ originals cleanup) / auto-frame / image / assign; мутации через portrait-library-store + sync-portrait-to-projects; 🆕 optimize-portrait-png (bake 96×80 для статиков) на add/update; originals только для статиков
-│   ├── portrait-manager-generate.ts        # 🆕 🔑 POST /portrait-manager/generate {gameNid,unitNid} + GET /portrait-manager/generate-result: промпт строится СЕРВЕРОМ (без LLM и без доверия клиенту) → прокси :5000 /v1/images/generations (Qwen) → PNG; 🆕 size 2048x1707 (прокси игнорирует — аспект задаёт промпт); 🆕 кэш (память + data/generated-portraits/) с promptHash + дедуп запущенных job; 🆕 GET отдаёт stale/idle если канон промпта сменился
-│   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — генерация/возврат КРАТКОГО досье внешности; 🆕 нормализация (пересборка) portraitPrompt при каждом обращении + persist
+│   ├── portrait-manager-generate.ts        # 🆕 🔑 POST /portrait-manager/generate {gameNid,unitNid,reroll?} + GET /portrait-manager/generate-result: промпт строится СЕРВЕРОМ (без LLM и без доверия клиенту, 🆕 ОДНОЙ СТРОКОЙ) → прокси :5000 /v1/images/generations (Qwen) → PNG; 🆕 size 1536x1280 (прокси игнорирует — аспект задаёт промпт); 🆕 reroll:true = сначала новый случайный ролл внешности, потом картинка; refreshDossierSnapshot ДО хэширования; 🆕 кэш (память + data/generated-portraits/) с promptHash + дедуп запущенных job; 🆕 GET отдаёт stale/idle если канон промпта сменился
+│   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — 🎲 случайный ролл внешности / отдача снапшота: force|reroll = новый ролл с нуля (прошлое досье игнорируется, имя расы sticky), 🆕 forceRace = новый канон анатомии расы + применение ко ВСЕМ её персонажам (speciesUpdated), смена языка = только перевод; refreshDossierSnapshot + пересборка однострочного промпта, insertGame только при изменениях
 │   ├── portrait-library-version.ts         # 🆕 GET /portrait-library-version — версия библиотеки портретов (для живого polling)
 │   ├── generate-next-chapter.ts            # POST /generate-next-chapter
 │   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter (снос уровня/событий/stub/suspend → createNextChapter)
@@ -238,14 +240,17 @@ server/
 │   ├── gen-chapter-idea.ts                 # 🔑 ChapterIdea: chapterPrompt + feedback + displayTranslation + 🆕 conceptBeats/battleBeats/castOverrides/campaignStageIndexes/policies + валидаторы + reconciliation
 │   ├── gen-chapter.ts                      # Реэкспорт gen-chapter/gen-chapter.ts
 │   ├── gen-and-save-title-image.ts         # Генерация обложки
-│   ├── build-portrait-prompt.ts            # 🆕 🔑 Детерминированная сборка portraitPrompt БЕЗ LLM: 🆕 стиль ИЗ ИСТОРИИ (бакеты ключевых слов: тон → мир → дефолт; без захардкоженного жанра) + технический канон «спрайт 96×80 арт-пикселей, nearest×21 на канвасе 2048, плоские блоки, zero AA/blur/gradient/noise/dither» + bust-ландмарки в арт-пикселях + плоский фон-ключ **ШАЛФЕЙ #80A080 (128,160,128) напрямую** (защита зеленокожих: зелёные тона персонажа темнее/насыщеннее фона + замкнутый тёмный контур) + запрет watermark/logo/text + бюджет длины PORTRAIT_PROMPT_MAX_CHARS=1200 (клаузы досье по весам с гарантированными минимумами, санитайзер фона/флуда, обрезка по границам); normalizeAppearanceDossier / normalizeGameDossiers (+ worldDescription)
+│   ├── build-portrait-prompt.ts            # 🆕 🔑 Детерминированная сборка portraitPrompt БЕЗ LLM, 🆕 ОДНОЙ СТРОКОЙ (без блоков/лейблов/переносов; группы через "; " с лид-инами the figure is / species / skin / hair / wearing / palette limited to / lit by / shaded with): стиль ИЗ ИСТОРИИ (бакеты: тон → мир → дефолт; задаёт строку стиля + LIGHT + SHADING + чернильный тон) + техканон «6:5, 1536×1280, спрайт 96×80 ×16 nearest, каждый арт-пиксель = плоский блок 16×16, zero AA/blur/gradient/dither» + крупняк (голова cols 24-72, глаза row ~36, chin row ~60, плечи с row 64 на ВСЮ ширину 0-95 до row 79) + поза 3/4-left + species <race>, <raceTraits> + палитра-hex движок (дедуп по каналовой дистанции <14, обязательный near-black, отталкивание тонов от #80A080 на 46) + фон-ключ **ШАЛФЕЙ #80A080 (128,160,128) напрямую** + clean-строка; PORTRAIT_PROMPT_MAX_CHARS=3200 (замер: типовой ролл 2572 / худший 3055, 0 переносов); 🆕 кэш расы НЕ читается (анатомия приходит в raceTraits), ctx gameNid/raceDossier принимаются и игнорируются; normalizeAppearanceDossier / normalizeGameDossiers (+ worldDescription)
 │   ├── gen-villager-dialogue.ts
 │   ├── gen-villager-dialogues-batch.ts     # Batch диалогов (~75% экономии токенов)
 │   ├── translate-strings.ts                # 🔑 Пакетный перевод строк: дедупликация + бюджет символов (8000 / 120 строк)
 │   ├── translate-locale.ts                 # 🔑 Перевод .pot → .po → .mo + events.json + translations.json + ENGINE_UI_STRINGS + 🆕 лор персонажей
 │   ├── engine-ui-strings.ts                # 🔑 Курируемый список UI-строк движка + UI_TRANSLATION_OVERRIDES
 │   ├── translate-character-lore.ts         # 🆕 Перевод лора персонажей (characterIdea_translated), идемпотентный, с маркером языка
-│   ├── gen-appearance-dossier.ts           # 🆕 КРАТКОЕ досье внешности (structured 11 полей: summary — одно предложение ≤18 слов, остальные — однострочные заметки ≤12 слов; детерминированный кламп по символам + перевод) + attachAppearanceDossiers; 🆕 portraitPrompt НЕ запрашивается у LLM — собирается детерминированно (build-portrait-prompt, стиль из tone/world); спека атласа 128×112 УДАЛЕНА
+│   ├── gen-appearance-dossier.ts           # 🆕 🔑 СЛУЧАЙНЫЙ РОЛЛ внешности (14 плотных полей): ROLL_TABLES + crypto-seed → mulberry32 → 10 директив, temperature 1, ROLL SEED = nonce против per-call кэша/dedup; жёстко только явные указания лора (collectAppearanceConstraints: physicalDescription целиком ≤700 + фразы по VISUAL_MARKER / HARD_BODY_MARKER, ≤12 строк); 🆕 race sticky (лор → knownRace → LLM один раз), raceTraits = ДОСЛОВНАЯ копия общего канона расы (speciesTraitsFromCanon); прошлое досье в промпт не подаётся; 🆕 refreshDossierSnapshot (без LLM: раса из лора + выравнивание raceTraits по канону + пересборка промпта) вместо backfillDossierRace; translateDossierFields (смена языка ≠ смена лица); attachAppearanceDossiers (ролл на персонажа, 1 вызов на расу)
+│   ├── gen-race-dossier.ts                 # 🆕 Общий канон расы: genRaceDossier (LLM, 2 поля, temperature 0.6) + ensureRaceDossier (кэш → LLM → кэш, идемпотентно, in-flight dedup, до-перевод без перегенерации); ОДИН вызов на (игра, раса)
+│   ├── race-dossier-store.ts               # 🆕 Дисковый кэш канонов рас: data/race-dossiers/<gameNid>.json; raceKeyOf ('Ork (Warboss)' / 'Orcs' → 'ork'), СИНХРОННОЕ чтение getCachedRaceEntry/getCachedRaceDossier, атомарная запись (tmp+rename); НЕ в графе модулей → --watch не рестартит сервер
+│   ├── infer-race.ts                       # 🆕 Серверное зеркало клиентского inferRace: раса из лора ДЕТЕРМИНИРОВАННО (поля по отдельности, специфичное раньше общего, фильтр вражеских упоминаний; + dossier.summary/raceTraits/skin) — без LLM
 │   ├── choose-top-level-music.ts
 │   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
 │   ├── repair-game.ts
@@ -265,7 +270,7 @@ server/
 │   │   └── resolve-klass.ts                # 🔑 Валидация klass против classes.json проекта + фоллбэк
 │   │
 │   ├── lib/
-│   │   ├── generate-structured-data.ts     # Единая точка structured-output вызовов (model: "strong" | ...) + per-call кэш
+│   │   ├── generate-structured-data.ts     # Единая точка structured-output вызовов (model: "strong" | ...) + per-call кэш + null-salvage + in-flight dedup
 │   │   ├── llm-call-cache.ts               # Дисковый per-call кэш LLM-вызовов (AsyncLocalStorage контекст)
 │   │   ├── generator-checker.ts            # genAndCheck (валидация/ретраи)
 │   │   └── approved-draft-store.ts         # 🔑 🆕 Хранилище утверждённого драфта + концепта кампании
@@ -286,7 +291,8 @@ server/
 │   │   ├── world-summary.ts                # worldName / description (+ *_translated)
 │   │   ├── character-idea.ts
 │   │   ├── enemy-faction.ts
-│   │   └── appearance-dossier.ts           # 🆕 AppearanceDossierSchema = 11 КРАТКИХ визуальных полей от LLM (без portraitPrompt; словесные бюджеты в describe); AppearanceDossier = 11 полей + portraitPrompt; APPEARANCE_DOSSIER_FIELDS = 11 (prompt не переводится)
+│   │   ├── appearance-dossier.ts           # 🆕 AppearanceDossierSchema = 14 ПЛОТНЫХ визуальных полей от LLM (без portraitPrompt; словесные бюджеты в describe); AppearanceDossier = 14 полей + portraitPrompt (одна строка); APPEARANCE_DOSSIER_FIELDS = 14 (prompt не переводится)
+│   │   └── race-dossier.ts                 # 🆕 RaceDossierSchema = 2 поля (race + anatomy ≤~28 слов, только видовая анатомия) + RaceDossierEntry { race, key, dossier, translated?, lang?, updatedAt }
 │   │
 │   ├── gen-chapter/
 │   │   ├── gen-chapter.ts                  # 🔑 Оркестратор: reconciliation ролей + Promise.allSettled + loadoutPolicy + battleBeatConversations
@@ -345,10 +351,11 @@ server/
 ├── data/                                   # Runtime данные и checkpoint'ы
 │   ├── portrait-library.json               # 🆕 🔑 Оверлей runtime-библиотеки портретов (upserts/deleted); НЕ в графе модулей → --watch не рестартит
 │   ├── generated-portraits/                # 🆕 Кэш результатов генерации: <game>__<unit>.png + .json (width/height/promptHash/savedAt) — восстановление превью после закрытия карточки / рестарта; 🆕 promptHash не даёт показывать превью, сделанное по устаревшему канону
+│   ├── race-dossiers/                      # 🆕 <gameNid>.json — ОБЩИЕ каноны анатомии рас (race + anatomy + display-перевод): один канон на (игра, раса), строка дословно копируется в raceTraits каждого её персонажа; НЕ в графе модулей
 │   ├── portrait-checkpoints/
 │   │   ├── portrait-metadata.json          # 125 KB; + fallback-индекс для /game-roster
 │   │   └── portrait-added-dates.json       # 🆕 { name: ISO } — даты добавления для сортировки newest/oldest
-│   ├── pending-chapters/                   # <gameNid>.json — кэш готовой главы (post-genChapter, 🆕 включая досье внешности)
+│   ├── pending-chapters/                   # <gameNid>.json — кэш готовой главы (post-genChapter, 🆕 включая снапшоты внешности)
 │   ├── approved-drafts/                    # 🆕 <project>-<chapter>.json — утверждённый драфт главы + концепт кампании
 │   └── llm-cache/                          # Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
 │
@@ -380,11 +387,11 @@ server/
 │   ├── game.ts / chapter.ts / dead-character-record.ts   # ⚠️ DeadCharacterRecord сервера = {name, role}
 │   ├── fe8-class.ts                        # FE8ClassSchema + FE8ClassToLTNidMap
 │   ├── events/event.ts                     # _source + _source_original + _translations
-│   ├── character/character.ts / unit-data.ts             # 🆕 Character: characterIdea_translated + appearanceDossier
+│   ├── character/character.ts / unit-data.ts             # 🆕 Character: characterIdea_translated + appearanceDossier (🆕 снапшот последнего случайного ролла; race sticky, raceTraits из общего канона расы)
 │   ├── level.ts                            # Level.units: дженерики несут klass/faction/level/items
 │   └── portraits/portrait-metadata.ts      # 🆕 + staticPortrait?: boolean (выводится сервером из размера PNG)
 │
-├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.); 🆕 normalizeGameDossiers при КАЖДОМ чтении (getGameByNid/getAllGames) — авто-обновление portraitPrompt (стиль из истории) без Regenerate
+├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.); 🆕 normalizeGameDossiers при КАЖДОМ чтении (getGameByNid/getAllGames) — авто-пересборка portraitPrompt (стиль из истории, одна строка) без Re-roll; 🆕 кэш расы НЕ читается (общая анатомия уже лежит в raceTraits) → promptHash стабилен
 │
 ├── lib/
 │   ├── native-portrait-picker.ts           # 🆕 🔑 Тёплый PowerShell-пикер: OS-диалог в папке портретов (READY/OPEN/OK/CANCEL/ERR, watchdog, probe)
@@ -1168,7 +1175,7 @@ legacy-статик (иной размер) → одноразово (_normalize
 | БД `game.characters[]` | Профили (characterIdea + unitData + portraitMetadata + 🆕 characterIdea_translated + appearanceDossier) | ⚠️ Снапшот на момент генерации — может расходиться с units.json |
 | БД `chapters[].enemyFaction` | nid / name / desc / icon_nid фракции главы | Подпись фракции у дженериков + 🆕 имя/описание фракции в карточке персонажа |
 | `GET /game-roster?directory=X` | Живые `units.json` + `classes.json` + метаданные фактических портретов | `units.json` — источник правды для portrait_nid/klass/статов (как для игры) |
-| 🆕 `server/data/race-dossiers/<gameNid>.json` | Видовые каноны рас мира (RaceDossier + display-перевод) | Один канон на расу, общий для всех её персонажей; файл НЕ в графе модулей → `--watch` не рестартит сервер |
+| 🆕 `server/data/race-dossiers/<gameNid>.json` | 🆕 ОБЩАЯ анатомия вида (`RaceDossier` = `race` + `anatomy`, display-перевод) | Один канон на (игра, раса); строка `anatomy` дословно копируется в `raceTraits` каждого её персонажа; файл НЕ в графе модулей → `--watch` не рестартит сервер |
 
 ### Гидратация персонажей (для отображения)
 
@@ -1190,17 +1197,16 @@ legacy-статик (иной размер) → одноразово (_normalize
 - Заголовок: `(N total · M troops · Lord · K fallen)`.
 - Пустое состояние — только если нет ни персонажей, ни групп, ни extra-юнитов.
 
-### 🆕 Генерация досье внешности (`handleGenerateAppearance`)
+### 🆕 Генерация внешности (`handleGenerateAppearance`)
 
-`CharactersPanel` хранит `appearanceByNid` — записи `{ dossier, translated, raceDossier, raceTranslated }`
-поверх БД-снапшота (видового канона расы на персонаже в БД нет, он живёт в кэше мира).
-`handleGenerateAppearance(unitNid, force?, forceRace?)` → `POST /appearance-dossier` → обновляет map.
-Кнопки в карточке: **Generate appearance** (если досье нет) / **Regenerate** (`force` — перерождает досье персонажа) /
-🆕 **Generate species / Regenerate species** (`forceRace` — только видовой канон, досье персонажа не трогается).
-
-🆕 **Ленивая дозаливка при открытии карточки:** если у персонажа есть досье, но в состоянии панели нет канона расы,
-панель один раз шлёт идемпотентный `POST /appearance-dossier { force:false }` (`appearanceEnsuredRef` guard от циклов).
-Сервер выводит расу из лора без LLM и подтягивает канон из кэша; LLM вызывается только если канона расы ещё нет.
+`CharactersPanel` хранит `appearanceByNid` — записи 🆕 `{ dossier, translated }` поверх БД-снапшота.
+Видового канона в состоянии панели больше нет: общая анатомия приходит прямо в поле `raceTraits` досье.
+`handleGenerateAppearance(unitNid, force?)` → `POST /appearance-dossier { gameNid, unitNid, force }` → обновляет map.
+Кнопки в карточке: **Generate appearance** (если досье нет) / 🆕 **Re-roll look** (`force` — новый случайный ролл
+внешности; характер и лор не меняются).
+🆕 **Ленивая дозаливка при открытии карточки УДАЛЕНА** (`appearanceEnsuredRef` больше нет): раса выводится
+детерминированно на сервере, общая анатомия выравнивается в `refreshDossierSnapshot`, промпт пересобирается в
+`normalizeGameDossiers` при чтении БД. Открытие карточки не шлёт ни одного запроса на досье.
 
 ### `UnitDetailModal.tsx` (клик по дженерику / extra-юниту)
 
@@ -1236,7 +1242,7 @@ legacy-статик (иной размер) → одноразово (_normalize
   war with|on|against / crusade against / cleansing / extermination / veteran of the / scarred from|by`;
 - `ADJACENT_OTHER_BEFORE` — `by / from / among (+the)` вплотную (≤10 символов) перед расой;
 - `OTHER_AFTER` — сразу после слова: `clan / horde / waaagh / warband / tribe / army / forces / invasion /
-  onslaught / assault / raids / attacks / purges`.
+onslaught / assault / raids / attacks / purges`.
   «contemptuous of orks», «fought the Goff clan», «scarred by ork blades» — отбрасываются;
   «A human soldier», «An ork nob» — проходят. Границы предложений (`[^.!?;]`) не дают маркеру из соседней
   клаузы отбросить self-описание.
@@ -1246,12 +1252,14 @@ legacy-статик (иной размер) → одноразово (_normalize
   beastkin → android → cyborg → automaton → robot → human`.
   Перебираются **все** совпадения паттерна (global-версии `RACE_PATTERNS_GLOBAL`), а не только первое.
   Ничего не найдено → строка Race скрывается (лучше скрыть, чем соврать).
-
-🆕 **Серверное зеркало — `server/ai/infer-race.ts`** (`inferRaceFromLore` / `inferRaceForCharacter`): те же правила
-(поля по отдельности, специфичное раньше общего, фильтр вражеских упоминаний), плюс в очередь полей добавлены
-`dossier.summary / raceTraits / skin`. Используется для дозаливки расы у старых досье — **без LLM**.
-В карточке строка Race показывает `appearanceDossier.race` (канон), `inferRace` — fallback; `species` в метаданных
-сохраняемого портрета тоже берётся из канона досье.
+  🆕 **Серверное зеркало — `server/ai/infer-race.ts`** (`inferRaceFromLore` / `inferRaceForCharacter`): те же правила
+  (поля по отдельности, специфичное раньше общего, фильтр вражеских упоминаний), плюс в очередь полей добавлены
+  `dossier.summary / raceTraits / skin`. Используется для дозаливки расы у старых досье — **без LLM**.
+  В карточке строка Race показывает `appearanceDossier.race`, `inferRace` — fallback; `species` в метаданных
+  сохраняемого портрета тоже берётся из досье.
+  🆕 **Раса — sticky-канон персонажа** (волна 13): приоритет `лор → раса прошлого снапшота (knownRace) → LLM один раз`.
+  Реролл внешности расу не меняет; подвиды (`Ork (Nob)`, `Ork (Warboss)`) сохраняются в `race` как есть, но
+  нормализуются `raceKeyOf()` в общий ключ `ork` — видовая анатомия у них одна.
 
 ### Ранги оружия (`getUsableWeaponRanks`)
 
@@ -1263,199 +1271,261 @@ legacy-статик (иной размер) → одноразово (_normalize
 Citizen может иметь `[0, 0, 251]` (0 вместо false) — трактуется как unusable.
 ---
 
-## 🆕 AI-досье внешности: `appearanceDossier` + видовой канон расы + детерминированный portrait prompt
+## 🆕 AI-досье внешности: случайный ролл + общий канон расы + однострочный промпт
 
-### Назначение
+### 🆕 Семантика волны 13: что канон, а что ролл
 
-🆕 **Плотное** визуальное описание персонажа **по мнению нейросети** — для понимания как он выглядит
-и для генерации подходящего портрета. Не путать с `portraitMetadata` (метаданные конкретной картинки).
+Внешность **перестала быть постоянной**. Канон персонажа — характер/лор; всё визуальное рождается заново.
+| Сущность | Поведение |
+|----------|-----------|
+| `characterIdea` (характер, лор, роль, класс) | **канон**, рероллом не трогается |
+| Явные указания внешности в лоре | **жёсткие ограничения** ролла (см. `collectAppearanceConstraints`) |
+| Лицо, волосы, глаза, тон кожи, телосложение, выражение, одежда, метки, снаряга, палитра | 🎲 **случайный ролл каждый
+раз** |
+| `race` (имя вида) | **sticky**: лор → прошлый снапшот → LLM один раз |
+| `raceTraits` (видовая анатомия) | **общая для всей расы**: дословная копия канона `(игра, раса)` |
+| Запись `appearanceDossier` на персонаже | **снапшот последнего ролла**, а не канон: нужен для отображения и
+стабильного `promptHash` |
+| Смена языка UI | только перевод снапшота (`translateDossierFields`), **лицо не меняется** |
+| Прошлое досье при реролле | в промпт **не подаётся вообще** (кроме имени расы) |
 
 ### Структура (14 полей от LLM + 1 детерминированное)
 
-`summary`, 🆕 `race`, 🆕 `raceTraits`, `face`, 🆕 `expression`, `build`, `skin`, `hair`, `eyes`, `clothing`,
+`summary`, `race`, `raceTraits`, `face`, `expression`, `build`, `skin`, `hair`, `eyes`, `clothing`,
 `accessories`, `distinctiveFeatures`, `palette`, `vibe` — генерирует LLM (structured output) по словесным
-бюджетам (`.describe` схемы). Волна 12 подняла бюджеты: промпт требует cluster-shading на 24–32 тона,
-поэтому прежнего «≤12 слов» недостаточно.
+бюджетам (`.describe` схемы). Бюджеты плотные: промпт требует cluster-shading на 24–32 тона.
 
-- `summary` — одно предложение ≤22 слов: раса + роль + самая заметная визуальная черта;
-- `race` — только имя вида (1–4 слова), ключ общего канона расы; `raceTraits` — видовая анатомия ≤24 слов;
+- `summary` — одно предложение ≤22 слов: раса + роль + самая заметная визуальная черта **этого ролла**;
+- `race` — только имя вида (1–4 слова), 🆕 равно расе из лора/снапшота; `raceTraits` — 🆕 **дословная строка
+  общего канона расы** (≤200 символов после клампа);
 - `face` ≤26, `expression` ≤12 (взгляд/рот/эмоция, **без** позы — позу задаёт сервер), `build` ≤14, `eyes` ≤14;
 - `skin` ≤30: база + уровень десатурации + диапазон значений + тон теней + тон хайлайтов + фактура;
 - `hair` ≤22 (силуэт + кластеры тонов), `clothing` ≤26 (материалы, цвета, повреждения, лямки), `accessories` ≤16;
-- `distinctiveFeatures` ≤26: метки **и где они сидят** (бровь, скула, плечо), пятнами/кластерами, не точками;
-- `palette` — **ровно 6 записей `#RRGGBB name`**, одна из них near-black контур; все тона темнее/насыщеннее `#80A080`;
+- `distinctiveFeatures` ≤26: **только** выпавшие в ролле (или предписанные лором) метки **и где они сидят**
+  (бровь, скула, плечо), пятнами/кластерами; если ролл дал «no marks at all» — `none`;
+- `palette` — **ровно 6 записей `#RRGGBB name`**, одна из них near-black контур + выпавший акцентный тон;
+  все тона темнее/насыщеннее `#80A080`;
 - `vibe` — 2–6 слов.
   🆕 **Детерминированный кламп** (`compactDossierFields`) режет по символьным потолкам на границах клауз;
   `palette` режется **только по границам записей** — hex-код никогда не рвётся. Перевод палитры отбрасывается,
-  если в нём потерялись hex-коды. Старые досье на чтении не режутся — только по **Regenerate**.
+  если в нём потерялись hex-коды. Старые досье на чтении не режутся — только при новом ролле.
 
-### 🆕 Видовой канон расы: `RaceDossier`
+### 🆕 Жёсткие ограничения из лора (`collectAppearanceConstraints`)
 
-Один LLM-вызов на **(мир, раса)**, дальше — кэш. Все орки мира рисуются одной породой, а не случайными мутантами.
+«Сохраняется только характер» ≠ «характер диктует лицо». Из лора берутся **только конкретные визуальные факты**:
+| Источник | Правило отбора |
+|----------|----------------|
+| `physicalDescription` | целиком (это и есть указание внешности), обрезка до 700 символов |
+| `inGameDescription`, `unitData.desc` | только предложения с `VISUAL_MARKER` (
+hair/eyes/scar/tusk/skin/helmet/braids/jaw…) |
+| `backstory`, `personality` | только предложения с `HARD_BODY_MARKER` — телесные факты (шрам, ожог, тату, отсутствующая
+конечность, борода, лысина, татуировка, хромота…) |
+Итог — до 12 дословных строк, дедуп по lowercase. Фильтры узкие и проверены на примерах:
+«counts teeth as currency», «short temper», «missing supplies», «contemptuous of orks» ограничениями
+**не становятся**; «one-eyed veteran», «a burn left mottling across his jaw», «shaved head and a brass nose ring» —
+становятся. В промпте они идут блоком `LORE APPEARANCE CONSTRAINTS (HARD — these override the roll)`.
+Если лор о внешности молчит — блок содержит `none: everything is free`.
+
+### 🆕 RANDOM ROLL (`rollAppearance`)
+
+Серверные таблицы `ROLL_TABLES` + криптослучайный seed:
 
 ```text
-server/ai/types/race-dossier.ts   RaceDossierSchema (9 полей):
-race, summary, anatomy, skin, hair, eyes, marks, palette, renderNotes
-server/ai/gen-race-dossier.ts     genRaceDossier (LLM) + ensureRaceDossier (идемпотентно, in-flight dedup)
-server/ai/race-dossier-store.ts   дисковый кэш + СИНХРОННОЕ чтение для DB-read path
+crypto.getRandomValues(Uint32Array(1)) → seedNum → mulberry32 PRNG → pick() по таблицам:
+hairColor · hairShape · eyeColor · eyeSet · skinTone · skinTexture ·
+faceShape · build · expression · wear · marks · gear · accent
+→ 10 директив ("hair: jet black, greasy shoulder-length mane", "marks: no marks at all", …)
+seed = seedNum.toString(16).padStart(8,"0")   // уходит в промпт как ROLL SEED и в лог
+```
+
+- `temperature: 1` (было 0.7), `model: "strong"`, `fnName: "genAppearanceDossier"`.
+- 🆕 **`ROLL SEED` = nonce**: ключ per-call LLM-кэша и in-flight dedup считается от промпта, поэтому прошлый ролл
+  физически не может быть возвращён повторно — каждый реролл реально новый.
+- В промпте приоритеты заданы явно: `LORE CONSTRAINTS > SPECIES CANON > RANDOM ROLL > фантазия модели`;
+  запрещён «дефолтный мрачный воин», автоматические шрамы и капюшоны.
+- Для нечеловеческих видов ролл сдвигает тон/насыщенность **внутри биологии вида** (орк остаётся зеленокожим
+  и клыкастым), а не превращает персонажа в человека.
+
+### 🆕 Общий канон расы: `RaceDossier` (2 поля)
+
+Волна 12 держала 9 полей (палитра, метки, волосы, глаза, кожа) и лочила «породу» всех орков мира.
+Волна 13 оставляет **ровно одно общее** — строку видовой анатомии:
+
+```text
+server/ai/types/race-dossier.ts   RaceDossierSchema (2 поля): race, anatomy
+server/ai/gen-race-dossier.ts     genRaceDossier (LLM, temperature 0.6) + ensureRaceDossier
+                                  (идемпотентно: кэш → LLM → кэш, in-flight dedup, до-перевод)
+server/ai/race-dossier-store.ts   дисковый кэш + СИНХРОННОЕ чтение (не менялся)
 📁 server/data/race-dossiers/<gameNid>.json   { version, updatedAt, races: { <slug>: RaceDossierEntry } }
 ```
 
-- `raceKeyOf()` нормализует имя: `'Ork (Goff-blooded)' → 'ork'`, `'Orcs' → 'ork'` (alias-таблица orc/ork/ogryn/elf…).
+- `anatomy` — одна плотная строка ≤~28 слов: череп, челюсть, надбровье, уши, нос, зубы/клыки, шея и плечи,
+  typical size + собственная шкура/кожа вида. **Запрещены**: индивидуальные шрамы, причёска, цвет глаз, одежда,
+  палитра, характер, имена кланов.
+- `raceKeyOf()` нормализует имя: `'Ork (Goff-blooded)' → 'ork'`, `'Orcs' → 'ork'`, `'Ork (Warboss)' → 'ork'`
+  (alias-таблица orc/ork/ogryn/elf…). Подвиды делят канон, `Grot` — отдельный ключ.
 - `RaceDossierEntry` = `{ race, key, dossier, translated?, lang?, updatedAt }`; запись атомарная (tmp+rename).
-- Кэш читается **синхронно** (`getCachedRaceDossier`) — поэтому `normalizeGameDossiers` остаётся чистым и
-  дешёвым, а промпт при чтении БД совпадает с промптом при генерации (`promptHash` стабилен).
-- Смена языка до-переводит канон **без** повторной генерации; `forceRace` — принудительная перегенерация.
-- В промпт канон входит блоком `RACE:` **перед** SKIN/HAIR/WEAR, с явной оговоркой
-  «individual traits below override these species defaults».
+- 🆕 **Гарантия одинаковости**: канон уходит в промпт с требованием «copy VERBATIM into raceTraits», а после
+  ответа модели поле **жёстко перезаписывается**: `compact.raceTraits = speciesTraitsFromCanon(canonEntry.dossier)`.
+  Модель не может дать другой текст.
+- 🆕 Перевод `raceTraits` тоже берётся из канона (`entry.translated.anatomy`), иначе строки разошлись бы по переводу.
+- Один LLM-вызов на (игра, раса): пять орков главы = один вызов (`ensureRaceDossier` дедупит параллельные обращения).
+- Старые файлы кэша совместимы: поле `anatomy` в них было, лишние поля игнорируются. Хочешь чистые каноны —
+  удали папку `data/race-dossiers/`.
+- 🆕 В промпт канон попадает **через поле `raceTraits` досье**, поэтому сборщику промпта кэш расы больше не нужен
+  (`build-portrait-prompt.ts` не импортирует `race-dossier-store`), а `promptHash` стабилен между чтениями.
 
-### 🆕 Ленивая дозаливка расы (`backfillDossierRace`)
+### 🆕 Освежение снапшота (`refreshDossierSnapshot`) — вместо `backfillDossierRace`
 
-Старые досье в БД имеют 11 полей и не знают про `race`. Чтобы не перерождать всё досье ради расы:
+Никакого LLM. Вызывается в кэш-ветке `/appearance-dossier` и в `/portrait-manager/generate` **до хэширования**:
 
-1. `race` выводится из лора **детерминированно** (`inferRaceForCharacter`, без LLM);
-2. `ensureRaceDossier` берёт канон из кэша или генерирует (1 вызов на расу);
-3. пустой `raceTraits` заполняется анатомией+кожей канона;
-4. промпт пересобирается уже с блоком `RACE`; дозаполненные поля переводятся (1–2 строки).
+1. пустой `race` дозаливается из лора (`inferRaceForCharacter`, детерминированно);
+2. 🆕 `raceTraits` **выравнивается по общему канону** расы из кэша (`getCachedRaceEntry`, синхронно) —
+   старые персонажи подтягиваются к единой строке без перегенерации лица;
+3. `portraitPrompt` пересобирается;
+4. дозаполненные поля переводятся (1–2 строки), `raceTraits` — из перевода канона.
+   Возвращает `{ dossier, changed, translatedPatch }`; `insertGame` только если `changed`.
+   **Ни одно индивидуальное поле не перезаписывается** — новое лицо даёт только `force`/`reroll`.
+   Если в лоре нет ни слова о виде и снапшота нет — расу назовёт LLM при первом ролле, дальше она sticky.
 
-**Ни одно существующее поле досье не перезаписывается** — только пустые. Вызывается в кэш-ветке
-`/appearance-dossier` и в `/portrait-manager/generate` **до хэширования промпта** (с `insertGame`).
-Если в лоре нет ни одного слова о виде — раса останется пустой, её назовёт LLM по **Regenerate**.
+### 🆕 Однострочный `portraitPrompt` (`build-portrait-prompt.ts`)
 
-### Детерминированный `portraitPrompt` (`build-portrait-prompt.ts`)
-
-**НЕ генерируется LLM**; лимит 🆕 `PORTRAIT_PROMPT_MAX_CHARS = 3200` (фикс-скелет ~1650 символов + динамика ~1000).
-Скелет (волна 12):
+**НЕ генерируется LLM.** Формат волны 13 — 🆕 **ОДНА СТРОКА сплошного текста**: без блоков, без лейблов
+(`GRID:`/`FRAMING:`/`SUBJECT:` удалены), без переводов строк. Смысловые группы склеены через `; `,
+лид-ины естественного языка (`the figure is …`, `species …`, `skin …`, `hair …`, `wearing …`,
+`palette limited to …`, `lit by …`, `shaded with …`).
 
 ```text
-<СТРОКА СТИЛЯ — ИЗ ИСТОРИИ>                 ← бакет по tone → worldName/worldDescription → дефолт
-
-GRID: 6:5 landscape, 1536x1280, a 96x80 sprite upscaled x16 nearest-neighbor. One global aligned grid,
-every art pixel is one solid 16x16 square block of a single flat color, hard stair-step edges, crisp blocky pixels only.
-
-FRAMING: extreme close-up bust, figure fills the whole frame. Head centered horizontally at cols 24-72, hair touches row 0.
-Head ~62 of 80 rows tall, face ~46 cols wide, each eye ~9 cols, eyes at row ~36, chin at row ~60, neck rows 60-64.
-Shoulder mass starts at row 64 and spans EVERY column from 0 to 95 down to row 79: column 0 and column 95 both contain
-shoulder pixels, the entire bottom edge is chest and shoulders, zero background below row 64 on either side.
-Flat background survives only in the two upper corners beside the hair. Crop shows head, neck and shoulders only.
-
-SUBJECT: <summary>, 3/4 turn left, head slightly tilted, eyes wide open staring at the viewer, mouth shut, <expression>.
-         <face>, <eyes>.
-RACE:    <видовой канон расы или raceTraits>; individual traits below override these species defaults.
-SKIN:    <skin>; <distinctiveFeatures>, painted in small clusters, not scattered single dots.
-HAIR:    <hair>
-WEAR:    <clothing>; <accessories>
-LIGHT:   <из бакета стиля>
-SHADING: <из бакета стиля: тона total / на материал / характер контура>
-PALETTE: #RRGGBB name ×6
-BG: one flat solid sage #80A080 (128,160,128) fills every background pixel edge to edge, perfectly uniform and clean;
-figure tones darker and more saturated than the background.
-Clean unmarked image, no text, no letters, no signature, no logo, no border.
+<стиль из истории>; 6:5 landscape 1536x1280 canvas holding a 96x80 pixel sprite upscaled x16 nearest-neighbor
+on one global aligned grid, every art pixel one solid flat 16x16 block of a single color, hard stair-step edges,
+crisp blocky pixels only, no anti-aliasing, blur, gradients or dithering; extreme close-up bust filling the whole
+frame, head centered horizontally at cols 24-72 with hair touching row 0, head about 62 of 80 rows tall, face about
+46 cols wide, each eye about 9 cols at row 36, chin at row 60, neck rows 60-64, shoulder mass starting at row 64 and
+spanning every column from 0 to 95 down to row 79 so column 0 and column 95 both carry shoulder pixels and the entire
+bottom edge is chest and shoulders with zero background below row 64 on either side, flat background surviving only
+in the two upper corners beside the hair, crop showing head neck and shoulders only; the figure is <summary>;
+3/4 turn left, head slightly tilted, eyes wide open staring at the viewer, mouth shut, <expression>; <face>, <eyes>;
+species <race>, <raceTraits>; skin <skin>; <distinctiveFeatures>, painted in small clusters, not scattered single
+dots; hair <hair>; wearing <clothing>; <accessories>; palette limited to #RRGGBB name ×6; lit by <свет бакета>;
+shaded with <тональный бюджет бакета>; background is one flat solid sage #80A080 (128,160,128) filling every
+background pixel edge to edge, perfectly uniform and clean, all figure tones darker and more saturated than it;
+clean unmarked image, no text, letters, signature, logo or border.
 ```
 
-🆕 **Стиль-бакет задаёт не только строку стиля, но и `LIGHT`, `SHADING` и чернильный тон**: grimdark — жёсткий
-key слева-сверху, chiaroscuro, 24–32 тона / 6–8 на материал, рваный тонкий контур; comedic — мягкий свет,
-14–20 тонов / 3–5 на материал; sci-fi — cyan rim; noir — low key; cozy — тёплый bounce; epic — золотой rim.
-Порядок бакетов прежний: `comedic → grimdark → sci-fi → noir → cozy → epic`; сначала `game.tone`,
-при отсутствии совпадений — `worldName + worldDescription`, иначе дефолт «16-bit fantasy».
-Технический канон (96×80, ×16, 1536×1280, 6:5, крупняк с плечами на всю ширину) от истории НЕ зависит.
-Переполнение лечится бюджетом по весам (SUBJECT > SKIN > RACE > WEAR > HAIR, PALETTE не режется) — фикс-канон
-никогда не урезается.
+- Лимит `PORTRAIT_PROMPT_MAX_CHARS = 3200`; фикс-скелет ~1705 символов. Замерено: типовой ролл **2572** символа,
+  худший случай (все поля на кламп-лимитах) **3055**, переводов строки **0**.
+- Переполнение лечится бюджетом по весам (`SUBJECT 2.4 > SKIN 1.9 > RACE 1.5 > WEAR 1.2 > HAIR 0.9`,
+  `PALETTE` не режется), затем снятием наименее весомых групп; фикс-канон никогда не урезается.
+  Финальная страховка — `.replace(/\s+/g, " ")`, гарантия одной строки.
+- 🆕 **Стиль-бакет** задаёт строку стиля, свет, тональный бюджет и чернильный тон: grimdark — жёсткий key
+  слева-сверху, chiaroscuro, 24–32 тона / 6–8 на материал, рваный тонкий контур; comedic — мягкий свет,
+  14–20 тонов / 3–5; sci-fi — cyan rim; noir — low key; cozy — тёплый bounce; epic — золотой rim.
+  Порядок бакетов: `comedic → grimdark → sci-fi → noir → cozy → epic`; сначала `game.tone`, при отсутствии
+  совпадений — `worldName + worldDescription`, иначе дефолт «16-bit fantasy».
+  Технический канон (96×80, ×16, 1536×1280, 6:5, крупняк с плечами на всю ширину) от истории НЕ зависит.
+- 🆕 **Палитра — детерминированный hex-движок**: записи `#RRGGBB name` из досье, при нехватке — имена цветов из
+  `skin`/`clothing`/`hair` через таблицу `COLOR_NAMES`; дедуп по каналовой дистанции (<14), обязательный near-black
+  тон, добор нейтральными до 4, потолок 6. Палитры канона расы больше нет — она не участвует.
+- 🆕 **Отталкивание от ключа**: любой тон ближе 46 единиц к `#80A080` итеративно затемняется (×0.78) —
+  кейинг не сможет «выесть» кожу/одежду зеленокожих.
+- 🆕 **Фон-ключ — шалфейный #80A080 (128,160,128) НАПРЯМУЮ** (`GENERATION_KEY_HEX`): точный COLORKEY движка.
+  Серверный кейинг (`optimize-portrait-png.ts`) сеется от доминирующего цвета кромки и всегда пишет точный #80A080;
+  правок bake не требуется (шалфей остаётся доминирующим цветом кромки, пустых нижних строк нет, плечи — связная масса).
+- 🆕 Контекст `gameNid` / `raceDossier` **принимается и игнорируется** (совместимость вызовов) — благодаря этому
+  `db/games.ts` и `create-next-chapter.ts` править не пришлось.
+  ⚠️ Смена канона промпта меняет `promptHash` → старые кэш-превью в `data/generated-portraits/` штатно помечаются
+  `stale` (янтарная подсказка «Generate portrait» в карточке).
 
-🆕 **Палитра — детерминированный hex-движок**: записи `#RRGGBB name` из досье и канона расы, при нехватке —
-имена цветов из `skin`/`clothing`/`hair` через таблицу `COLOR_NAMES`; дедуп по каналовой дистанции (<14),
-обязательный near-black тон, добор нейтральными до 4, потолок 6.
-🆕 **Отталкивание от ключа**: любой тон ближе 46 единиц к `#80A080` итеративно затемняется (×0.78) —
-кейинг не сможет «выесть» кожу/одежду зеленокожих.
-
-🆕 **Фон-ключ — шалфейный #80A080 (128,160,128) НАПРЯМУЮ** (`GENERATION_KEY_HEX`): точный COLORKEY движка.
-Серверный кейинг (`optimize-portrait-png.ts`) сеется от доминирующего цвета кромки и всегда пишет точный #80A080.
-Новый FRAMING с ним совместим и **не требует правок bake**: шалфей остаётся доминирующим цветом кромки
-(~200 проб из 352 против ~130 плечевых), пустых нижних строк нет → bottom-trim/pin-to-bottom становятся no-op,
-24–32 тона ≪ palette-snap 256, плечи — связная масса (не «остров»), поэтому снятие водяного знака их не трогает.
-
-⚠️ Смена канона промпта меняет `promptHash` → старые кэш-превью в `data/generated-portraits/` штатно помечаются
-`stale` (янтарная подсказка «Generate portrait» в карточке).
-
-### Авто-обновление промптов (без Regenerate)
+### Авто-обновление промптов (без Re-roll)
 
 Поскольку сборка чистая и дешёвая, промпт **пересчитывается при каждом чтении**:
 
-- `server/db/games.ts`: `normalizeGameDossiers(game)` в `getGameByNid` и `getAllGames` — 🆕 передаёт `game.nid`,
-  чтобы сборщик синхронно взял видовой канон расы из кэша;
-- `server/routes/appearance-dossier.ts`: `backfillDossierRace` (раса + канон + пересборка промпта) + `insertGame`
-  при каждом обращении (кэш и fresh);
-- `server/routes/portrait-manager-generate.ts`: дозаливка расы **до** хэширования, затем сборка промпта сервером,
-  **игнорируя** любой клиентский промпт.
+- `server/db/games.ts`: `normalizeGameDossiers(game)` в `getGameByNid` и `getAllGames` — 🆕 без обращения к кэшу
+  расы (общая анатомия уже лежит в `raceTraits`), только стиль истории + поля досье;
+- `server/routes/appearance-dossier.ts`: `refreshDossierSnapshot` (раса + общая анатомия + пересборка промпта)
+  и `insertGame` только при реальных изменениях;
+- `server/routes/portrait-manager-generate.ts`: освежение снапшота **до** хэширования, затем сборка промпта
+  сервером, **игнорируя** любой клиентский промпт.
 
 ### Хранение на Character
 
 ```typescript
-appearanceDossier?: AppearanceDossier;              // канон (английский), 14 полей + portraitPrompt
+appearanceDossier?: AppearanceDossier;              // 🆕 СНАПШОТ последнего ролла (EN), 14 полей + portraitPrompt
 appearanceDossier_translated?: Partial<AppearanceDossier>;  // display-only перевод (без prompt)
 appearanceDossier_lang?: string;                    // язык перевода
 ```
 
 🆕 `race` / `raceTraits` / `expression` в клиентском типе **опциональны** — у старых досье их нет до дозаливки.
-Видовой канон расы на персонаже **не хранится**: он в `data/race-dossiers/<gameNid>.json` и приходит в ответе API.
+Общий канон расы на персонаже не хранится: он в `data/race-dossiers/<gameNid>.json`, а на персонажа копируется
+только строка `raceTraits`. Seed ролла в БД **не пишется** — только в лог и в ответ API.
 
 ### Генерация при создании главы
 
 `attachAppearanceDossiers` вызывается в `create-next-chapter.ts` **ДО** `savePendingChapter`
 (чтобы pending-кэш уже содержал досье и при resume они не перегенерировались).
 Параллельно (`Promise.allSettled`), нефатально: упавший персонаж остаётся без досье.
-Персонажи с уже существующим досье пропускаются (идемпотентно).
-🆕 В контекст передаётся `gameNid`: после досье генерируются видовые каноны всех новых рас
-(один вызов на расу) и промпты пересобираются уже с блоком `RACE`.
+Персонажи с уже существующим снапшотом пропускаются (их лицо нарисовано и назначено).
+🆕 Каждый новый персонаж получает **свой случайный ролл**, но **общую видовую анатомию**: `ensureRaceDossier`
+внутри генерации дедупит параллельные вызовы, поэтому N орков главы = 1 LLM-вызов на расу.
 
-### Кнопки в карточке (fallback / Regenerate / Species)
+### Кнопки в карточке (Generate appearance / Re-roll look)
 
-`POST /appearance-dossier { gameNid, unitNid, targetLanguage?, force?, forceRace? }`:
+`POST /appearance-dossier { gameNid, unitNid, targetLanguage?, force?, reroll?, forceRace? }`:
 
 - Язык перевода по умолчанию = `characterIdea_translated_lang` (язык лора).
-- Идемпотентно: при том же языке и `force=false` LLM досье не вызывается (но раса дозаливается).
-- `force=true` — перегенерация 14 визуальных полей персонажа;
-- 🆕 `forceRace=true` — перегенерация только видового канона расы.
-- Ответ: `{ success, cached, dossier, dossierTranslated, raceDossier, raceDossierTranslated, raceBackfilled }`.
+- Нет снапшота → новый ролл (LLM).
+- 🆕 `force=true` (или `reroll=true`) → **новый ролл с нуля**: прошлое досье игнорируется, seed новый,
+  имя расы берётся из снапшота (sticky), `raceTraits` — из общего канона.
+- Снапшот + тот же язык → отдаём как есть, только освежение расы/анатомии/промпта (**без LLM**).
+- Снапшот + другой язык → 🆕 только перевод снапшота (`translateDossierFields`), лицо не меняется.
+- 🆕 `forceRace=true` → новый **общий канон анатомии расы** и применение его ко **ВСЕМ** персонажам этой расы
+  в игре (индивидуальная внешность не трогается) — этим же делается миграция старых досье.
+- Ответ:
+  `{ success, cached, rerolled, seed?, dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled }`.
 
 ### Отображение в карточке
 
 Секция **«Appearance (AI)»** (`Palette` иконка):
 
-- `DossierRow` для каждого поля, порядок: Summary → 🆕 Race → 🆕 Species anatomy → Face → 🆕 Expression →
+- 🆕 Пояснение сверху: это снапшот последнего случайного ролла; характер и лор каноничны, жёстко соблюдаются
+  только явные указания внешности из лора, остальное перерождается кнопкой **Re-roll look**.
+- `DossierRow` для каждого поля, порядок: Summary → Race → Species anatomy → Face → Expression →
   Build → Skin → Hair → Eyes → Clothing/Armor → Accessories → Distinctive features → Palette → Vibe
   (перевод основным текстом, английский под спойлером).
 - 🆕 **Palette со свотчами** (`PaletteRow`): hex-квадратики строятся из EN-канона (hex не переводится),
   подпись — имя цвета, ниже обычная строка с переводом.
-- 🆕 **Спойлер «Species canon — <race>»**: видовой канон (Species / Overview / Anatomy / Species skin / hair / eyes /
-  marks / Species palette / Must stay readable) + кнопка **Generate species / Regenerate species** (`forceRace`)
-  и пояснение про кэш `data/race-dossiers/`. Кнопка **не** перерождает досье персонажа.
-- **Portrait prompt по умолчанию СКРЫТ спойлером** `<details>`; при переоткрытии модалки спойлер снова свёрнут.
-  Рядом кнопки **Copy prompt** + **Generate portrait** + **Regenerate** (title поясняет, что Regenerate
-  перерождает всё досье, а для расы есть отдельная кнопка).
+- 🆕 **Спойлер «Species canon» и кнопка «Generate species» УДАЛЕНЫ**: видовая анатомия видна строкой
+  «Species anatomy» и общая для всей расы; отдельный UI для канона не нужен (есть API `forceRace`).
+- 🆕 **Portrait prompt скрыт спойлером** с заголовком «Portrait prompt (EN — one line, N chars)»; внутри —
+  одна строка с `break-words` и `max-h-48 overflow-y-auto`. При переоткрытии модалки спойлер снова свёрнут.
+- Рядом кнопки **Copy prompt** + **Generate portrait** + 🆕 **Re-roll look** (иконка `Dices`; title поясняет,
+  что характер/лор не меняются, а прошлый облик отбрасывается).
 - Если досье нет: описание + кнопка **Generate appearance** (`Wand2`) + спиннер (`Loader2`).
+- 🆕 При смене `portraitPrompt` (новый ролл) модалка сбрасывает превью и ставит `stale`, поллинг корректно
+  обрабатывает `status: "idle"` (job исчез после рестарта или промпт сменился).
 
 ### Копирование промпта
 
-Кнопка **Copy prompt** копирует **английский канон** `portraitPrompt` (детерминированный),
+Кнопка **Copy prompt** копирует **английский канон** `portraitPrompt` (детерминированный, одна строка),
 **не раскрывая спойлер**; фидбек «Copied» ~1.5 с. Переведённый промпт в списке полей не показывается.
 
 ### 🆕 Генерация изображения портрета (кнопка Generate portrait)
 
 ```text
 CharacterDetailModal «Generate portrait»
-▼ POST /portrait-manager/generate { gameNid, unitNid }
+▼ POST /portrait-manager/generate { gameNid, unitNid, reroll? }
 server/routes/portrait-manager-generate.ts
-1. getGameByNid → character → appearanceDossier (без досье → 400 «Generate appearance first»)
-2. 🆕 backfillDossierRace: раса из лора (без LLM) + ensureRaceDossier (кэш → LLM) + persist,
-   если что-то дозаполнилось — insertGame ДО хэширования
-3. buildPortraitPrompt(dossier, { tone, worldName, worldDescription, gameNid })  ← промпт СЕРВЕРОМ
-4. fetch http://127.0.0.1:5000/v1/images/generations  (Mantella proxy → Qwen в браузере, Playwright)
-   body: { prompt: "Generate an image.\n\n<промпт>", model: "qwen-image", n:1, size:"1536x1280" }
-   // прокси size игнорирует — аспект и грид задаёт промпт
-5. b64_json → bytes; если не PNG → imagescript decode→encode (PNG)
-6. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json (promptHash)
-7. Дедуп: если job уже running → { running:true } (второй запрос в Qwen НЕ шлётся)
+1. getGameByNid → character → appearanceDossier (без досье и без reroll → 400 «Generate appearance first»)
+2. 🆕 reroll:true → genAppearanceDossier (новый случайный ролл, knownRace из снапшота) + insertGame
+3. 🆕 refreshDossierSnapshot: раса из лора (без LLM) + raceTraits из общего канона + пересборка промпта;
+если что-то изменилось — insertGame ДО хэширования
+4. buildPortraitPrompt(dossier, { tone, worldName, worldDescription })  ← промпт СЕРВЕРОМ, одна строка
+5. fetch http://127.0.0.1:5000/v1/images/generations  (Mantella proxy → Qwen в браузере, Playwright)
+body: { prompt: "Generate an image.\n\n<промпт>", model: "qwen-image", n:1, size:"1536x1280" }
+// прокси size игнорирует — аспект и грид задаёт промпт
+6. b64_json → bytes; если не PNG → imagescript decode→encode (PNG)
+7. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json (promptHash)
+8. Дедуп: если job уже running → { running:true } (второй запрос в Qwen НЕ шлётся)
 ▼ ответ { imageBase64, width, height }
 CharacterDetailModal: превью + «Save & assign»
 ▼ POST /portrait-manager/add (metadata из досье, species = dossier.race) → POST /portrait-manager/assign
@@ -1471,13 +1541,36 @@ GET /portrait-manager/generate-result?gameNid&unitNid → { status: idle|running
 `page.evaluate` обёрнуты в `_safe_eval` (navigation Qwen переживается), baseline пересчитывается при
 перестройке DOM.
 
-### 🆕 Логи волны 12
+### 🆕 Миграция старых досье (`forceRace` bulk)
 
-- `[race-dossier] Generated species canon "<Race>" for <gameNid>` — первый (и единственный) вызов на расу;
-- `[race-dossier] Species canons ensured for N race(s)` — массовая генерация на этапе главы;
+Старые досье (11 полей, без `race`/`raceTraits`) приводятся к новой схеме **без смены лица**, в три фазы:
+
+```text
+A. для каждого персонажа без расы → POST /appearance-dossier { force:false }
+   (refreshDossierSnapshot выводит расу из лора, LLM не вызывается)
+B. один POST /appearance-dossier { forceRace:true } на каждую расу (представитель — любой её персонаж)
+   → новый канон анатомии + применение ко ВСЕМ персонажам этой расы в игре
+C. проверка: GET /games/:nid → у всех персонажей расы raceTraits идентичен (distinctTraits = 1)
+```
+
+Проверено на `_headbutt-warlords-path` (5 персонажей): `human` — Vexx (183 симв.), `ork` — Snag/Krivach/Burzok
+(184 симв., подвиды `Ork (Nob)` / `Ork (Warboss)` сохранились в `race`), `grot` — Shnyr (200 симв.).
+Все три расы — `PASS`, `distinctTraits=1`. Строка длиной ровно 200 — не обрезка: кламп режет по границе запятой
+(≤198), значит исходник был в пределах бюджета и вернулся целиком.
+Если у персонажа в лоре нет ни слова о виде — он остаётся без расы; нужен один **Re-roll look**
+(LLM назовёт вид один раз, дальше имя sticky и канон становится общим).
+
+### 🆕 Логи волны 13
+
+- `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid>` — первый (и единственный) вызов на расу;
 - `[race-dossier] cache write failed for <game>/<key>: …` — кэш не записался (нефатально);
-- `[appearance-dossier] dossier for <unit> (lang=…, cached=…, race=…, backfilled=true|false)`;
-- `[portrait-generate] <unit>: race backfilled → <Race> (canon ready|absent)`;
+-
+`[appearance-dossier] rolled a new look for <name> (seed=…, race=…, species canon=shared|own, lore constraints=N, game=…)`;
+- `[appearance-dossier] <unit>: rerolled|snapshot|rolled (lang=…, race=…, seed=…)`;
+- `[appearance-dossier] species canon "<Race>" regenerated → applied to N character(s) of <gameNid>`;
+- `[appearance-dossier] Attached N/M random-look dossier(s) during chapter generation`;
+- `[portrait-generate] <unit>: rerolled look (seed=…) before image generation`;
+- `[portrait-generate] dossier refresh unavailable for <unit>: …`;
 - `[portrait-generate] <unit>: WxH (aspect …, want 1.200), N KB, prompt N chars (cached)`.
 
 ---## 🎨 Portrait Manager: библиотека портретов через UI
@@ -1525,8 +1618,8 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа 128×112**; статик отдаётся целиком |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell); `?probe=1` — проверка готовности без диалога |
 | `POST` | `/portrait-manager/assign` | 🆕 Назначение портрета юниту игры: копия PNG в проект + portraits.json + units.json + БД |
-| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки: `{ gameNid, unitNid }` → промпт сервером (без LLM) → прокси :5000 (Qwen) → `{ imageBase64, width, height }`; дедуп запущенных job (`{ running:true }`) |
-| `GET` | `/portrait-manager/generate-result` | 🆕 Статус генерации: `{ status: idle|running|done|error, imageBase64?, width?, height?, error? }` — восстановление превью после закрытия карточки / рестарта (читает job-кэш и `data/generated-portraits/`) |
+| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки: `{ gameNid, unitNid, reroll? }` → 🆕 волна 13: `reroll:true` сначала роллит **новую случайную внешность** (имя расы sticky, видовая анатомия из общего канона), потом рисует по ней; иначе текущий снапшот досье + `refreshDossierSnapshot` до хэширования; промпт строится СЕРВЕРОМ (без LLM, 🆕 **одной строкой**) → прокси :5000 (Qwen) → `{ imageBase64, width, height }`; размер запроса 1536x1280 (прокси игнорирует — аспект задаёт промпт); дедуп запущенных job (`{ running:true }`) |
+| `GET` | `/portrait-manager/generate-result` | 🆕 Статус генерации: `{ status: idle\|running\|done\|error, imageBase64?, width?, height?, error?, stale? }` — восстановление превью после закрытия карточки / рестарта (читает job-кэш и `data/generated-portraits/`); 🆕 `stale:true` + `status:"idle"` — результат есть, но сделан по прежнему `promptHash` (новый ролл внешности или смена канона промпта); клиентский поллинг обрабатывает `idle` |
 
 ### Пайплайн добавления (`handlePortraitManagerAdd`)
 
@@ -1581,9 +1674,9 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 │        статик: original overwrite + bake 96×80
 │        атлас: lossless as-is, original не создаётся / legacy снимается
 └─ 🆕 нет → читается текущий файл:
-         статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
-         атлас: original не читается, legacy-original снимается;
-         перезапись только если байты отличаются
+статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
+атлас: original не читается, legacy-original снимается;
+перезапись только если байты отличаются
 5. Эмбеддинг:
 ├─ если текст вектора === buildPortraitEmbeddingText(meta) → reuse существующего embedding (без прокси)
 └─ иначе createEmbedding (падение → 502, ничего не сохранено)
@@ -2068,7 +2161,7 @@ lt-maker-fork/
 | `POST` | `/translate-locale` | Перевод: base.pot → messages.po/.mo + events.json + translations.json (UI + ENGINE_UI_STRINGS + overrides) + 🆕 лор персонажей (`charactersTranslated`) |
 | `GET` | `/portraits/:name?unitNid=X&project=Y.ltproj&v=T` | 🆕 Кроп **только атласа 128×112** → 96×80 с резолвом через units.json **запрошенного проекта** (`project=`); статик отдаётся целиком (в библиотеке это готовый кадр 96×80); поиск PNG: свой проект → библиотека → другие проекты |
 | `GET` | `/portraits/_class.png?klass=X&project=Y.ltproj&v=T` | 🆕 Лицо дженерика: иконка класса из icons80, кроп 80×72 по icon_index (как `icons.py::get_portrait`) |
-| `POST` | `/appearance-dossier` | 🆕 Генерация/возврат досье внешности: `{ gameNid, unitNid, targetLanguage?, force? }` → `{ dossier, dossierTranslated }`; 🆕 portraitPrompt пересобирается детерминированно (без LLM) и persist'ится при каждом обращении; идемпотентно по языку |
+| `POST` | `/appearance-dossier` | 🆕 Волна 13: **случайный ролл внешности + общий канон расы**. `{ gameNid, unitNid, targetLanguage?, force?, reroll?, forceRace? }` → `{ success, cached, rerolled, seed?, dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled }`. Нет снапшота → ролл (LLM); `force`/`reroll` → **новый ролл с нуля** (прошлое досье игнорируется, `ROLL SEED` = nonce против per-call кэша, имя расы sticky); снапшот + тот же язык → отдача без LLM + выравнивание `raceTraits` по канону расы + пересборка промпта; снапшот + другой язык → только перевод (`translateDossierFields`), лицо не меняется; `forceRace` → новый канон анатомии расы + применение ко **всем** её персонажам в игре (`speciesUpdated`) |
 
 ### Portrait Manager
 
@@ -2083,8 +2176,8 @@ lt-maker-fork/
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа**; статик — целиком (сетка/досье) |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell, старт в папке портретов) → `{ canceled, filePath, fileName, base64 }`; `?probe=1` — готовность без диалога; busy → 409; non-Windows → `{ unsupported:true }` |
 | `POST` | `/portrait-manager/assign` | 🆕 Назначение юниту: `{ directory, gameNid, unitNid, portraitName }` → копия PNG в проект + portraits.json (offsets) + units.json (`portrait_nid`) + БД (characters, usedPortraits) |
-| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки портрета: `{ gameNid, unitNid }` → промпт строится СЕРВЕРОМ (`buildPortraitPrompt` из досье + tone, без LLM и без доверия клиентскому промпту) → прокси :5000 `/v1/images/generations` (Qwen в браузере) → сырой PNG (без кропа 240×160) → `{ success, imageBase64, width, height }`. Дедуп: повторный POST при running-job → `{ success:true, running:true }` (второй запрос в Qwen не шлётся). Ошибки прокси маппятся в понятные тексты (wrong model / busy / quota / browser not ready) |
-| `GET` | `/portrait-manager/generate-result?gameNid&unitNid` | 🆕 Статус и результат генерации: `{ success, status: "idle"\|"running"\|"done"\|"error", imageBase64?, width?, height?, error? }`. Читает job-кэш (memory), при отсутствии — дисковый кэш `data/generated-portraits/<game>__<unit>.png/.json`. Используется модалкой для восстановления превью/спиннера после закрытия карточки и после рестарта сервера |
+| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки портрета: `{ gameNid, unitNid, reroll? }` → промпт строится СЕРВЕРОМ (`buildPortraitPrompt` из снапшота досье + tone, 🆕 **одной строкой**, без LLM и без доверия клиентскому промпту) → прокси :5000 `/v1/images/generations` (Qwen в браузере) → сырой PNG → `{ success, imageBase64, width, height }`. 🆕 `reroll:true` — сначала новый случайный ролл внешности (имя расы sticky, `raceTraits` из общего канона), потом картинка по нему; без флага — текущий снапшот + `refreshDossierSnapshot` до хэширования. Дедуп: повторный POST при running-job → `{ success:true, running:true }` (второй запрос в Qwen не шлётся). Ошибки прокси маппятся в понятные тексты (wrong model / busy / quota / browser not ready) |
+| `GET` | `/portrait-manager/generate-result?gameNid&unitNid` | 🆕 Статус и результат генерации: `{ success, status: "idle"\|"running"\|"done"\|"error", imageBase64?, width?, height?, error?, stale? }`. Читает job-кэш (memory), при отсутствии — дисковый кэш `data/generated-portraits/<game>__<unit>.png/.json`. 🆕 `stale:true` + `status:"idle"` — результат есть, но сделан по прежнему `promptHash` (новый ролл внешности или смена канона промпта). Используется модалкой для восстановления превью/спиннера после закрытия карточки и после рестарта сервера |
 
 ### Portrait Live Refresh
 
@@ -2173,8 +2266,11 @@ Concept Coverage / End of Chapter Choice
 │   ├─ createUnitDatas (с loadoutPolicy + дедуп)
 │   ├─ batchGenerateNarrativeEvents (с battleBeatConversations)
 │   └─ buildEvents (victoryCondition + battleBeatEvents + экономика под концепт + безоружный старт)
-├─ 🆕 attachAppearanceDossiers (досье внешности новых персонажей; 🆕 portraitPrompt собирается
-│   детерминированно из полей + tone, без LLM и без спеки атласа)
+├─ 🆕 attachAppearanceDossiers — 🎲 СЛУЧАЙНЫЙ РОЛЛ внешности каждого нового персонажа
+│   (жёстко только явные указания внешности из лора; ROLL SEED = nonce против per-call кэша;
+│   🆕 race sticky из лора, raceTraits = ДОСЛОВНАЯ копия общего канона расы — один LLM-вызов
+│   на (игра, раса) через ensureRaceDossier; portraitPrompt собирается детерминированно
+│   из полей + tone ОДНОЙ СТРОКОЙ, без LLM и без спеки атласа)
 ├─ savePendingChapter
 ├─ перевод событий + лора персонажей
 ├─ writeChapter: appendParty + appendLevel + appendEvents + assertLevelIntegrity
@@ -2236,7 +2332,7 @@ Concept Coverage / End of Chapter Choice
 │ Шаг 4: Generate → resolveChapterBlueprint() → POST               │
 │         /generate-next-chapter или /regenerate-current-chapter   │
 │   → genChapter() → 🆕 reconciliation → 🆕 battleBeats →          │
-│     🆕 досье внешности → перевод → запись                        │
+│     🆕 🎲 ролл внешности → перевод → запись                      │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -2289,8 +2385,10 @@ Concept Coverage / End of Chapter Choice
 канон в `_source_original` и в БД |
 | UI-строки движка | `translate-locale.ts` + `ENGINE_UI_STRINGS` | `translations.json` (ключ = английская строка,
 значение = перевод); overrides для коротких меток поверх спрайтов |
-| 🆕 Досье внешности | `gen-appearance-dossier.ts` | `appearanceDossier_translated` + `appearanceDossier_lang`; 🆕
-переводятся только 11 визуальных полей — `portraitPrompt` НЕ переводится (детерминированный EN-канон) |
+| 🆕 Досье внешности | `gen-appearance-dossier.ts` (`translateDossierFields`) | `appearanceDossier_translated` +
+`appearanceDossier_lang`; 🆕 переводятся **14 визуальных полей** — `portraitPrompt` НЕ переводится (детерминированный
+EN-канон одной строкой). 🆕 `raceTraits` берётся из перевода **общего канона расы** (`entry.translated.anatomy`), чтобы
+строка была идентична у всех персонажей вида. 🆕 Смена языка = только перевод снапшота, **без нового ролла** |
 `shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
 Правила `displayTranslation`:
 
@@ -2323,7 +2421,8 @@ Concept Coverage / End of Chapter Choice
 ├── createUnitDatas-<sha256>.json
 ├── chooseMapAndMusic-<sha256>.json
 ├── batchGenerateNarrativeEvents-<sha256>.json
-├── 🆕 genAppearanceDossier-<sha256>.json   (11 визуальных полей; промпт дописывается поверх кэша)
+├── 🆕 genAppearanceDossier-<sha256>.json   (14 визуальных полей; промпт собирается поверх кэша)
+├── 🆕 genRaceDossier-<sha256>.json         (общая анатомия расы: race + anatomy)
 └── ...
 interface LlmCacheContext {
 gameNid: string;
@@ -2332,6 +2431,12 @@ promptKey: string;   // включает линейность главы
 }
 ```
 
+🆕 **Внешность и кэш (волна 13):** в промпт `genAppearanceDossier` подставляется случайный `ROLL SEED`, поэтому
+ключ кэша каждый раз новый — **прошлый ролл не может быть воспроизведён из кэша**, каждый реролл реально новый.
+Это осознанное исключение из логики «идентичный вызов = кэш»: внешность больше не канон.
+Канон расы (`genRaceDossier`), наоборот, кэшируется обычным образом и дополнительно защищён дисковым каноном
+`data/race-dossiers/<gameNid>.json` + in-flight dedup в `ensureRaceDossier`: **один вызов на (игра, раса)**,
+пять орков главы = один LLM-вызов на расу.
 **Ключевые API:**
 | Функция | Назначение |
 |---------|------------|
@@ -2361,6 +2466,9 @@ promptKey: string;   // включает линейность главы
 Кэширует **полный** результат `genChapter()` после того, как все LLM-вызовы завершились. Если пайплайн упадёт **после**
 `genChapter` (на переводе или записи в движок), повтор использует сохранённый результат целиком.
 🆕 Досье внешности генерируется **ДО** `savePendingChapter`, поэтому при resume досье уже в кэше и не перегенерируется.
+🆕 Если падение случилось **между** роллом внешности и `savePendingChapter`, роллы не сохранены — при повторе
+персонажи получат **новые** случайные облики. Это ожидаемо: внешность не канон, а канон расы (общая анатомия)
+переживает повтор в дисковом кэше расы.
 
 ```text
 📁 server/data/pending-chapters/<gameNid>.json   (не-word символы в nid → "_")
@@ -2390,7 +2498,8 @@ TTL = 24 часа. Если blueprint не менялся — gen-chapter исп
 2. Загружает `loadPendingChapter`: если `chapterNumber` **и** `promptKey` совпадают — LLM-генерация пропускается, шаг
    сразу `16` («Resuming saved chapter — writing to game engine»).
 3. Иначе `runWithLlmCacheContext(cacheContext, () => genChapter(...))` — каждый внутренний LLM-вызов пишется на диск.
-4. 🆕 `attachAppearanceDossiers` — досье внешности новых персонажей (параллельно, нефатально).
+4. 🆕 `attachAppearanceDossiers` — 🎲 случайный ролл внешности новых персонажей (параллельно, нефатально);
+   общая анатомия расы берётся/создаётся один раз на расу (`ensureRaceDossier`, in-flight dedup).
 5. Результат сохраняется на диск **после** досье, **до** перевода и записи в движок.
 6. Перевод событий (`translateStrings` + `applyTranslationsToEvents`) и 🆕 перевод лора (`translateCharacterLore`).
 7. Запись (`writeChapter`/`writeStubChapter`).
@@ -2477,6 +2586,9 @@ Zod `.optional()` принимает undefined/отсутствие ключа, 
    где схема явно разрешает); (5) обязательные ключи не опускать, пустой обязательный массив = `[]`.
    В нормальном случае — **1 запрос на тип** (схема принимает ответ сразу); ретраи остаются только на реальную
    ошибку и теперь лечат её, а не дублируют.
+   🆕 **Исключение — ролл внешности:** `genAppearanceDossier` намеренно кладёт в промпт случайный `ROLL SEED`,
+   поэтому его вызовы никогда не считаются идентичными. Несколько запросов этого типа в прокси — **не дубли**,
+   а разные персонажи/разные роллы. Канон расы (`genRaceDossier`) при этом дедупится нормально.
 
 ---
 
@@ -2556,10 +2668,15 @@ TEXT-колонка `narrative_overview`.
   `units.json` после переназначения портрета/класса в редакторе. Отображение лечится гидратацией через `/game-roster`
   (БД не перезаписывается гидратацией — она остаётся каноном для генерации следующих глав).
   🆕 Каждый персонаж также несёт: `characterIdea_translated` (+ `_lang`), `appearanceDossier` (+ `_translated`, `_lang`).
+  🆕 **Волна 13: канон персонажа — только `characterIdea`.** `appearanceDossier` — **снапшот последнего случайного
+  ролла внешности**, а не канон: он нужен для отображения и стабильного `promptHash`, но при `force`/`reroll`
+  полностью отбрасывается (в промпт не подаётся). Исключения — `race` (sticky: лор → прошлый снапшот → LLM один раз)
+  и `raceTraits` (дословная копия общего канона расы, одинаковая у всех её персонажей).
   🆕 **`appearanceDossier.portraitPrompt` НЕ является источником правды**: он пересобирается детерминированно
   (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения никогда
-  не попадают ни в UI, ни в генерацию изображений.
-  🆕 **Поля досье краткие** (см. «🪖 Ростер всех юнитов»): длинные старые досье укорачиваются только по Regenerate.
+  не попадают ни в UI, ни в генерацию изображений. Формат — **одна строка** без блоков и переносов.
+  🆕 **Поля досье плотные** (см. «🪖 Ростер всех юнитов»): кламп применяется при ролле, старые досье на чтении не режутся.
+  🆕 Seed ролла в БД **не хранится** — только в логе и в ответе API (`seed`).
   **`/portrait-manager/assign` обновляет БД сам** (portrait_nid + portraitMetadata + usedPortraits).
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
   (в selection-режиме менеджер делает его сам сразу после rename); отображение на сайте корректно сразу,
@@ -2729,15 +2846,44 @@ affinity: Affinity | null;
 portrait_nid: string;
 stat_cap_modifiers?: Record<string, number>;
 }
-// 🆕 server/ai/types/appearance-dossier.ts
-// LLM-схема = 11 КРАТКИХ визуальных полей (без portraitPrompt): summary ≤18 слов,
-// остальные — сжатые заметки ≤12 слов (бюджеты в .describe); полный тип добавляет prompt.
+// 🆕 server/ai/types/appearance-dossier.ts (волна 13)
+// LLM-схема = 14 плотных визуальных полей (без portraitPrompt); полный тип добавляет промпт.
+// Досье = СНАПШОТ последнего случайного ролла; race — sticky, raceTraits — общий канон расы.
 interface AppearanceDossier {
-summary: string; face: string; build: string; skin: string; hair: string;
-eyes: string; clothing: string; accessories: string; distinctiveFeatures: string;
-palette: string; vibe: string;
-portraitPrompt: string;             // 🆕 детерминированный (build-portrait-prompt.ts): стиль из истории + грид 96×80 + фон #80A080, не от LLM
+summary: string;
+race?: string;                      // 🆕 имя вида: лор → прошлый снапшот → LLM один раз
+raceTraits?: string;                // 🆕 ДОСЛОВНАЯ копия RaceDossier.anatomy (общая для всей расы)
+face: string;
+expression?: string;                // 🆕 взгляд/рот/эмоция (поза 3/4-left задаётся сервером)
+build: string; skin: string; hair: string; eyes: string;
+clothing: string; accessories: string; distinctiveFeatures: string;
+palette: string;                    // ровно 6 записей "#RRGGBB name"
+vibe: string;
+portraitPrompt: string;             // 🆕 детерминированный, ОДНА СТРОКА (build-portrait-prompt.ts)
 }
+// 🆕 server/ai/types/race-dossier.ts — общий канон расы (только анатомия)
+interface RaceDossier {
+race: string;                       // каноническое имя вида, 1-3 слова
+anatomy: string;                    // одна строка ≤~28 слов: череп/челюсть/бровь/уши/нос/зубы/шея/плечи + шкура вида
+}
+interface RaceDossierEntry {
+race: string; key: string;          // key = raceKeyOf(race): 'Ork (Warboss)' → 'ork'
+dossier: RaceDossier;
+translated?: Partial<RaceDossier>;
+lang?: string;
+updatedAt: number;
+}
+// 🆕 server/ai/gen-appearance-dossier.ts — публичный API
+genAppearanceDossier({
+characterIdea, unitDesc?, worldName?, worldDescription?, tone?, targetLanguage?, gameNid?,
+knownRace?,                         // 🆕 имя расы из прошлого снапшота (sticky)
+}): Promise<{ dossier; dossierTranslated?; lang?; seed? }>
+refreshDossierSnapshot({ dossier, characterIdea?, unitDesc?, gameNid?, worldName?, worldDescription?, tone?, targetLanguage? })
+: Promise<{ dossier; changed; translatedPatch? }>   // 🆕 без LLM, вместо backfillDossierRace
+translateDossierFields(dossier, lang?): Promise<Partial<AppearanceDossier> | undefined>
+rollAppearance(): { seed: string; directives: string[] }             // 🆕 crypto-seed + mulberry32
+collectAppearanceConstraints(characterIdea?, unitDesc?): string[]    // 🆕 только явные факты внешности
+speciesTraitsFromCanon(canon?): string                               // 🆕 кламп anatomy под raceTraits
 // Character (финальный)
 interface Character {
 characterIdea: CharacterIdea;
@@ -2770,6 +2916,9 @@ firstSeenAs?: FirstSeenAs; affinity?: string; classDirection?: string;
 physicalDescription?: string; inGameDescription?: string; deathQuote?: string;
 [key: string]: any;
 }
+// client: 🆕 AppearanceDossier зеркалит серверный (race/raceTraits/expression опциональны —
+// у старых досье их нет); интерфейс RaceDossier с клиента УДАЛЁН в волне 13.
+// client: AppearanceEntry в CharactersPanel = { dossier, translated }
 // client: tolerant DeadCharacterRecord
 interface DeadCharacterRecord {
 characterNid?: string; firstName?: string; name?: string; role?: string;
@@ -2891,6 +3040,11 @@ Creation** |
 - 🆕 Живое обновление: при изменении PNG в менеджере (даже без assign) шина `portrait-live-refresh`
   подставляет новый `?v=` всем `<img src*="/portraits/">` в DOM без перезагрузки страницы.
 - 🆕 URL портрета несёт `project=<directory>` — сервер отдаёт PNG именно этого проекта (фикс залипшего портрета).
+- 🆕 **Внешность — случайный ролл, а не канон**: кнопка **Re-roll look** в карточке перерождает лицо/волосы/одежду/
+  палитру; характер и лор не меняются. Раса **sticky** (лор → прошлый снапшот), а видовая анатомия (`raceTraits`)
+  **одинакова у всех персонажей одной расы** — дословная копия общего канона `data/race-dossiers/<gameNid>.json`.
+- 🆕 Открытие карточки **не шлёт запросов** на досье (ленивая дозаливка расы удалена): раса и промпт освежаются
+  на сервере при чтении БД и при нажатии кнопок.
 
 ---
 
@@ -2937,6 +3091,12 @@ portraits.json). Автоматически запускается при assign
 bake статиков |
 | `deno run --allow-all portrait-processing/repair-portrait-refs.ts [--dry-run] [project.ltproj]` | 🆕 Починка ссылок:
 PNG+manifest в проектах, валидность PNG по содержимому, регистрация PNG-сирот; не зависит от читаемости units.json |
+| 🆕
+`deno check ai/gen-appearance-dossier.ts ai/build-portrait-prompt.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts` |
+Проверка типов конвейера внешности после правок |
+🆕 **Миграция старых досье к общей анатомии рас** — не deno-task, а три фазы поверх HTTP API
+(A: `force:false` каждому без расы → B: один `forceRace:true` на расу → C: проверка `distinctTraits=1`).
+Полный PowerShell-скрипт и разобранный пример — в «🪖 Ростер всех юнитов» → «Миграция старых досье».
 
 ### Терминал 2 — Frontend (Vite)
 
@@ -2971,7 +3131,8 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 ```
 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
-`approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`
+`approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`,
+🆕 `appearance-dossier`, 🆕 `race-dossier`, 🆕 `portrait-generate`
 Полезные сообщения пайплайна:
 
 - `Checkpoint saved: …`, `Resuming: skipping …`
@@ -2993,8 +3154,6 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[translate-locale] Wrote events.json: N newly translated, M reused event(s) (applied to _source)`
 - `[translate-character-lore] N character(s) already translated — skipped`
 - `[translate-character-lore] Translated lore for N character(s) to <lang>`
-- `[appearance-dossier] Attached N/M dossier(s) during chapter generation`
-- `[appearance-dossier] Generated dossier for <name> (lang=<lang>)`
 - `[translateStrings] Deduplicated: N -> M unique strings`
 - `[translateStrings] Split into K chunk(s) (budget 8000 chars / 120 strings per chunk)`
 - `[classes] Loaded N class nids from <project>`
@@ -3002,7 +3161,6 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[get-portrait] ✗ Class icon NOT FOUND: <klass>`
 - 🆕 `[get-portrait] ✓ Serving: <name>.png (from <project>) (N bytes)` — видно, какой проект отдал файл
 - 🆕 `[get-portrait] 🖼️ Static portrait WxH — served as-is`
-- 🆕 `[portrait-generate] <unit>: WxH, N KB (cached)` — генерация через прокси завершилась и закэширована
 - `[game-roster] Error: …`
 - 🆕 `[approved-draft] Blueprint was edited by the user — re-drafting from text`
 - 🆕 `Using approved chapter draft — skipping second LLM draft`
@@ -3020,6 +3178,25 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - 🆕 `[unit-coords] Recruitable nid "X" is not in the provided list — skipped`
 - 🆕 `[unit-coords] No valid tile for recruitable/ally "X" — skipped`
 - 🆕 `[unit-coords] No valid tile found for the boss on this map`
+  **🆕 Внешность: случайный ролл + общий канон расы (волна 13):**
+-
+`[appearance-dossier] rolled a new look for <name> (seed=<hex8>, race=<Race>, species canon=shared|own, lore constraints=N, game=<gameNid>)`
+— новый ролл; `seed` = nonce ролла (в БД не хранится), `lore constraints` — сколько явных указаний внешности взято из
+лора
+- `[appearance-dossier] <unit>: rerolled|snapshot|rolled (lang=…, race=…, seed=…)` — итог `POST /appearance-dossier`
+- `[appearance-dossier] species canon "<Race>" regenerated → applied to N character(s) of <gameNid>` — bulk `forceRace`
+- `[appearance-dossier] Attached N/M random-look dossier(s) during chapter generation` — этап главы
+- `[appearance-dossier] Appearance dossier translation failed — keeping English` / `… keeping previous display copy`
+- `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid>` — первый (и единственный) LLM-вызов на расу
+- `[race-dossier] Race anatomy generation failed — continuing without shared canon` /
+  `Race anatomy translation failed — keeping English`
+- `[race-dossier] cache write failed for <game>/<key>: …` — кэш не записался (нефатально)
+- `[portrait-generate] <unit>: rerolled look (seed=…) before image generation` — `reroll:true`
+- `[portrait-generate] dossier refresh unavailable for <unit>: …` — освежение снапшота не удалось (нефатально)
+- `[portrait-generate] <unit>: WxH (aspect …, want 1.200), N KB, prompt N chars (cached)` — генерация через прокси
+  завершилась и закэширована; `prompt N chars` — длина однострочного промпта (лимит 3200)
+  ⚠️ Несколько вызовов `genAppearanceDossier` в прокси — **не дубли**: у каждого свой `ROLL SEED`, поэтому
+  per-call кэш и in-flight dedup их намеренно не склеивают. `genRaceDossier`, наоборот, дедупится: один вызов на расу.
   **🆕 Runtime-библиотека портретов (`portrait-library-store.ts`):**
 - `[portrait-library] overlay applied: N upsert(s), M deletion(s)` — при старте, когда оверлей из
   `data/portrait-library.json` накатывается на in-memory массив
@@ -3042,7 +3219,9 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[portrait-rename] "<old>" → "<new>" (N vector(s), M project(s))` + построчно по проектам
 - `[portrait-optimize] <name>: WxH <format>, A KB → B KB, bg keyed N px (refreshed in M project(s))`
 -
+
 `[portrait-optimize] done: N processed (K baked to 96×80, T bottom-trimmed, R from originals, S strict-keying fallback(s), W watermark px removed), M already optimal, F unreadable, X MB saved`
+
 - `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
   `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
   **🆕 Прокси генерации изображений (консоль mantella_deepseek):**
@@ -3084,6 +3263,39 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 
 **Общий размер seed-data:** ~49 MB
 ---## 🆕 Последние изменения (полный список волн)
+
+### 🆕 Волна 13: Внешность = случайный ролл + общий канон только анатомии расы + однострочный промпт
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **Внешность больше не канон** 🆕 | `server/ai/gen-appearance-dossier.ts`, `server/ai/types/appearance-dossier.ts` | Канон персонажа — только характер/лор (`characterIdea`). Лицо/волосы/глаза/тон кожи/телосложение/выражение/одежда/метки/снаряга/палитра рождаются **заново при каждой генерации**. Запись `appearanceDossier` на персонаже — **снапшот последнего ролла** (для отображения и стабильного `promptHash`), а не канон: при `force`/`reroll` прошлое досье **не подаётся в промпт вообще** |
+| **RANDOM ROLL на сервере** 🆕 | `gen-appearance-dossier.ts` (`ROLL_TABLES`, `rollAppearance`, `makeRng`) | `crypto.getRandomValues` → seed → mulberry32 → 10 директив из таблиц (hairColor/hairShape/eyeColor/eyeSet/skinTone/skinTexture/faceShape/build/expression/wear/marks/gear/accent). Комбинаторика ~10^10: двух одинаковых персонажей не будет. `temperature` 0.7 → **1**. В промпте жёсткий приоритет: LORE > SPECIES CANON > ROLL > фантазия модели; запрещены «дефолтный мрачный воин», автоматические шрамы и капюшоны |
+| **`ROLL SEED` = nonce против кэшей** 🆕 | `gen-appearance-dossier.ts` + `ai/lib/generate-structured-data.ts` (без правок) | Ключ per-call LLM-кэша и in-flight dedup считается от промпта; случайный seed в промпте делает каждый ролл уникальным вызовом → прошлый ролл физически не может быть возвращён из кэша. Seed уходит в лог и в ответ API (`seed`), в БД **не пишется** |
+| **Жёсткие ограничения — только явные указания лора** 🆕 | `gen-appearance-dossier.ts` (`collectAppearanceConstraints`, `VISUAL_MARKER`, `HARD_BODY_MARKER`) | «Сохраняется характер» ≠ «характер диктует лицо». `physicalDescription` целиком (≤700 симв.); `inGameDescription`/`unitData.desc` — только предложения с визуальными маркерами; `backstory`/`personality` — только телесные факты (шрам/ожог/тату/отсутствующая конечность/борода/лысина). ≤12 дословных строк. «counts teeth as currency», «short temper», «missing supplies», «contemptuous of orks» ограничениями **не становятся** (проверено 9/9 тест-фраз) |
+| **`RaceDossier` урезан 9 → 2 поля** 🆕 | `server/ai/types/race-dossier.ts`, `server/ai/gen-race-dossier.ts` | Общий для расы — **только `anatomy`** (одна строка ≤~28 слов: череп/челюсть/бровь/уши/нос/зубы/шея/плечи + шкура вида). Палитра, метки, причёска, глаза, кожа, renderNotes из канона **удалены** — они больше не лочат «породу» всех орков мира. Запрещены индивидуальные шрамы, одежда, характер, имена кланов. `race-dossier-store.ts` **не менялся**; старые файлы кэша совместимы (поле `anatomy` в них было) |
+| **Гарантия идентичности видовой строки** 🆕 | `gen-appearance-dossier.ts` (`speciesTraitsFromCanon`) | Канон уходит в промпт с требованием «copy VERBATIM into raceTraits», а после ответа LLM поле **жёстко перезаписывается**: `compact.raceTraits = speciesTraitsFromCanon(canonEntry.dossier)`. Модель не может дать другой текст. Перевод `raceTraits` тоже берётся из канона (`entry.translated.anatomy`) — иначе строки разошлись бы по переводу |
+| **Sticky-раса** 🆕 | `gen-appearance-dossier.ts` (`knownRace`), оба роута | Приоритет `лор → раса прошлого снапшота → LLM один раз`. Реролл внешности расу не меняет. `raceKeyOf()` нормализует подвиды: `Ork (Nob)` / `Ork (Warboss)` / `Orcs` → ключ `ork` (общая анатомия), при этом личная метка `race` у персонажа сохраняется |
+| **`refreshDossierSnapshot` вместо `backfillDossierRace`** 🆕 | `gen-appearance-dossier.ts`, `routes/appearance-dossier.ts`, `routes/portrait-manager-generate.ts` | Никакого LLM: раса дозаливается из лора, `raceTraits` **выравнивается по общему канону** из кэша (синхронно), промпт пересобирается, дозаполненное переводится. `insertGame` только при `changed`. Ни одно индивидуальное поле не перезаписывается — новое лицо даёт только `force`/`reroll` |
+| **Смена языка ≠ смена лица** 🆕 | `gen-appearance-dossier.ts` (`translateDossierFields`), `routes/appearance-dossier.ts` | Раньше смена языка UI перегенерировала досье (лицо менялось!). Теперь снапшот только переводится; `raceTraits` — из перевода канона |
+| **Промпт — ОДНА СТРОКА** 🆕 | `server/ai/build-portrait-prompt.ts` | Блоки и лейблы (`GRID:`/`FRAMING:`/`SUBJECT:`/`RACE:`/`SKIN:`/`HAIR:`/`WEAR:`/`LIGHT:`/`SHADING:`/`PALETTE:`/`BG:`) удалены: сплошной текст через `; ` с лид-инами естественного языка (`the figure is …`, `species …`, `skin …`, `wearing …`, `palette limited to …`, `lit by …`, `shaded with …`). Лимит `PORTRAIT_PROMPT_MAX_CHARS = 3200`, фикс-скелет ~1705. Замерено: типовой ролл **2572** симв., худший случай **3055**, переводов строки **0**. Финальная страховка `.replace(/\s+/g, " ")` |
+| **Сборщик промпта больше не читает кэш расы** 🆕 | `build-portrait-prompt.ts` | Канон попадает в промпт через поле `raceTraits` досье → импорт `race-dossier-store` удалён, `normalizeGameDossiers` остаётся чистым/синхронным, `promptHash` стабилен. Контекст `gameNid`/`raceDossier` **принимается и игнорируется** — благодаря этому `db/games.ts` и `create-next-chapter.ts` править не пришлось |
+| **API: force / reroll / forceRace** 🆕 | `server/routes/appearance-dossier.ts` | Нет снапшота → ролл; `force`\|`reroll` → новый ролл с нуля; снапшот + тот же язык → отдача без LLM + выравнивание канона; другой язык → только перевод; **`forceRace` → новый канон анатомии расы + применение ко ВСЕМ её персонажам в игре**. Ответ: `{ success, cached, rerolled, seed?, dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled }` |
+| **`reroll` в генерации картинки** 🆕 | `server/routes/portrait-manager-generate.ts` | `POST /portrait-manager/generate { gameNid, unitNid, reroll? }`: `reroll:true` сначала роллит новую внешность (имя расы sticky, анатомия из канона), потом рисует по ней; иначе текущий снапшот + `refreshDossierSnapshot` **до** хэширования. `REQUEST_SIZE = 1536x1280` |
+| **Клиент:Species-UI удалён, Re-roll look** 🆕 | `CharacterDetailModal.tsx`, `CharactersPanel.tsx`, `client/src/types/game.ts` | Спойлер «Species canon» и кнопка «Generate/Regenerate species» удалены (видовая строка видна как «Species anatomy»); `AppearanceEntry = { dossier, translated }`; **ленивая дозаливка при открытии карточки удалена** (`appearanceEnsuredRef` больше нет — открытие карточки не шлёт запросов); `Regenerate` → **Re-roll look** (иконка `Dices`); спойлер промпта «Portrait prompt (EN — one line, N chars)» с `break-words` + `max-h-48`; при смене `portraitPrompt` превью сбрасывается в `stale`; поллинг обрабатывает `status:"idle"`; интерфейс `RaceDossier` с клиента удалён |
+| **Миграция старых досье (bulk `forceRace`)** 🆕 | PowerShell A/B/C-скрипт + `routes/appearance-dossier.ts` | A: `force:false` каждому без расы (раса из лора, без LLM) → B: один `forceRace:true` на расу (канон + применение ко всем её персонажам) → C: проверка `distinctTraits=1`. Проверено на `_headbutt-warlords-path` (5 персонажей): `human` — Vexx (183 симв.), `ork` — Snag/Krivach/Burzok (184), `grot` — Shnyr (200); все три **PASS**. Строка ровно в 200 симв. — не обрезка: кламп режет по границе запятой (≤198) |
+| **Следствие: смена канона промпта** 🆕 | `server/data/generated-portraits/` | `promptHash` изменился (однострочный формат + новая видовая строка) → все кэш-превью штатно `stale` (янтарная подсказка «Generate portrait»). Перегенерировать досье для этого не нужно |
+| **Логи волны 13** 🆕 | `gen-appearance-dossier.ts`, `gen-race-dossier.ts`, оба роута | `rolled a new look for <name> (seed=…, race=…, species canon=shared\|own, lore constraints=N)`; `<unit>: rerolled\|snapshot\|rolled`; `species canon "<Race>" regenerated → applied to N character(s)`; `Shared species anatomy "<Race>" ready for <gameNid>`; `Attached N/M random-look dossier(s)`; `[portrait-generate] <unit>: rerolled look (seed=…)` |
+
+### 🆕 Волна 12 (задокументирована ретроактивно): плотное досье + видовой канон расы + канон кадрирования
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **Досье 11 → 14 плотных полей** 🆕 | `ai/types/appearance-dossier.ts`, `ai/gen-appearance-dossier.ts` | Добавлены `race`, `raceTraits`, `expression`; бюджеты подняты (summary ≤22 слов, skin ≤30 с базой/десатурацией/тенями/хайлайтами/фактурой, clothing ≤26, distinctiveFeatures ≤26 с расположением меток) — промпт требует cluster-shading на 24–32 тона, прежнего «≤12 слов» не хватало. `palette` — ровно 6 записей `#RRGGBB name`. ⚠️ В Волне 13 досье стало снапшотом случайного ролла |
+| **`RaceDossier` (9 полей) + кэш мира** 🆕 | `ai/types/race-dossier.ts`, `ai/gen-race-dossier.ts`, `ai/race-dossier-store.ts` | Видовой канон на (игра, раса): race/summary/anatomy/skin/hair/eyes/marks/palette/renderNotes; один LLM-вызов на расу, дисковый кэш `data/race-dossiers/<gameNid>.json`, синхронное чтение для DB-read path, in-flight dedup. ⚠️ **В Волне 13 урезано до 2 полей** (race + anatomy): палитра/метки/причёска больше не лочат породу |
+| **`backfillDossierRace` + ленивая дозаливка** 🆕 | `ai/gen-appearance-dossier.ts`, `routes/appearance-dossier.ts`, `CharactersPanel.tsx` | Старые 11-полевые досье получали расу из лора без LLM, канон расы догенерировался, промпт пересобирался; панель один раз дёргала `force:false` при открытии карточки. ⚠️ **Заменено в Волне 13** на `refreshDossierSnapshot` (без LLM) и удалено с клиента |
+| **Канон кадрирования и грида** 🆕 | `ai/build-portrait-prompt.ts` | 6:5, **1536×1280**, спрайт **96×80 ×16** nearest (вместо ×21/2048), экстремальный крупняк: голова cols 24–72, глаза row ~36, подбородок row ~60, плечи с row 64 на **ВСЮ** ширину 0–95 до row 79, фон только в двух верхних углах; `PORTRAIT_PROMPT_MAX_CHARS` 1200 → **3200**. ⚠️ Формат блоков заменён в Волне 13 на одну строку, сам технический канон сохранён |
+| **Палитра — детерминированный hex-движок** 🆕 | `ai/build-portrait-prompt.ts` | Записи `#RRGGBB name` + `COLOR_NAMES` для доборa из skin/clothing/hair, дедуп по каналовой дистанции (<14), обязательный near-black, потолок 6; **отталкивание от ключа**: тон ближе 46 единиц к `#80A080` затемняется ×0.78 — кейинг не выедает кожу/одежду зеленокожих. В Волне 13 из пула убрана палитра канона расы |
+| **Стиль-бакет задаёт свет и тональный бюджет** 🆕 | `ai/build-portrait-prompt.ts` | Бакет определяет не только строку стиля, но и LIGHT/SHADING/чернильный тон: grimdark — chiaroscuro 24–32 тона / 6–8 на материал; comedic — мягкий свет 14–20 / 3–5; sci-fi — cyan rim; noir — low key; cozy — тёплый bounce; epic — золотой rim |
 
 ### 🆕 Волна 11: Краткое досье внешности + стиль промпта из истории + шалфейный ключ напрямую
 

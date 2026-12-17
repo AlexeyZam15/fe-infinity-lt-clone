@@ -43,8 +43,8 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа 128×112**; статик отдаётся целиком |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell); `?probe=1` — проверка готовности без диалога |
 | `POST` | `/portrait-manager/assign` | 🆕 Назначение портрета юниту игры: копия PNG в проект + portraits.json + units.json + БД |
-| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки: `{ gameNid, unitNid }` → промпт сервером (без LLM) → прокси :5000 (Qwen) → `{ imageBase64, width, height }`; дедуп запущенных job (`{ running:true }`) |
-| `GET` | `/portrait-manager/generate-result` | 🆕 Статус генерации: `{ status: idle|running|done|error, imageBase64?, width?, height?, error? }` — восстановление превью после закрытия карточки / рестарта (читает job-кэш и `data/generated-portraits/`) |
+| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки: `{ gameNid, unitNid, reroll? }` → 🆕 волна 13: `reroll:true` сначала роллит **новую случайную внешность** (имя расы sticky, видовая анатомия из общего канона), потом рисует по ней; иначе текущий снапшот досье + `refreshDossierSnapshot` до хэширования; промпт строится СЕРВЕРОМ (без LLM, 🆕 **одной строкой**) → прокси :5000 (Qwen) → `{ imageBase64, width, height }`; размер запроса 1536x1280 (прокси игнорирует — аспект задаёт промпт); дедуп запущенных job (`{ running:true }`) |
+| `GET` | `/portrait-manager/generate-result` | 🆕 Статус генерации: `{ status: idle\|running\|done\|error, imageBase64?, width?, height?, error?, stale? }` — восстановление превью после закрытия карточки / рестарта (читает job-кэш и `data/generated-portraits/`); 🆕 `stale:true` + `status:"idle"` — результат есть, но сделан по прежнему `promptHash` (новый ролл внешности или смена канона промпта); клиентский поллинг обрабатывает `idle` |
 
 ### Пайплайн добавления (`handlePortraitManagerAdd`)
 
@@ -99,9 +99,9 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 │        статик: original overwrite + bake 96×80
 │        атлас: lossless as-is, original не создаётся / legacy снимается
 └─ 🆕 нет → читается текущий файл:
-         статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
-         атлас: original не читается, legacy-original снимается;
-         перезапись только если байты отличаются
+статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
+атлас: original не читается, legacy-original снимается;
+перезапись только если байты отличаются
 5. Эмбеддинг:
 ├─ если текст вектора === buildPortraitEmbeddingText(meta) → reuse существующего embedding (без прокси)
 └─ иначе createEmbedding (падение → 502, ничего не сохранено)

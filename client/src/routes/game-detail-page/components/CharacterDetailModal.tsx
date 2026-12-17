@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   X, User, Sparkles, Sword, Shield, Heart, Skull, Target, Crown, Users, BookOpen,
   Quote, Activity, ScrollText, RefreshCw, Palette, Wand2, Copy, Check, Loader2,
-  ImagePlus, Save,
+  ImagePlus, Save, Dices,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import apiCall from "@/lib/api-call";
 import type {
-  Character, DeadCharacterRecord, ClassInfo, AppearanceDossier, RaceDossier,
+  Character, DeadCharacterRecord, ClassInfo, AppearanceDossier,
 } from "@/types/game";
 import PortraitImage from "@/components/ui/portrait-image";
 import PortraitPickerDialog from "./PortraitPickerDialog";
@@ -29,11 +29,8 @@ interface CharacterDetailModalProps {
   factionDesc?: string;
   appearanceDossier?: AppearanceDossier;
   appearanceDossierTranslated?: Partial<AppearanceDossier>;
-  /** 🆕 Видовой канон расы (общий для всех персонажей этой расы в мире). */
-  raceDossier?: RaceDossier;
-  raceDossierTranslated?: Partial<RaceDossier>;
-  /** 🆕 force = перегенерировать досье персонажа; forceRace = только канон расы. */
-  onGenerateAppearance?: (force?: boolean, forceRace?: boolean) => Promise<void>;
+  /** 🆕 force = новый случайный ролл внешности (характер/лор не меняются). */
+  onGenerateAppearance?: (force?: boolean) => Promise<void>;
 }
 
 type GeneratedImage = { base64: string; width: number; height: number };
@@ -45,7 +42,7 @@ type GenResult = {
   width?: number;
   height?: number;
   error?: string;
-  /** 🆕 результат есть, но сделан по устаревшему канону промпта */
+  /** результат есть, но сделан по устаревшему канону промпта */
   stale?: boolean;
 };
 
@@ -59,7 +56,7 @@ function mapAge(raw?: string): "child" | "young adult" | "mature adult" | "elder
   return "young adult";
 }
 
-/** 🆕 Разбор палитры "#RRGGBB name, …" для свотчей (hex берётся из EN-канона). */
+/** Разбор палитры "#RRGGBB name, …" для свотчей (hex берётся из EN-канона). */
 function parsePalette(text?: string): { hex: string; name: string }[] {
   const out: { hex: string; name: string }[] = [];
   for (const part of (text ?? "").split(/[,;]/)) {
@@ -78,7 +75,7 @@ function parsePalette(text?: string): { hex: string; name: string }[] {
 export default function CharacterDetailModal({
   character, deadRecord, isProtagonist, classInfo, onClose, getPortraitUrl,
   gameNid, directory, onPortraitChanged, factionName, factionDesc,
-  appearanceDossier, appearanceDossierTranslated, raceDossier, raceDossierTranslated,
+  appearanceDossier, appearanceDossierTranslated,
   onGenerateAppearance,
 }: CharacterDetailModalProps) {
   const { characterIdea, unitData, portraitMetadata } = character;
@@ -86,7 +83,7 @@ export default function CharacterDetailModal({
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
   const portraitUrl = getPortraitUrl(character);
-  // 🆕 Канон расы из досье приоритетнее эвристики по лору (inferRace — fallback).
+  // Канон расы из досье приоритетнее эвристики по лору (inferRace — fallback).
   const loreRace = inferRace(character);
   const race = appearanceDossier?.race?.trim() || loreRace;
   const affinity = unitData?.affinity || characterIdea?.affinity;
@@ -104,8 +101,6 @@ export default function CharacterDetailModal({
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
-  // 🆕 Отдельная занятость для видового канона (досье персонажа не трогается).
-  const [speciesBusy, setSpeciesBusy] = useState(false);
 
   const [genBusy, setGenBusy] = useState(false);
   const [genSaving, setGenSaving] = useState(false);
@@ -123,16 +118,6 @@ export default function CharacterDetailModal({
     finally { setAppearanceBusy(false); }
   };
 
-  // 🆕 Перегенерация ТОЛЬКО видового канона расы (1 AI-вызов на расу, кэш мира).
-  const runRefreshSpecies = async () => {
-    if (!onGenerateAppearance || speciesBusy) return;
-    setSpeciesBusy(true);
-    setAppearanceError(null);
-    try { await onGenerateAppearance(false, true); }
-    catch (e) { setAppearanceError(e instanceof Error ? e.message : String(e)); }
-    finally { setSpeciesBusy(false); }
-  };
-
   const copyPortraitPrompt = async () => {
     if (!appearanceDossier?.portraitPrompt) return;
     try {
@@ -142,7 +127,20 @@ export default function CharacterDetailModal({
     } catch { /* clipboard недоступен */ }
   };
 
-  // 🆕 Восстановление после закрытия карточки: при открытии читаем статус/результат.
+  // 🆕 Новый ролл = новый промпт: старое превью больше не соответствует лицу.
+  const promptKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    const key = appearanceDossier?.portraitPrompt ?? "";
+    if (promptKeyRef.current === null) { promptKeyRef.current = key; return; }
+    if (promptKeyRef.current === key) return;
+    promptKeyRef.current = key;
+    if (genImage) setGenStale(true);
+    setGenImage(null);
+    setGenError(null);
+    setGenSavedMsg(null);
+  }, [appearanceDossier?.portraitPrompt, genImage]);
+
+  // Восстановление после закрытия карточки: при открытии читаем статус/результат.
   useEffect(() => {
     let stop = false;
     (async () => {
@@ -165,7 +163,7 @@ export default function CharacterDetailModal({
     return () => { stop = true; };
   }, [gameNid, unitNid]);
 
-  // 🆕 Пока genBusy — поллим результат (генерация живёт на сервере, не в модалке).
+  // Пока genBusy — поллим результат (генерация живёт на сервере, не в модалке).
   useEffect(() => {
     if (!genBusy) return;
     let stop = false;
@@ -181,6 +179,10 @@ export default function CharacterDetailModal({
         } else if (r.status === "error") {
           setGenError(r.error ?? "Generation failed");
           setGenBusy(false);
+        } else if (r.status === "idle") {
+          // 🆕 job исчез (рестарт сервера) или промпт сменился новым роллом
+          setGenBusy(false);
+          if (r.stale) setGenStale(true);
         }
       } catch { /* ждём следующего тика */ }
     }, 2000);
@@ -251,7 +253,6 @@ export default function CharacterDetailModal({
   };
 
   const dT = appearanceDossierTranslated;
-  const rT = raceDossierTranslated;
 
   return (
     <>
@@ -381,6 +382,11 @@ export default function CharacterDetailModal({
               <Section title="Appearance (AI)" icon={<Palette className="h-4 w-4" />}>
                 {appearanceDossier ? (
                   <div className="space-y-2">
+                    <p className="text-[11px] leading-relaxed text-muted-foreground">
+                      Snapshot of the last <b className="font-medium text-foreground/80">random look roll</b>. Personality and lore
+                      stay canonical; only explicit appearance facts from the lore are binding — everything else is re-rolled
+                      from scratch every time you press <b className="font-medium text-foreground/80">Re-roll look</b>.
+                    </p>
                     <DossierRow label="Summary" translated={dT?.summary} original={appearanceDossier.summary} />
                     <DossierRow label="Race" translated={dT?.race} original={appearanceDossier.race} />
                     <DossierRow label="Species anatomy" translated={dT?.raceTraits} original={appearanceDossier.raceTraits} />
@@ -396,64 +402,29 @@ export default function CharacterDetailModal({
                     <PaletteRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
                     <DossierRow label="Vibe" translated={dT?.vibe} original={appearanceDossier.vibe} />
 
-                    {/* 🆕 Видовой канон расы — общий для всех персонажей этой расы */}
                     <details className="mt-2 rounded-md border bg-background p-3">
                       <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
-                        Species canon{race ? ` — ${race}` : ""} (shared by every character of this race)
+                        Portrait prompt (EN — one line, {appearanceDossier.portraitPrompt?.length ?? 0} chars)
                       </summary>
-                      {raceDossier ? (
-                        <div className="mt-2 space-y-2">
-                          <DossierRow label="Species" translated={rT?.race} original={raceDossier.race} />
-                          <DossierRow label="Overview" translated={rT?.summary} original={raceDossier.summary} />
-                          <DossierRow label="Anatomy" translated={rT?.anatomy} original={raceDossier.anatomy} />
-                          <DossierRow label="Species skin" translated={rT?.skin} original={raceDossier.skin} />
-                          <DossierRow label="Species hair" translated={rT?.hair} original={raceDossier.hair} />
-                          <DossierRow label="Species eyes" translated={rT?.eyes} original={raceDossier.eyes} />
-                          <DossierRow label="Species marks" translated={rT?.marks} original={raceDossier.marks} />
-                          <PaletteRow label="Species palette" translated={rT?.palette} original={raceDossier.palette} />
-                          <DossierRow label="Must stay readable" translated={rT?.renderNotes} original={raceDossier.renderNotes} />
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                          No species canon for this world yet. It is generated once per race and reused by every
-                          character of that race; the individual traits above always override species defaults.
-                          {race ? "" : " The race itself is not named in the lore — press Regenerate to let the AI name it."}
-                        </p>
-                      )}
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <Button size="sm" variant="outline" onClick={runRefreshSpecies}
-                          disabled={speciesBusy || appearanceBusy || !onGenerateAppearance}
-                          title="Regenerate the shared species canon (one AI call per race, cached for the whole world). This character's own dossier is NOT re-rolled.">
-                          {speciesBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<RefreshCw className="h-3.5 w-3.5 mr-1" />)}
-                          {raceDossier ? "Regenerate species" : "Generate species"}
-                        </Button>
-                        <span className="text-[10px] text-muted-foreground">
-                          Cached in <code className="rounded bg-muted px-1">data/race-dossiers/</code> — one canon per race per world.
-                        </span>
-                      </div>
-                    </details>
-
-                    <details className="mt-2 rounded-md border bg-background p-3">
-                      <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
-                        Portrait prompt (EN — for image generator)
-                      </summary>
-                      <p className="mt-2 text-xs text-foreground/90 leading-relaxed whitespace-pre-line">{appearanceDossier.portraitPrompt}</p>
+                      <p className="mt-2 max-h-48 overflow-y-auto text-[11px] leading-relaxed text-foreground/90 break-words">
+                        {appearanceDossier.portraitPrompt}
+                      </p>
                     </details>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}
-                        title="Copy the English portrait prompt (story-styled canon: 96×80 art-pixel sprite upscaled ×16 to 1536×1280, full-width shoulders, species canon block, hex palette, flat RGB(128,160,128) sage background)">
+                        title="Copy the English portrait prompt: a single line of prose (story-styled art direction, 96×80 art-pixel sprite upscaled ×16 to 1536×1280, full-width shoulders, hex palette, flat RGB(128,160,128) sage background)">
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
                       </Button>
                       <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy}
-                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this dossier, the species canon and the story's tone/world. Closing the card no longer loses the result.">
+                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this look snapshot and the story's tone/world. Closing the card no longer loses the result.">
                         {genBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<ImagePlus className="h-3.5 w-3.5 mr-1" />)}
                         {genImage ? "Regenerate image" : "Generate portrait"}
                       </Button>
-                      <Button size="sm" variant="outline" disabled={appearanceBusy || speciesBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}
-                        title="Re-roll this character's whole dossier (face, skin, clothing, palette). To refresh only the shared species canon use «Regenerate species» above.">
-                        {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<RefreshCw className="h-3.5 w-3.5 mr-1" />)}
-                        Regenerate
+                      <Button size="sm" variant="outline" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}
+                        title="Roll a brand-new random appearance (hair, eyes, skin, face, build, clothing, marks, palette). Character, personality and lore are untouched; only explicit appearance facts written in the lore are kept. The previous look is discarded, not reused.">
+                        {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Dices className="h-3.5 w-3.5 mr-1" />)}
+                        Re-roll look
                       </Button>
                       {appearanceError && (<span className="text-xs text-red-500">{appearanceError}</span>)}
                     </div>
@@ -464,9 +435,9 @@ export default function CharacterDetailModal({
                       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
                         <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                          An earlier image exists for this character, but it was made with an older prompt canon.
-                          Press <b className="font-semibold">Generate portrait</b> to get the current one
-                          (1536×1280 grid of 16×16 blocks, full-width shoulders, species canon, hex palette).
+                          An earlier image exists for this character, but it was made for a previous look roll.
+                          Press <b className="font-semibold">Generate portrait</b> to render the current one
+                          (1536×1280 grid of 16×16 blocks, full-width shoulders, hex palette).
                         </span>
                       </div>
                     )}
@@ -504,9 +475,9 @@ export default function CharacterDetailModal({
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      Dense AI appearance dossier (race and species anatomy, face, expression, skin tones with shadows
-                      and highlights, hair, clothing, marks, hex palette) plus the shared species canon of this world
-                      and a portrait prompt styled after the story's tone. Generate it to feed a portrait generator.
+                      Roll a random appearance for this character: race and species anatomy, face, expression, skin tones with
+                      shadows and highlights, hair, clothing, marks and a hex palette, plus a one-line portrait prompt styled
+                      after the story's tone. Only explicit appearance facts from the lore are kept — the rest is random.
                     </p>
                     <Button size="sm" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(false)}>
                       {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Wand2 className="h-3.5 w-3.5 mr-1" />)}
@@ -662,7 +633,7 @@ function DossierRow({ label, translated, original }: { label: string; translated
   );
 }
 
-/** 🆕 Палитра: свотчи из EN-канона (hex не переводится) + строка описания. */
+/** Палитра: свотчи из EN-канона (hex не переводится) + строка описания. */
 function PaletteRow({ label, translated, original }: { label: string; translated?: string; original?: string }) {
   if (!original && !translated) return null;
   const swatches = parsePalette(original);

@@ -1,7 +1,14 @@
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import { getGameByNid, insertGame } from "@/db/games.ts";
-import genAppearanceDossier, { backfillDossierRace } from "@/ai/gen-appearance-dossier.ts";
-import { getCachedRaceEntry } from "@/ai/race-dossier-store.ts";
+import genAppearanceDossier, {
+  refreshDossierSnapshot,
+  translateDossierFields,
+  speciesTraitsFromCanon,
+} from "@/ai/gen-appearance-dossier.ts";
+import { ensureRaceDossier } from "@/ai/gen-race-dossier.ts";
+import { raceKeyOf } from "@/ai/race-dossier-store.ts";
+import { buildPortraitPrompt } from "@/ai/build-portrait-prompt.ts";
+import { inferRaceForCharacter } from "@/ai/infer-race.ts";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -13,19 +20,27 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+function clean(v: unknown): string {
+  return typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
+}
+
 /**
- * POST /appearance-dossier { gameNid, unitNid, targetLanguage?, force?, forceRace? }
+ * POST /appearance-dossier
+ *   { gameNid, unitNid, targetLanguage?, force?, reroll?, forceRace? }
  *
- * 🆕 Волна 12: помимо досье персонажа генерируется/берётся из кэша ВИДОВОЙ
- * канон расы (один на мир+расу) — он входит в промпт блоком RACE: и приходит
- * клиенту как raceDossier / raceDossierTranslated.
+ * 🆕 Волна 13: внешность — случайный ролл, раса — общий канон.
+ *   • нет снапшота            → новый ролл (LLM);
+ *   • force / reroll = true   → НОВЫЙ ролл с нуля: прошлое досье игнорируется
+ *                               (кроме имени расы — оно sticky), seed новый;
+ *   • снапшот + тот же язык   → отдаём как есть + выравнивание raceTraits по
+ *                               общему канону расы (без LLM);
+ *   • снапшот + другой язык   → только перевод снапшота, лицо НЕ меняется;
+ *   • forceRace = true        → новый ОБЩИЙ канон анатомии расы и применение
+ *                               его ко ВСЕМ персонажам этой расы в игре
+ *                               (индивидуальная внешность не трогается).
  *
- * 🆕 ЛЕНИВАЯ ДОЗАЛИВКА: если досье старое (11 полей, без race), раса выводится
- * из лора детерминированно и канон догенерируется БЕЗ перегенерации остальных
- * полей — лицо/одежда/палитра персонажа не меняются.
- *
- * force=true    — перегенерировать досье персонажа (LLM, все 14 полей);
- * forceRace=true — перегенерировать видовой канон расы (LLM, 1 вызов на расу).
+ * Ответ: { success, cached, rerolled, seed?, dossier, dossierTranslated,
+ *          speciesCanon?, speciesUpdated?, raceBackfilled }
  */
 export async function handleAppearanceDossier(req: Request): Promise<Response> {
   const logger = getCurrentLogger();
@@ -38,6 +53,7 @@ export async function handleAppearanceDossier(req: Request): Promise<Response> {
     unitNid?: string;
     targetLanguage?: string;
     force?: boolean;
+    reroll?: boolean;
     forceRace?: boolean;
   } = {};
   try {
@@ -46,10 +62,12 @@ export async function handleAppearanceDossier(req: Request): Promise<Response> {
     return json({ success: false, error: `Invalid JSON body: ${String(err)}` }, 400);
   }
 
-  const { gameNid, unitNid, force, forceRace } = body;
+  const { gameNid, unitNid } = body;
   if (!gameNid || !unitNid) {
     return json({ success: false, error: "Missing gameNid or unitNid" }, 400);
   }
+  const wantReroll = !!(body.force || body.reroll);
+  const wantSpecies = !!body.forceRace;
 
   try {
     const game = getGameByNid(gameNid);
@@ -65,72 +83,144 @@ export async function handleAppearanceDossier(req: Request): Promise<Response> {
     const worldName = game.worldSummary?.worldName;
     const worldDescription = game.worldSummary?.description;
 
-    const cachedOk =
-      !force &&
-      character.appearanceDossier &&
-      (character.appearanceDossier_lang ?? undefined) === (targetLanguage ?? undefined);
+    let dirty = false;
+    let cached = false;
+    let seed: string | undefined;
+    let raceBackfilled = false;
+    let speciesUpdated = 0;
+    let speciesCanon: { race: string; anatomy: string; translated?: string } | undefined;
 
-    let dossier;
-    let dossierTranslated;
-    let lang;
+    // ========================================================================
+    // 🆕 ОБЩИЙ КАНОН РАСЫ: перегенерация + применение ко всем её персонажам.
+    // ========================================================================
+    if (wantSpecies) {
+      const raceName = clean(character.appearanceDossier?.race) ||
+        clean(inferRaceForCharacter(
+          character.characterIdea,
+          character.appearanceDossier ?? null,
+          character.unitData?.desc,
+        ));
+      if (!raceName) {
+        return json({
+          success: false,
+          error: "Race is unknown for this character — the lore names no species. Re-roll the look first.",
+        }, 400);
+      }
+      const entry = await ensureRaceDossier({
+        gameNid,
+        race: raceName,
+        worldName,
+        worldDescription,
+        tone: game.tone,
+        targetLanguage,
+        force: true,
+      });
+      if (!entry) {
+        return json({ success: false, error: "Species canon generation failed" }, 502);
+      }
+      const traits = speciesTraitsFromCanon(entry.dossier);
+      const key = raceKeyOf(raceName);
+      for (const c of game.characters) {
+        const d = c.appearanceDossier;
+        if (!d) continue;
+        if (raceKeyOf(d.race) !== key) continue;
+        d.raceTraits = traits;
+        if (entry.translated?.anatomy) {
+          c.appearanceDossier_translated = {
+            ...(c.appearanceDossier_translated ?? {}),
+            raceTraits: entry.translated.anatomy,
+          };
+        }
+        d.portraitPrompt = buildPortraitPrompt(d, {
+          tone: game.tone,
+          worldName,
+          worldDescription,
+          race: d.race,
+        });
+        speciesUpdated++;
+      }
+      speciesCanon = { race: entry.race, anatomy: traits, translated: entry.translated?.anatomy };
+      dirty = true;
+      logger.info(
+        `[appearance-dossier] species canon "${entry.race}" regenerated → applied to ${speciesUpdated} character(s) of ${gameNid}`,
+      );
+    }
 
-    if (cachedOk) {
-      dossier = character.appearanceDossier!;
-      dossierTranslated = character.appearanceDossier_translated;
-      lang = character.appearanceDossier_lang;
+    const snapshot = character.appearanceDossier;
+
+    if (snapshot && !wantReroll) {
+      // Снапшот живёт до следующего ролла: раса/канон/промпт, LLM не дёргаем.
+      const refresh = await refreshDossierSnapshot({
+        dossier: snapshot,
+        characterIdea: character.characterIdea,
+        unitDesc: character.unitData?.desc,
+        gameNid,
+        worldName,
+        worldDescription,
+        tone: game.tone,
+        targetLanguage,
+      });
+      character.appearanceDossier = refresh.dossier;
+      if (refresh.translatedPatch) {
+        character.appearanceDossier_translated = {
+          ...(character.appearanceDossier_translated ?? {}),
+          ...refresh.translatedPatch,
+        };
+      }
+      raceBackfilled = refresh.changed;
+      dirty = dirty || refresh.changed;
+      cached = true;
+
+      // Смена языка = перевод того же лица, а не новый ролл.
+      const haveLang = character.appearanceDossier_lang ?? undefined;
+      if ((targetLanguage ?? undefined) !== haveLang) {
+        try {
+          const translated = await translateDossierFields(refresh.dossier, targetLanguage);
+          character.appearanceDossier_translated = translated;
+          character.appearanceDossier_lang = targetLanguage;
+          dirty = true;
+        } catch (err) {
+          logger.error("Appearance dossier translation failed — keeping previous display copy", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
     } else {
-      // Известный канон расы этого персонажа (если есть) — чтобы перегенерация
-      // досье не спорила с видовым каноном мира.
-      const knownRace = character.appearanceDossier?.race;
-      const raceCanon = knownRace ? getCachedRaceEntry(gameNid, knownRace)?.dossier : undefined;
-
+      // 🎲 Новый случайный ролл. Прошлое досье НЕ подаётся; имя расы — sticky.
       const result = await genAppearanceDossier({
         characterIdea: character.characterIdea,
+        unitDesc: character.unitData?.desc,
         worldName,
         worldDescription,
         tone: game.tone,
         targetLanguage,
         gameNid,
-        raceCanon,
+        knownRace: snapshot?.race,
       });
-      dossier = result.dossier;
-      dossierTranslated = result.dossierTranslated;
-      lang = result.lang;
+      character.appearanceDossier = result.dossier;
+      character.appearanceDossier_translated = result.dossierTranslated;
+      character.appearanceDossier_lang = result.lang;
+      seed = result.seed;
+      dirty = true;
     }
 
-    // 🆕 Дозаливка расы + видовой канон + пересборка промпта (идемпотентно).
-    const backfill = await backfillDossierRace({
-      dossier,
-      characterIdea: character.characterIdea,
-      unitDesc: character.unitData?.desc,
-      gameNid,
-      worldName,
-      worldDescription,
-      tone: game.tone,
-      targetLanguage,
-      forceRace: !!forceRace,
-    });
-    dossier = backfill.dossier;
-    if (backfill.translatedPatch) {
-      dossierTranslated = { ...(dossierTranslated ?? {}), ...backfill.translatedPatch };
-    }
+    if (dirty) insertGame(game);
 
-    character.appearanceDossier = dossier;
-    character.appearanceDossier_translated = dossierTranslated;
-    character.appearanceDossier_lang = lang;
-    insertGame(game);
-
+    const dossier = character.appearanceDossier!;
     logger.info(
-      `[appearance-dossier] dossier for ${unitNid} (lang=${lang ?? "en"}, cached=${!!cachedOk}, race=${backfill.raceEntry?.race ?? dossier.race ?? "—"}, backfilled=${backfill.changed})`,
+      `[appearance-dossier] ${unitNid}: ${wantReroll ? "rerolled" : cached ? "snapshot" : "rolled"} (lang=${character.appearanceDossier_lang ?? "en"}, race=${dossier.race || "—"}${seed ? `, seed=${seed}` : ""})`,
     );
+
     return json({
       success: true,
-      cached: !!cachedOk,
+      cached,
+      rerolled: wantReroll,
+      seed,
       dossier,
-      dossierTranslated,
-      raceDossier: backfill.raceEntry?.dossier,
-      raceDossierTranslated: backfill.raceEntry?.translated,
-      raceBackfilled: backfill.changed,
+      dossierTranslated: character.appearanceDossier_translated,
+      speciesCanon,
+      speciesUpdated,
+      raceBackfilled,
     });
   } catch (err) {
     logger.error("appearance-dossier endpoint error", {

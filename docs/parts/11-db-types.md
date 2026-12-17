@@ -42,10 +42,15 @@ TEXT-колонка `narrative_overview`.
   `units.json` после переназначения портрета/класса в редакторе. Отображение лечится гидратацией через `/game-roster`
   (БД не перезаписывается гидратацией — она остаётся каноном для генерации следующих глав).
   🆕 Каждый персонаж также несёт: `characterIdea_translated` (+ `_lang`), `appearanceDossier` (+ `_translated`, `_lang`).
+  🆕 **Волна 13: канон персонажа — только `characterIdea`.** `appearanceDossier` — **снапшот последнего случайного
+  ролла внешности**, а не канон: он нужен для отображения и стабильного `promptHash`, но при `force`/`reroll`
+  полностью отбрасывается (в промпт не подаётся). Исключения — `race` (sticky: лор → прошлый снапшот → LLM один раз)
+  и `raceTraits` (дословная копия общего канона расы, одинаковая у всех её персонажей).
   🆕 **`appearanceDossier.portraitPrompt` НЕ является источником правды**: он пересобирается детерминированно
   (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения никогда
-  не попадают ни в UI, ни в генерацию изображений.
-  🆕 **Поля досье краткие** (см. «🪖 Ростер всех юнитов»): длинные старые досье укорачиваются только по Regenerate.
+  не попадают ни в UI, ни в генерацию изображений. Формат — **одна строка** без блоков и переносов.
+  🆕 **Поля досье плотные** (см. «🪖 Ростер всех юнитов»): кламп применяется при ролле, старые досье на чтении не режутся.
+  🆕 Seed ролла в БД **не хранится** — только в логе и в ответе API (`seed`).
   **`/portrait-manager/assign` обновляет БД сам** (portrait_nid + portraitMetadata + usedPortraits).
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
   (в selection-режиме менеджер делает его сам сразу после rename); отображение на сайте корректно сразу,
@@ -215,15 +220,44 @@ affinity: Affinity | null;
 portrait_nid: string;
 stat_cap_modifiers?: Record<string, number>;
 }
-// 🆕 server/ai/types/appearance-dossier.ts
-// LLM-схема = 11 КРАТКИХ визуальных полей (без portraitPrompt): summary ≤18 слов,
-// остальные — сжатые заметки ≤12 слов (бюджеты в .describe); полный тип добавляет prompt.
+// 🆕 server/ai/types/appearance-dossier.ts (волна 13)
+// LLM-схема = 14 плотных визуальных полей (без portraitPrompt); полный тип добавляет промпт.
+// Досье = СНАПШОТ последнего случайного ролла; race — sticky, raceTraits — общий канон расы.
 interface AppearanceDossier {
-summary: string; face: string; build: string; skin: string; hair: string;
-eyes: string; clothing: string; accessories: string; distinctiveFeatures: string;
-palette: string; vibe: string;
-portraitPrompt: string;             // 🆕 детерминированный (build-portrait-prompt.ts): стиль из истории + грид 96×80 + фон #80A080, не от LLM
+summary: string;
+race?: string;                      // 🆕 имя вида: лор → прошлый снапшот → LLM один раз
+raceTraits?: string;                // 🆕 ДОСЛОВНАЯ копия RaceDossier.anatomy (общая для всей расы)
+face: string;
+expression?: string;                // 🆕 взгляд/рот/эмоция (поза 3/4-left задаётся сервером)
+build: string; skin: string; hair: string; eyes: string;
+clothing: string; accessories: string; distinctiveFeatures: string;
+palette: string;                    // ровно 6 записей "#RRGGBB name"
+vibe: string;
+portraitPrompt: string;             // 🆕 детерминированный, ОДНА СТРОКА (build-portrait-prompt.ts)
 }
+// 🆕 server/ai/types/race-dossier.ts — общий канон расы (только анатомия)
+interface RaceDossier {
+race: string;                       // каноническое имя вида, 1-3 слова
+anatomy: string;                    // одна строка ≤~28 слов: череп/челюсть/бровь/уши/нос/зубы/шея/плечи + шкура вида
+}
+interface RaceDossierEntry {
+race: string; key: string;          // key = raceKeyOf(race): 'Ork (Warboss)' → 'ork'
+dossier: RaceDossier;
+translated?: Partial<RaceDossier>;
+lang?: string;
+updatedAt: number;
+}
+// 🆕 server/ai/gen-appearance-dossier.ts — публичный API
+genAppearanceDossier({
+characterIdea, unitDesc?, worldName?, worldDescription?, tone?, targetLanguage?, gameNid?,
+knownRace?,                         // 🆕 имя расы из прошлого снапшота (sticky)
+}): Promise<{ dossier; dossierTranslated?; lang?; seed? }>
+refreshDossierSnapshot({ dossier, characterIdea?, unitDesc?, gameNid?, worldName?, worldDescription?, tone?, targetLanguage? })
+: Promise<{ dossier; changed; translatedPatch? }>   // 🆕 без LLM, вместо backfillDossierRace
+translateDossierFields(dossier, lang?): Promise<Partial<AppearanceDossier> | undefined>
+rollAppearance(): { seed: string; directives: string[] }             // 🆕 crypto-seed + mulberry32
+collectAppearanceConstraints(characterIdea?, unitDesc?): string[]    // 🆕 только явные факты внешности
+speciesTraitsFromCanon(canon?): string                               // 🆕 кламп anatomy под raceTraits
 // Character (финальный)
 interface Character {
 characterIdea: CharacterIdea;
@@ -256,6 +290,9 @@ firstSeenAs?: FirstSeenAs; affinity?: string; classDirection?: string;
 physicalDescription?: string; inGameDescription?: string; deathQuote?: string;
 [key: string]: any;
 }
+// client: 🆕 AppearanceDossier зеркалит серверный (race/raceTraits/expression опциональны —
+// у старых досье их нет); интерфейс RaceDossier с клиента УДАЛЁН в волне 13.
+// client: AppearanceEntry в CharactersPanel = { dossier, translated }
 // client: tolerant DeadCharacterRecord
 interface DeadCharacterRecord {
 characterNid?: string; firstName?: string; name?: string; role?: string;
