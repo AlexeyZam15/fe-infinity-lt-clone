@@ -1,21 +1,22 @@
 import { z } from "zod";
 
-// Подробное визуальное досье персонажа.
-// 🆕 portraitPrompt БОЛЬШЕ НЕ генерируется LLM: схема ниже описывает только
-// 11 визуальных полей. portraitPrompt собирается детерминированно
-// (build-portrait-prompt.ts) из этих полей + tone игры и дописывается сервером.
+// 🆕 КРАТКОЕ визуальное досье персонажа: summary — одно короткое предложение,
+// остальные поля — сжатые строки-заметки (несколько слов), без абзацев-описаний.
+// portraitPrompt НЕ генерируется LLM: схема ниже описывает только 11 визуальных
+// полей. Промпт собирается детерминированно (build-portrait-prompt.ts) из этих
+// полей + стилистики истории (tone/world) и дописывается сервером.
 export const AppearanceDossierSchema = z.object({
-  summary: z.string().describe("1-2 sentence overall visual impression of the character"),
-  face: z.string().describe("Face shape, features, expression, notable details"),
-  build: z.string().describe("Body type, height, posture, physical presence"),
-  skin: z.string().describe("Skin tone, texture, marks"),
-  hair: z.string().describe("Hair color, style, length"),
-  eyes: z.string().describe("Eye color, shape, expression"),
-  clothing: z.string().describe("Outfit / armor, materials, colors, condition"),
-  accessories: z.string().describe("Gear, jewelry, carried weapons, trinkets"),
-  distinctiveFeatures: z.string().describe("Scars, tattoos, unusual traits that make them recognizable"),
-  palette: z.string().describe("Dominant color palette (3-5 colors)"),
-  vibe: z.string().describe("Overall mood / aesthetic / archetype"),
+  summary: z.string().describe("ONE short sentence, max ~18 words: who they are + the single most striking visual trait"),
+  face: z.string().describe("Max ~12 words, comma-separated traits: face shape, key features, expression"),
+  build: z.string().describe("Max ~10 words: body type, height, posture"),
+  skin: z.string().describe("Max ~8 words: skin tone, texture, marks"),
+  hair: z.string().describe("Max ~8 words: hair color, style, length"),
+  eyes: z.string().describe("Max ~8 words: eye color, shape, expression"),
+  clothing: z.string().describe("Max ~12 words: outfit/armor, materials, colors"),
+  accessories: z.string().describe("Max ~10 words: gear, jewelry, carried trinkets; 'none' if nothing"),
+  distinctiveFeatures: z.string().describe("Max ~10 words: scars, tattoos, unusual recognizable traits"),
+  palette: z.string().describe("3-5 color names only, comma-separated"),
+  vibe: z.string().describe("2-5 words: overall mood / archetype"),
 });
 
 // Полный тип досье = визуальные поля + детерминированный промпт.

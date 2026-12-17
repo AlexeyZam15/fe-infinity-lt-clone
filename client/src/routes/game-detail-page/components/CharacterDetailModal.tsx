@@ -366,11 +366,11 @@ export default function CharacterDetailModal({
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}
-                        title="Copy the English portrait prompt (90s JRPG canon: 96×80 art-pixel grid, nearest-neighbor blocks, flat RGB(128,160,128) background)">
+                        title="Copy the English portrait prompt (story-styled pixel-art canon: 96×80 art-pixel grid, nearest-neighbor blocks, flat RGB(128,160,128) sage background)">
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
                       </Button>
                       <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy}
-                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this dossier (96×80 art-pixel grid). Closing the card no longer loses the result.">
+                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this dossier and the story's tone/world (96×80 art-pixel grid). Closing the card no longer loses the result.">
                         {genBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<ImagePlus className="h-3.5 w-3.5 mr-1" />)}
                         {genImage ? "Regenerate image" : "Generate portrait"}
                       </Button>
@@ -388,8 +388,8 @@ export default function CharacterDetailModal({
                         <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
                           An earlier image exists for this character, but it was made with an older prompt canon.
-                          Press <b className="font-semibold">Generate portrait</b> to get the current 90s JRPG
-                          96×80 pixel-grid style.
+                          Press <b className="font-semibold">Generate portrait</b> to get the current story-styled
+                          96×80 pixel-grid canon.
                         </span>
                       </div>
                     )}
@@ -427,7 +427,7 @@ export default function CharacterDetailModal({
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      Detailed AI appearance dossier (face, build, skin, hair, eyes, clothing, distinctive features, palette) plus a ready-to-use portrait prompt. Generate it to feed a portrait generator.
+                      Compact AI appearance dossier (one-line notes: face, build, skin, hair, eyes, clothing, distinctive features, palette) plus a portrait prompt styled after this story's tone and world. Generate it to feed a portrait generator.
                     </p>
                     <Button size="sm" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(false)}>
                       {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Wand2 className="h-3.5 w-3.5 mr-1" />)}

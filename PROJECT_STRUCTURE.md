@@ -118,7 +118,7 @@ client/
 │   │           ├── ConfirmDialogs.tsx           # Диалоги подтверждения (delete, regenerate)
 │   │           ├── FixGameBugsDialog.tsx        # Диалог автопочинки через AI
 │   │           ├── CharactersPanel.tsx          # 🔑 7 секций (герои + Generic Forces + Other Units), ростер всех юнитов, гидратация из /game-roster, rosterVersion bump после замены портрета, 🆕 генерация досье внешности
-│   │           ├── CharacterDetailModal.tsx     # 🔑 Карточка только из сгенерированных данных + перевод лора (LoreText) + 🆕 Appearance (AI) досье + спойлер Portrait prompt + Copy prompt + 🆕 Generate portrait (прокси→Qwen) + превью + Save & assign + восстановление после закрытия + Replace portrait; 🆕 stale-подсказка если кэш-превью старше канона промпта; 🆕 пояснение что Save печёт кадр 96×80, оригинал статика остаётся в originals/
+│   │           ├── CharacterDetailModal.tsx     # 🔑 Карточка только из сгенерированных данных + перевод лора (LoreText) + 🆕 Appearance (AI) досье (краткие поля) + спойлер Portrait prompt + Copy prompt + 🆕 Generate portrait (прокси→Qwen) + превью + Save & assign + восстановление после закрытия + Replace portrait; 🆕 stale-подсказка если кэш-превью старше канона промпта; 🆕 пояснение что Save печёт кадр 96×80, оригинал статика остаётся в originals/
 │   │           ├── PortraitPickerDialog.tsx     # 🆕 Пикер замены портрета = САМ PortraitManager в диалоге (selection-режим)
 │   │           └── UnitDetailModal.tsx          # 🆕 Модалка дженерика/юнита без профиля: класс, фракция, ×N, статы класса
 │   ├── components/
@@ -161,7 +161,7 @@ client/
 | `ChapterPromptDialog.tsx` | Фазы `input` (свой концепт, опционально) → `review` (обязательный AI-драфт, редактируемый) + Re-draft по фидбеку + Back |
 | `ChapterGenerationModal.tsx` | Прогресс генерации; при ошибке — текст ошибки + «Try Again» (resume из pending-кэша **и** per-call LLM-кэша) |
 | `CharactersPanel.tsx` | 7 секций: Protagonist ⭐ / Main Party 🟦 / Allies 🟩 / Enemies 🟥 / Fallen 💀 + **Generic Forces 🟧** (дженерики, ×N) + **Other Units** (именованные без профиля). Гидратация персонажей живыми данными `/game-roster`; резолв портретов через `unitData.portrait_nid` → `firstName` → `originalName`; после замены портрета — `handlePortraitChanged` (rosterVersion + sessionVersion bump). 🆕 Генерация досье внешности (`handleGenerateAppearance` → `POST /appearance-dossier`). 🆕 Портреты обновляются **живо** без перезагрузки страницы через шину `portrait-live-refresh` (DOM-bump + MutationObserver) |
-| `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — досье внешности; 🆕 portrait prompt **скрыт спойлером по умолчанию** («Portrait prompt (EN — for image generator)»), кнопки **Copy prompt** (копирует детерминированный EN-канон, не раскрывая спойлер) + **Regenerate** + 🆕 **Generate portrait** (POST /portrait-manager/generate → прокси :5000 → Qwen; превью + **Save & assign** = add+assign+живое обновление; при открытии карточки превью/спиннер **восстанавливаются** через GET generate-result, закрытие карточки не теряет результат). 🆕 Если кэш-превью сделано по устаревшему канону промпта (`stale: true`) — янтарная подсказка «Generate portrait» вместо молчаливого старого арта. 🆕 Блок превью поясняет: Save печёт кадр 96×80 (crop → area-average → palette-snap, фон #80A080), оригинал статика остаётся в `originals/`. Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
+| `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — 🆕 **краткое** досье внешности (однострочные заметки); 🆕 portrait prompt **скрыт спойлером по умолчанию** («Portrait prompt (EN — for image generator)»), кнопки **Copy prompt** (копирует детерминированный EN-канон — стиль истории + грид 96×80 + шалфейный фон #80A080, не раскрывая спойлер) + **Regenerate** + 🆕 **Generate portrait** (POST /portrait-manager/generate → прокси :5000 → Qwen; превью + **Save & assign** = add+assign+живое обновление; при открытии карточки превью/спиннер **восстанавливаются** через GET generate-result, закрытие карточки не теряет результат). 🆕 Если кэш-превью сделано по устаревшему канону промпта (`stale: true`) — янтарная подсказка «Generate portrait» вместо молчаливого старого арта. 🆕 Блок превью поясняет: Save печёт кадр 96×80 (crop → area-average → palette-snap, фон #80A080), оригинал статика остаётся в `originals/`. Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
 | `PortraitPickerDialog.tsx` | 🆕 Пикер замены = сам менеджер портретов в диалоге (`embedded` + `selection`): баннер «Replacing portrait for X», ✓ quick assign на карточке, «Use this portrait» в досье, подсветка current; монтируется только при открытии (свежий список) |
 | `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
 | `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap или static-панель, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (🆕 имя редактируемо = rename, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). 🆕 **Карандаш на карточке** (по ховеру, слева от корзины) открывает досье сразу в режиме Edit. 🆕 **Save changes / Rename & save возвращают к сетке** всех портретов. 🆕 **Футер кнопок прилипнут** снизу (DialogContent = flex-колонка: скролл-область + фиксированный футер). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields (🆕 имя применяется как есть), автодетект offsets (`/auto-frame`, только 128×112), валидация. 🆕 Строка размеров превью (`dimsNote`) различает: атлас (as-is, без separate original) / новый файл (→ будет запечён в 96×80) / готовый кадр 96×80 (то, что рисует игра) / legacy-статик (re-bake при Save из originals/) |
@@ -218,7 +218,7 @@ server/
 │   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
 │   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: list / add / update (🆕 + rename) / delete (+ originals cleanup) / auto-frame / image / assign; мутации через portrait-library-store + sync-portrait-to-projects; 🆕 optimize-portrait-png (bake 96×80 для статиков) на add/update; originals только для статиков
 │   ├── portrait-manager-generate.ts        # 🆕 🔑 POST /portrait-manager/generate {gameNid,unitNid} + GET /portrait-manager/generate-result: промпт строится СЕРВЕРОМ (без LLM и без доверия клиенту) → прокси :5000 /v1/images/generations (Qwen) → PNG; 🆕 size 2048x1707 (прокси игнорирует — аспект задаёт промпт); 🆕 кэш (память + data/generated-portraits/) с promptHash + дедуп запущенных job; 🆕 GET отдаёт stale/idle если канон промпта сменился
-│   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — генерация/возврат досье внешности; 🆕 нормализация (пересборка) portraitPrompt при каждом обращении + persist
+│   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — генерация/возврат КРАТКОГО досье внешности; 🆕 нормализация (пересборка) portraitPrompt при каждом обращении + persist
 │   ├── portrait-library-version.ts         # 🆕 GET /portrait-library-version — версия библиотеки портретов (для живого polling)
 │   ├── generate-next-chapter.ts            # POST /generate-next-chapter
 │   ├── regenerate-current-chapter.ts       # POST /regenerate-current-chapter (снос уровня/событий/stub/suspend → createNextChapter)
@@ -238,14 +238,14 @@ server/
 │   ├── gen-chapter-idea.ts                 # 🔑 ChapterIdea: chapterPrompt + feedback + displayTranslation + 🆕 conceptBeats/battleBeats/castOverrides/campaignStageIndexes/policies + валидаторы + reconciliation
 │   ├── gen-chapter.ts                      # Реэкспорт gen-chapter/gen-chapter.ts
 │   ├── gen-and-save-title-image.ts         # Генерация обложки
-│   ├── build-portrait-prompt.ts            # 🆕 🔑 Детерминированная сборка portraitPrompt БЕЗ LLM: 🆕 канон «90s JRPG SNES/PS1 pixel-art: спрайт 96×80 арт-пикселей, nearest×21 на канвасе 2048, плоские блоки, zero AA/blur/gradient/noise/dither» + bust-ландмарки в арт-пикселях + плоский chroma-key **МАДЖЕНТА #FF00FF** (сервер мапит в движковый #80A080) + запрет watermark/logo/text + бюджет длины PORTRAIT_PROMPT_MAX_CHARS=1200 (клаузы досье по весам с гарантированными минимумами, санитайзер фона/флуда, обрезка по границам); normalizeAppearanceDossier / normalizeGameDossiers
+│   ├── build-portrait-prompt.ts            # 🆕 🔑 Детерминированная сборка portraitPrompt БЕЗ LLM: 🆕 стиль ИЗ ИСТОРИИ (бакеты ключевых слов: тон → мир → дефолт; без захардкоженного жанра) + технический канон «спрайт 96×80 арт-пикселей, nearest×21 на канвасе 2048, плоские блоки, zero AA/blur/gradient/noise/dither» + bust-ландмарки в арт-пикселях + плоский фон-ключ **ШАЛФЕЙ #80A080 (128,160,128) напрямую** (защита зеленокожих: зелёные тона персонажа темнее/насыщеннее фона + замкнутый тёмный контур) + запрет watermark/logo/text + бюджет длины PORTRAIT_PROMPT_MAX_CHARS=1200 (клаузы досье по весам с гарантированными минимумами, санитайзер фона/флуда, обрезка по границам); normalizeAppearanceDossier / normalizeGameDossiers (+ worldDescription)
 │   ├── gen-villager-dialogue.ts
 │   ├── gen-villager-dialogues-batch.ts     # Batch диалогов (~75% экономии токенов)
 │   ├── translate-strings.ts                # 🔑 Пакетный перевод строк: дедупликация + бюджет символов (8000 / 120 строк)
 │   ├── translate-locale.ts                 # 🔑 Перевод .pot → .po → .mo + events.json + translations.json + ENGINE_UI_STRINGS + 🆕 лор персонажей
 │   ├── engine-ui-strings.ts                # 🔑 Курируемый список UI-строк движка + UI_TRANSLATION_OVERRIDES
 │   ├── translate-character-lore.ts         # 🆕 Перевод лора персонажей (characterIdea_translated), идемпотентный, с маркером языка
-│   ├── gen-appearance-dossier.ts           # 🆕 Досье внешности (structured 11 полей + перевод) + attachAppearanceDossiers; 🆕 portraitPrompt НЕ запрашивается у LLM — собирается детерминированно (build-portrait-prompt); спека атласа 128×112 УДАЛЕНА
+│   ├── gen-appearance-dossier.ts           # 🆕 КРАТКОЕ досье внешности (structured 11 полей: summary — одно предложение ≤18 слов, остальные — однострочные заметки ≤12 слов; детерминированный кламп по символам + перевод) + attachAppearanceDossiers; 🆕 portraitPrompt НЕ запрашивается у LLM — собирается детерминированно (build-portrait-prompt, стиль из tone/world); спека атласа 128×112 УДАЛЕНА
 │   ├── choose-top-level-music.ts
 │   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
 │   ├── repair-game.ts
@@ -286,7 +286,7 @@ server/
 │   │   ├── world-summary.ts                # worldName / description (+ *_translated)
 │   │   ├── character-idea.ts
 │   │   ├── enemy-faction.ts
-│   │   └── appearance-dossier.ts           # 🆕 AppearanceDossierSchema = 11 визуальных полей от LLM (без portraitPrompt); AppearanceDossier = 11 полей + portraitPrompt; APPEARANCE_DOSSIER_FIELDS = 11 (prompt не переводится)
+│   │   └── appearance-dossier.ts           # 🆕 AppearanceDossierSchema = 11 КРАТКИХ визуальных полей от LLM (без portraitPrompt; словесные бюджеты в describe); AppearanceDossier = 11 полей + portraitPrompt; APPEARANCE_DOSSIER_FIELDS = 11 (prompt не переводится)
 │   │
 │   ├── gen-chapter/
 │   │   ├── gen-chapter.ts                  # 🔑 Оркестратор: reconciliation ролей + Promise.allSettled + loadoutPolicy + battleBeatConversations
@@ -314,7 +314,7 @@ server/
 │   ├── write-all-portrait-options.ts       # 🆕 Атомарная запись TS (tmp+rename, skip если не изменился); ручной/авто экспорт, НЕ вызывается на каждый чих
 │   ├── sync-portrait-to-projects.ts        # 🆕 Раскатка PNG+offsets в *.ltproj (pushToProjects из add/update; task portraits:sync-projects)
 │   ├── library-portrait-image.ts           # 🆕 Кэш сырых PNG библиотеки + invalidatePortraitImageCache; 🆕 crop=1 кропит ТОЛЬКО атлас 128×112; Response отдаёт Uint8Array<ArrayBuffer> копию (TS 5.7 BodyInit)
-│   ├── optimize-portrait-png.ts            # 🆕 🔑 ЗАПЕКАНИЕ игрового кадра 96×80 для статиков + lossless-перекод атласов: двухуровневый кейинг (узкая затравка seedTol 6…16 от доминирующего цвета кромки + плавный рост шаг ≤5 / ≤45 + барьер по яркости тёмного контура), sanity-повтор (съели >92% или ink-bbox <18%), matting-деконтаминация каймы (a = d/dF, F = (C−(1−a)·bg)/a), снятие водяного знака (изолированные острова в правом нижнем углу), кроп (6:5 сверху если арт заполняет кадр, иначе ink-bbox) + 🆕 подрезка пустых нижних строк, area-average в premultiplied + порог a ≥ 0.5, 🆕 прижатие арта к нижней границе кадра, palette-snap к палитре исходника (≤256 цветов, фон→KEY, снап в фон запрещён), protect-сдвиг от KEY; 🆕 оригинал статика → assets/portraits/originals/, атлас 128×112 lossless as-is БЕЗ отдельного оригинала (legacy-оригинал атласа снимается); CLI для всей библиотеки
+│   ├── optimize-portrait-png.ts            # 🆕 🔑 ЗАПЕКАНИЕ игрового кадра 96×80 для статиков + lossless-перекод атласов: двухуровневый кейинг (узкая затравка seedTol 6…16 от доминирующего цвета кромки + плавный рост шаг ≤5 / ≤45 + барьер по яркости тёмного контура), sanity-повтор (съели >92% или ink-bbox <18%), matting-деконтаминация каймы (a = d/dF, F = (C−(1−a)·bg)/a), снятие водяного знака (изолированные острова в правом нижнем углу), кроп (6:5 сверху если арт заполняет кадр, иначе ink-bbox) + 🆕 подрезка пустых нижних строк, area-average в premultiplied + порог a ≥ 0.5, 🆕 прижатие арта к нижней границе кадра, palette-snap к палитре исходника (≤256 цветов, фон→KEY, снап в фон запрещён), protect-сдвиг от KEY; 🆕 оригинал статика → assets/portraits/originals/, атлас 128×112 lossless as-is БЕЗ отдельного оригинала (legacy-оригинал атласа снимается); кейинг сеется от кромки → фон кадра всегда точный #80A080 независимо от цвета ключа исходника (в т.ч. шалфейного из генерации); CLI для всей библиотеки
 │   ├── rename-portrait.ts                  # 🆕 🔑 Переименование nid: библиотека PNG+originals (если original есть — у статика), checkpoint, added-dates, векторы (id+embedding переиспользуются), оверлей+автоэкспорт, и каждый *.ltproj (PNG, portraits.json, units.json, события _source/_source_original/_translations) + force-синк
 │   ├── repair-portrait-refs.ts             # 🆕 🔑 CLI-починка ссылок: для каждого unit.portrait_nid и строки манифеста проверяет PNG (сигнатура+IHDR+IEND) и наличие строки в portraits.json; восстанавливает из библиотека→originals→другой проект; регистрирует PNG-сироты; не зависит от читаемости units.json (шаблон default.ltproj)
 │   ├── process-all-portraits.ts / gen-portrait-metadata.ts
@@ -384,7 +384,7 @@ server/
 │   ├── level.ts                            # Level.units: дженерики несут klass/faction/level/items
 │   └── portraits/portrait-metadata.ts      # 🆕 + staticPortrait?: boolean (выводится сервером из размера PNG)
 │
-├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.); 🆕 normalizeGameDossiers при КАЖДОМ чтении (getGameByNid/getAllGames) — авто-обновление portraitPrompt без Regenerate
+├── db/games.ts                             # SQLite база игр (narrative_overview, original_title и др.); 🆕 normalizeGameDossiers при КАЖДОМ чтении (getGameByNid/getAllGames) — авто-обновление portraitPrompt (стиль из истории) без Regenerate
 │
 ├── lib/
 │   ├── native-portrait-picker.ts           # 🆕 🔑 Тёплый PowerShell-пикер: OS-диалог в папке портретов (READY/OPEN/OK/CANCEL/ERR, watchdog, probe)
@@ -395,9 +395,9 @@ server/
 │   └── formatting/replace-bad-characters.ts
 │
 └── assets/                                 # portraits, generic-portraits (Man1..3/OldMan1/Woman1..2 — жители!), maps, music, items, tilesets, …
-    └── portraits/
-        ├── <name>.png                      # 🆕 Библиотечный файл: атлас 128×112 = lossless as-is (сам файл и есть нетронутые пиксели); статик = ГОТОВЫЙ игровой кадр 96×80 (фон #80A080, бюст прижат к низу)
-        └── originals/<name>.png            # 🆕 ТОЛЬКО нетронутые аплоады статиков (≠128×112): единственное место с полным качеством, источник для re-bake/восстановления; атласы здесь НЕ хранятся
+└── portraits/
+├── <name>.png                      # 🆕 Библиотечный файл: атлас 128×112 = lossless as-is (сам файл и есть нетронутые пиксели); статик = ГОТОВЫЙ игровой кадр 96×80 (фон #80A080, бюст прижат к низу)
+└── originals/<name>.png            # 🆕 ТОЛЬКО нетронутые аплоады статиков (≠128×112): единственное место с полным качеством, источник для re-bake/восстановления; атласы здесь НЕ хранятся
 # ⚠️ кириллического TTF здесь НЕТ — единственный источник шрифта: *.ltproj/resources/fonts/
 ```
 
@@ -1255,37 +1255,62 @@ Citizen может иметь `[0, 0, 251]` (0 вместо false) — трак�
 
 ### Назначение
 
-Подробное визуальное описание персонажа **по мнению нейросети** — для понимания как он выглядит
+🆕 **Краткое** визуальное описание персонажа **по мнению нейросети** — для понимания как он выглядит
 и для генерации подходящего портрета. Не путать с `portraitMetadata` (метаданные конкретной картинки).
 
-### Структура (11 полей от LLM + 1 детерминированное)
+### Структура (11 КРАТКИХ полей от LLM + 1 детерминированное)
 
 `summary`, `face`, `build`, `skin`, `hair`, `eyes`, `clothing`, `accessories`, `distinctiveFeatures`,
-`palette`, `vibe` — генерирует LLM (structured output).
-**`portraitPrompt`** 🆕 **НЕ генерируется LLM**: собирается детерминированно в `build-portrait-prompt.ts`:
+`palette`, `vibe` — генерирует LLM (structured output) по жёстким словесным бюджетам (`.describe` схемы):
+
+- `summary` — **ОДНО короткое предложение (≤18 слов)**: кто это + самая заметная визуальная черта;
+- остальные поля — **одна строка заметок через запятую (≤12 слов, лучше меньше)**: только цвета/формы/материалы;
+- `palette` — 3–5 названий цветов через запятую, ничего больше; `vibe` — 2–5 слов (настроение/архетип);
+- никаких объяснений, пересказа предыстории и флуда («indicating/suggesting/emphasizing» запрещены в промпте).
+  🆕 **Детерминированный кламп** (`compactDossierFields`): если модель всё равно разговорилась, каждое поле режется
+  по символьному потолку на границе клаузы/запятой/слова, висящие предлоги снимаются. Старые длинные досье в БД
+  укорачиваются только по **Regenerate** (кэнон на чтении не режется — это потеря данных).
+
+### Детерминированный `portraitPrompt` (`build-portrait-prompt.ts`)
+
+**НЕ генерируется LLM**; лимит `PORTRAIT_PROMPT_MAX_CHARS = 1200`. Скелет:
 
 ```text
-[Art direction: <game.tone>. ]            ← стиль ЗАВИСИТ от истории (tone), без захардкоженного жанра
-GBA-style Fire Emblem painterly pixel-art portrait, head and shoulders, crisp 1-pixel outlines.
-<summary> Skin: … Hair: … Eyes: … Wears: … <distinctiveFeatures>
-Background: one flat solid color, exactly RGB(128, 160, 128). The character must NOT contain
-RGB(128, 160, 128) anywhere — that color is for the background only. Keep in mind the image
-will be heavily downscaled.
+<СТРОКА СТИЛЯ — ИЗ ИСТОРИИ>                 ← бакет по tone → worldName/worldDescription → дефолт
+Real 96x80 sprite, nearest-neighbor x21 on 2048px canvas: every art pixel one solid 21x21 block.
+Flat blocks, hard stair edges. No AA/blur/gradient/noise/dither/texture/thin lines. 6:5 landscape.
+Bust: head+neck+shoulders, hair at row 0, head ~48 rows, face ~33 cols, eyes ~8 cols; bottom cuts
+upper chest; no hands/weapons; slightly left of center; eyes wide open, mouth shut, 3/4 left.
+Subject: <summary>  Face: …  Skin: …  Hair: …  Eyes: …  Wears: …  Gear: …  Marks: …  Palette: …
+World: <worldName>  Tone: <tone>
+2-4 flat tones/material, dark outlines. BG: flat sage #80A080 (128,160,128) edge to edge,
+no gradient/shadow/texture; figure greens darker/more saturated than BG, closed dark outline.
+No watermark/logo/text.
 ```
 
-Якорь стиля «GBA-style Fire Emblem painterly pixel-art» обязателен (без него генератор рисует «просто
-пиксель-арт»); форматный хвост гарантирует плоский COLORKEY-фон и отсутствие фонового цвета внутри персонажа.
-Спека атласа 128×112 **удалена** — сгенерированные портреты статичные.
+🆕 **Стиль ЗАВИСИТ от истории** (захардкоженного жанрового якоря нет): бакеты ключевых слов в порядке приоритета
+`comedic → grimdark → sci-fi → noir → cozy → epic`; сначала сканируется `game.tone`, только при отсутствии
+совпадений — `worldName + worldDescription`; нет сигналов → дефолт «16-bit fantasy». Примеры строк стиля:
+«Playful comedic pixel art, exaggerated expressive features, bold cheerful saturated palette» /
+«Grimdark gritty pixel art, harsh worn details, desaturated grim palette with cold accents».
+Технический канон (спрайт 96×80, nearest×21, плоские блоки, 6:5, bust-ландмарки) от истории НЕ зависит.
+🆕 **Фон-ключ — шалфейный #80A080 (128,160,128) НАПРЯМУЮ** (`GENERATION_KEY_HEX`): точный COLORKEY движка
+запрашивается у генератора как есть (маджента #FF00FF убрана). Защита зеленокожих (орки/гоблины/ящеры) заложена
+в промпт: зелёные тона персонажа темнее/насыщеннее фона + замкнутый тёмный контур вокруг фигуры. Серверный
+кейинг (`optimize-portrait-png.ts`) сеется от доминирующего цвета кромки и всегда пишет точный #80A080 —
+`optimize-portrait-png.ts` от цвета ключа исходника не зависит.
+⚠️ Смена канона промпта меняет `promptHash` → старые кэш-превью в `data/generated-portraits/` штатно помечаются
+`stale` (янтарная подсказка «Generate portrait» в карточке).
 
 ### Авто-обновление промптов (без Regenerate)
 
 Поскольку сборка чистая и дешёвая, промпт **пересчитывается при каждом чтении**:
 
 - `server/db/games.ts`: `normalizeGameDossiers(game)` в `getGameByNid` и `getAllGames` — старые сохранённые
-  атлас-промпты заменяются на лету; при ближайшей записи игры вылеченные промпты persist'ятся сами.
+  промпты заменяются на лету; при ближайшей записи игры вылеченные промпты persist'ятся сами.
 - `server/routes/appearance-dossier.ts`: нормализация + `insertGame` при каждом обращении (кэш и fresh).
-- `server/routes/portrait-manager-generate.ts`: строит промпт сервером из актуального досье + tone,
-  **игнорируя** любой клиентский промпт.
+- `server/routes/portrait-manager-generate.ts`: строит промпт сервером из актуального досье + стилистики истории
+  (`tone` + `worldName` + `worldDescription`), **игнорируя** любой клиентский промпт.
 
 ### Хранение на Character
 
@@ -1315,9 +1340,11 @@ appearanceDossier_lang?: string;                    // язык перевода
 Секция **«Appearance (AI)»** (`Palette` иконка):
 
 - Если досье есть: `DossierRow` для каждого поля (перевод основным текстом, английский под спойлером).
+  🆕 Поля краткие — по одной строке, без абзацев.
   🆕 **Portrait prompt по умолчанию СКРЫТ спойлером** `<details>` «Portrait prompt (EN — for image generator)»
   (паттерн LoreText «Original (English)»); при переоткрытии модалки спойлер снова свёрнут.
-  Рядом кнопки **Copy prompt** + **Generate portrait** + **Regenerate**.
+  Рядом кнопки **Copy prompt** (title описывает канон: стиль истории + грид 96×80 + шалфейный фон) +
+  **Generate portrait** + **Regenerate**.
 - Если нет: описание + кнопка **Generate appearance** (`Wand2` иконка) + спиннер (`Loader2`).
 
 ### Копирование промпта
@@ -1332,18 +1359,19 @@ CharacterDetailModal «Generate portrait»
 ▼ POST /portrait-manager/generate { gameNid, unitNid }
 server/routes/portrait-manager-generate.ts
 1. getGameByNid → character → appearanceDossier (без досье → 400 «Generate appearance first»)
-2. buildPortraitPrompt(dossier, { tone, worldName })  ← промпт СЕРВЕРОМ, клиентский игнорируется
+2. buildPortraitPrompt(dossier, { tone, worldName, worldDescription })  ← промпт СЕРВЕРОМ, клиентский игнорируется
 3. fetch http://127.0.0.1:5000/v1/images/generations  (Mantella proxy → Qwen в браузере, Playwright)
 body: { prompt: "Generate an image.
-<промпт>", model: "qwen-image", n:1, size:"1024x1024" }
+
+<промпт>", model: "qwen-image", n:1, size:"2048x1707" }   // прокси size игнорирует — аспект задаёт промпт
 4. b64_json → bytes; если не PNG → imagescript decode→encode (PNG)
-5. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json
+5. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json (promptHash)
 6. Дедуп: если job уже running → { running:true } (второй запрос в Qwen НЕ шлётся)
 ▼ ответ { imageBase64, width, height }
 CharacterDetailModal: превью + «Save & assign»
 ▼ POST /portrait-manager/add (metadata из досье + imageBase64) → POST /portrait-manager/assign
 ▼ onPortraitChanged() → rosterVersion+sessionVersion bump → лицо обновляется живо
-GET /portrait-manager/generate-result?gameNid&unitNid → { status: idle|running|done|error, … }
+GET /portrait-manager/generate-result?gameNid&unitNid → { status: idle|running|done|error, stale?, … }
 — модалка при открытии восстанавливает превью (done) или спиннер+polling (running);
 закрытие карточки НЕ теряет результат (генерация живёт на сервере).
 ```
@@ -2430,8 +2458,9 @@ TEXT-колонка `narrative_overview`.
   (БД не перезаписывается гидратацией — она остаётся каноном для генерации следующих глав).
   🆕 Каждый персонаж также несёт: `characterIdea_translated` (+ `_lang`), `appearanceDossier` (+ `_translated`, `_lang`).
   🆕 **`appearanceDossier.portraitPrompt` НЕ является источником правды**: он пересобирается детерминированно
-  (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения (атлас-спека) никогда
+  (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения никогда
   не попадают ни в UI, ни в генерацию изображений.
+  🆕 **Поля досье краткие** (см. «🪖 Ростер всех юнитов»): длинные старые досье укорачиваются только по Regenerate.
   **`/portrait-manager/assign` обновляет БД сам** (portrait_nid + portraitMetadata + usedPortraits).
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
   (в selection-режиме менеджер делает его сам сразу после rename); отображение на сайте корректно сразу,
@@ -2602,12 +2631,13 @@ portrait_nid: string;
 stat_cap_modifiers?: Record<string, number>;
 }
 // 🆕 server/ai/types/appearance-dossier.ts
-// LLM-схема = 11 визуальных полей (без portraitPrompt); полный тип добавляет prompt.
+// LLM-схема = 11 КРАТКИХ визуальных полей (без portraitPrompt): summary ≤18 слов,
+// остальные — сжатые заметки ≤12 слов (бюджеты в .describe); полный тип добавляет prompt.
 interface AppearanceDossier {
 summary: string; face: string; build: string; skin: string; hair: string;
 eyes: string; clothing: string; accessories: string; distinctiveFeatures: string;
 palette: string; vibe: string;
-portraitPrompt: string;             // 🆕 детерминированный (build-portrait-prompt.ts), не от LLM
+portraitPrompt: string;             // 🆕 детерминированный (build-portrait-prompt.ts): стиль из истории + грид 96×80 + фон #80A080, не от LLM
 }
 // Character (финальный)
 interface Character {
@@ -2956,6 +2986,15 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 **Общий размер seed-data:** ~49 MB
 ---## 🆕 Последние изменения (полный список волн)
 
+### 🆕 Волна 11: Краткое досье внешности + стиль промпта из истории + шалфейный ключ напрямую
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **КРАТКОЕ досье (без абзацев)** 🆕 | `server/ai/gen-appearance-dossier.ts`, `server/ai/types/appearance-dossier.ts` | summary — ОДНО предложение ≤18 слов; остальные 10 полей — однострочные заметки ≤12 слов (цвета/формы/материалы); `palette` — 3–5 цветов; `vibe` — 2–5 слов. Словесные бюджеты в `.describe` схемы + детерминированный кламп `compactDossierFields` (резка по границам клауз, снятие висящих предлогов) — защита от разговорчивой модели. Старые длинные досье укорачиваются по **Regenerate** (на чтении кэнон не режется) |
+| **Стиль промпта ИЗ ИСТОРИИ** 🆕 | `server/ai/build-portrait-prompt.ts`, `server/routes/appearance-dossier.ts`, `server/routes/portrait-manager-generate.ts` | Захардкоженный жанровый якорь убран: арт-направление выводится из `game.tone` (приоритет), при отсутствии сигналов — из `worldName`+`worldDescription`; бакеты `comedic → grimdark → sci-fi → noir → cozy → epic` + дефолт «16-bit fantasy». Технический канон (спрайт 96×80, nearest×21 на 2048, плоские блоки, 6:5, bust-ландмарки) неизменен. `worldDescription` протянут во все точки сборки (`normalizeAppearanceDossier` / `normalizeGameDossiers`) |
+| **Фон-ключ = шалфей #80A080 напрямую** 🆕 | `server/ai/build-portrait-prompt.ts` (`GENERATION_KEY_HEX`, `TAIL_SPEC`), `CharacterDetailModal.tsx` | Маджента #FF00FF убрана: промпт запрашивает ровный шалфейный фон — точный COLORKEY движка. Защита зеленокожих заложена в промпт: зелёные тона персонажа темнее/насыщеннее фона + замкнутый тёмный контур. Серверный кейинг сеется от доминирующего цвета кромки и всегда пишет точный #80A080 → `optimize-portrait-png.ts` не менялся |
+| **Следствие: смена канона промпта** 🆕 | `server/data/generated-portraits/` | promptHash изменился → старые кэш-превью штатно помечаются `stale` (янтарная подсказка «Generate portrait»); поля досье при этом не трогались — LLM-перегенерация не нужна, промпт пересобирается сам при чтении |
+
 ### 🆕 Волна 10: originals только для статиков + atlas guard + разовая зачистка + чистый deno check
 
 | Что | Где | Зачем |
@@ -2974,11 +3013,11 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 
 | Что | Где | Зачем |
 |-----|-----|-------|
-| **Детерминированный portraitPrompt (без LLM)** 🆕 | `server/ai/build-portrait-prompt.ts`, `ai/types/appearance-dossier.ts`, `ai/gen-appearance-dossier.ts` | Промпт = якорь стиля «GBA-style Fire Emblem painterly pixel-art» + `Art direction` из `game.tone` (стиль зависит от истории, без захардкоженного жанра) + выжимка полей досье + форматный хвост (плоский фон RGB(128,160,128), запрет цвета внутри персонажа, «будут ужимать»); LLM больше не пишет промпт; спека атласа 128×112 удалена (портреты статичные) |
+| **Детерминированный portraitPrompt (без LLM)** 🆕 | `server/ai/build-portrait-prompt.ts`, `ai/types/appearance-dossier.ts`, `ai/gen-appearance-dossier.ts` | Промпт = якорь стиля «GBA-style Fire Emblem painterly pixel-art» + `Art direction` из `game.tone` (стиль зависит от истории, без захардкоженного жанра) + выжимка полей досье + форматный хвост (плоский фон, запрет цвета внутри персонажа, «будут ужимать»); LLM больше не пишет промпт; спека атласа 128×112 удалена (портреты статичные). ⚠️ В Волне 11 якорь заменён на стиль из истории (бакеты), фон — шалфей #80A080 напрямую |
 | **Авто-обновление промптов при чтении** 🆕 | `server/db/games.ts`, `routes/appearance-dossier.ts` | `normalizeGameDossiers` в `getGameByNid`/`getAllGames` + нормализация в `/appearance-dossier`: старые атлас-промпты заменяются на лету, без Regenerate; при ближайшей записи persist'ятся |
 | **Кнопка Generate portrait** 🆕 | `routes/portrait-manager-generate.ts`, `routes/index.ts`, `CharacterDetailModal.tsx` | `POST /portrait-manager/generate {gameNid,unitNid}` строит промпт сервером → прокси :5000 `/v1/images/generations` (Qwen в браузере) → PNG; job-кэш (memory + `data/generated-portraits/`) + дедуп; `GET /generate-result` восстанавливает превью/спиннер после закрытия карточки; превью + **Save & assign** (add + assign + живое обновление) |
 | **Прокси: генерация изображений** 🆕 | `mantella_deepseek/src/image_gen.py`, `main.py`, `gui.py` | `/v1/images/generations` шлёт промпт в Qwen-чат, ждёт картинку в последнем ответе, вырезает `x-oss-process` и скачивает оригинал; `_safe_eval` переживает navigation Qwen; кнопка **🎨 ТЕСТ IMG** + topmost-превью с простым тест-промптом |
-| **Color-key safety (фикс дыр в теле)** 🆕 | `portrait-processing/optimize-portrait-png.ts`, `lt-maker-fork/app/data/resources/portraits.py` | Сервер: flood tol **6…14** (было 24…60), кайма **1** проход tol **26** (было 62×2–8), **PROTECT_TOL=20** сдвигает пиксели персонажа от KEY; движок: `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход; лечит выеденные куски кожи/одежды у зеленокожих рас |
+| **Color-key safety (фикс дыр в теле)** 🆕 | `portrait-processing/optimize-portrait-png.ts`, `lt-maker-fork/app/data/resources/portraits.py` | Сервер: двухуровневый кейинг (узкая затравка от кромки + плавный рост + барьер по яркости), движок: `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход; лечит выеденные куски кожи/одежды у зеленокожих рас |
 | **UX менеджера портретов** 🆕 | `portrait-card.tsx`, `portrait-manager.tsx`, `portrait-dossier.tsx` | Карандаш Edit по ховеру слева от корзины (сразу режим Edit); **Save changes / Rename & save возвращают к сетке**; футер кнопок **прилипнут** снизу (DialogContent flex-колонка, скролл отдельно) |
 
 ### 🆕 Волна 8: Статичные портреты + lossless-вес + rename + repair

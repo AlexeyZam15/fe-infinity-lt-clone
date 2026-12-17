@@ -2,17 +2,18 @@
 // POST /portrait-manager/generate { gameNid, unitNid }
 // GET  /portrait-manager/generate-result?gameNid&unitNid
 //
-// Промпт строится СЕРВЕРОМ из актуального досье + tone (без LLM) → локальный
-// прокси :5000 /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
+// Промпт строится СЕРВЕРОМ из актуального досье + стилистики истории
+// (tone + описание мира, без LLM) → локальный прокси :5000
+// /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
 //
-// 🆕 АСПЕКТ: прокси (src/image_gen.py::generate_image(prompt)) поле size
+// АСПЕКТ: прокси (src/image_gen.py::generate_image(prompt)) поле size
 // ИГНОРИРУЕТ — он шлёт текст в Qwen-чат и качает оригинал. Поэтому 6:5 и
 // «canvas 2048 / блоки 21×21» заданы В САМОМ ПРОМПТЕ (build-portrait-prompt.ts).
 // Поле size оставлено 6:5 для OpenAI-совместимости.
 //
-// 🆕 КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash. Если канон промпта
-// сменился (например, стиль переехал на 90s JRPG grid), старый результат НЕ
-// показывается как готовый — карточка предлагает сгенерировать заново.
+// КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash. Если канон промпта
+// сменился (например, изменился стиль истории или поля досье), старый
+// результат НЕ показывается как готовый — карточка предлагает сгенерировать заново.
 //
 // Возвращается ПОЛНОРАЗМЕРНЫЙ оригинал: /portrait-manager/add кладёт его в
 // originals/ и запекает библиотечный кадр 96×80 (optimize-portrait-png.ts).
@@ -92,6 +93,7 @@ function currentPrompt(gameNid: string, unitNid: string): string | null {
     return buildPortraitPrompt(character.appearanceDossier, {
       tone: game.tone,
       worldName: game.worldSummary?.worldName,
+      worldDescription: game.worldSummary?.description,
     });
   } catch {
     return null;
@@ -204,6 +206,7 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
   const prompt = buildPortraitPrompt(character.appearanceDossier, {
     tone: game.tone,
     worldName: game.worldSummary?.worldName,
+    worldDescription: game.worldSummary?.description,
   });
   const promptHash = await hashPrompt(prompt);
 

@@ -1,5 +1,14 @@
 ## 🆕 Последние изменения (полный список волн)
 
+### 🆕 Волна 11: Краткое досье внешности + стиль промпта из истории + шалфейный ключ напрямую
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **КРАТКОЕ досье (без абзацев)** 🆕 | `server/ai/gen-appearance-dossier.ts`, `server/ai/types/appearance-dossier.ts` | summary — ОДНО предложение ≤18 слов; остальные 10 полей — однострочные заметки ≤12 слов (цвета/формы/материалы); `palette` — 3–5 цветов; `vibe` — 2–5 слов. Словесные бюджеты в `.describe` схемы + детерминированный кламп `compactDossierFields` (резка по границам клауз, снятие висящих предлогов) — защита от разговорчивой модели. Старые длинные досье укорачиваются по **Regenerate** (на чтении кэнон не режется) |
+| **Стиль промпта ИЗ ИСТОРИИ** 🆕 | `server/ai/build-portrait-prompt.ts`, `server/routes/appearance-dossier.ts`, `server/routes/portrait-manager-generate.ts` | Захардкоженный жанровый якорь убран: арт-направление выводится из `game.tone` (приоритет), при отсутствии сигналов — из `worldName`+`worldDescription`; бакеты `comedic → grimdark → sci-fi → noir → cozy → epic` + дефолт «16-bit fantasy». Технический канон (спрайт 96×80, nearest×21 на 2048, плоские блоки, 6:5, bust-ландмарки) неизменен. `worldDescription` протянут во все точки сборки (`normalizeAppearanceDossier` / `normalizeGameDossiers`) |
+| **Фон-ключ = шалфей #80A080 напрямую** 🆕 | `server/ai/build-portrait-prompt.ts` (`GENERATION_KEY_HEX`, `TAIL_SPEC`), `CharacterDetailModal.tsx` | Маджента #FF00FF убрана: промпт запрашивает ровный шалфейный фон — точный COLORKEY движка. Защита зеленокожих заложена в промпт: зелёные тона персонажа темнее/насыщеннее фона + замкнутый тёмный контур. Серверный кейинг сеется от доминирующего цвета кромки и всегда пишет точный #80A080 → `optimize-portrait-png.ts` не менялся |
+| **Следствие: смена канона промпта** 🆕 | `server/data/generated-portraits/` | promptHash изменился → старые кэш-превью штатно помечаются `stale` (янтарная подсказка «Generate portrait»); поля досье при этом не трогались — LLM-перегенерация не нужна, промпт пересобирается сам при чтении |
+
 ### 🆕 Волна 10: originals только для статиков + atlas guard + разовая зачистка + чистый deno check
 
 | Что | Где | Зачем |
@@ -18,11 +27,11 @@
 
 | Что | Где | Зачем |
 |-----|-----|-------|
-| **Детерминированный portraitPrompt (без LLM)** 🆕 | `server/ai/build-portrait-prompt.ts`, `ai/types/appearance-dossier.ts`, `ai/gen-appearance-dossier.ts` | Промпт = якорь стиля «GBA-style Fire Emblem painterly pixel-art» + `Art direction` из `game.tone` (стиль зависит от истории, без захардкоженного жанра) + выжимка полей досье + форматный хвост (плоский фон RGB(128,160,128), запрет цвета внутри персонажа, «будут ужимать»); LLM больше не пишет промпт; спека атласа 128×112 удалена (портреты статичные) |
+| **Детерминированный portraitPrompt (без LLM)** 🆕 | `server/ai/build-portrait-prompt.ts`, `ai/types/appearance-dossier.ts`, `ai/gen-appearance-dossier.ts` | Промпт = якорь стиля «GBA-style Fire Emblem painterly pixel-art» + `Art direction` из `game.tone` (стиль зависит от истории, без захардкоженного жанра) + выжимка полей досье + форматный хвост (плоский фон, запрет цвета внутри персонажа, «будут ужимать»); LLM больше не пишет промпт; спека атласа 128×112 удалена (портреты статичные). ⚠️ В Волне 11 якорь заменён на стиль из истории (бакеты), фон — шалфей #80A080 напрямую |
 | **Авто-обновление промптов при чтении** 🆕 | `server/db/games.ts`, `routes/appearance-dossier.ts` | `normalizeGameDossiers` в `getGameByNid`/`getAllGames` + нормализация в `/appearance-dossier`: старые атлас-промпты заменяются на лету, без Regenerate; при ближайшей записи persist'ятся |
 | **Кнопка Generate portrait** 🆕 | `routes/portrait-manager-generate.ts`, `routes/index.ts`, `CharacterDetailModal.tsx` | `POST /portrait-manager/generate {gameNid,unitNid}` строит промпт сервером → прокси :5000 `/v1/images/generations` (Qwen в браузере) → PNG; job-кэш (memory + `data/generated-portraits/`) + дедуп; `GET /generate-result` восстанавливает превью/спиннер после закрытия карточки; превью + **Save & assign** (add + assign + живое обновление) |
 | **Прокси: генерация изображений** 🆕 | `mantella_deepseek/src/image_gen.py`, `main.py`, `gui.py` | `/v1/images/generations` шлёт промпт в Qwen-чат, ждёт картинку в последнем ответе, вырезает `x-oss-process` и скачивает оригинал; `_safe_eval` переживает navigation Qwen; кнопка **🎨 ТЕСТ IMG** + topmost-превью с простым тест-промптом |
-| **Color-key safety (фикс дыр в теле)** 🆕 | `portrait-processing/optimize-portrait-png.ts`, `lt-maker-fork/app/data/resources/portraits.py` | Сервер: flood tol **6…14** (было 24…60), кайма **1** проход tol **26** (было 62×2–8), **PROTECT_TOL=20** сдвигает пиксели персонажа от KEY; движок: `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход; лечит выеденные куски кожи/одежды у зеленокожих рас |
+| **Color-key safety (фикс дыр в теле)** 🆕 | `portrait-processing/optimize-portrait-png.ts`, `lt-maker-fork/app/data/resources/portraits.py` | Сервер: двухуровневый кейинг (узкая затравка от кромки + плавный рост + барьер по яркости), движок: `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход; лечит выеденные куски кожи/одежды у зеленокожих рас |
 | **UX менеджера портретов** 🆕 | `portrait-card.tsx`, `portrait-manager.tsx`, `portrait-dossier.tsx` | Карандаш Edit по ховеру слева от корзины (сразу режим Edit); **Save changes / Rename & save возвращают к сетке**; футер кнопок **прилипнут** снизу (DialogContent flex-колонка, скролл отдельно) |
 
 ### 🆕 Волна 8: Статичные портреты + lossless-вес + rename + repair

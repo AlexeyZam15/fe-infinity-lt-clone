@@ -43,8 +43,9 @@ TEXT-колонка `narrative_overview`.
   (БД не перезаписывается гидратацией — она остаётся каноном для генерации следующих глав).
   🆕 Каждый персонаж также несёт: `characterIdea_translated` (+ `_lang`), `appearanceDossier` (+ `_translated`, `_lang`).
   🆕 **`appearanceDossier.portraitPrompt` НЕ является источником правды**: он пересобирается детерминированно
-  (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения (атлас-спека) никогда
+  (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения никогда
   не попадают ни в UI, ни в генерацию изображений.
+  🆕 **Поля досье краткие** (см. «🪖 Ростер всех юнитов»): длинные старые досье укорачиваются только по Regenerate.
   **`/portrait-manager/assign` обновляет БД сам** (portrait_nid + portraitMetadata + usedPortraits).
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
   (в selection-режиме менеджер делает его сам сразу после rename); отображение на сайте корректно сразу,
@@ -215,12 +216,13 @@ portrait_nid: string;
 stat_cap_modifiers?: Record<string, number>;
 }
 // 🆕 server/ai/types/appearance-dossier.ts
-// LLM-схема = 11 визуальных полей (без portraitPrompt); полный тип добавляет prompt.
+// LLM-схема = 11 КРАТКИХ визуальных полей (без portraitPrompt): summary ≤18 слов,
+// остальные — сжатые заметки ≤12 слов (бюджеты в .describe); полный тип добавляет prompt.
 interface AppearanceDossier {
 summary: string; face: string; build: string; skin: string; hair: string;
 eyes: string; clothing: string; accessories: string; distinctiveFeatures: string;
 palette: string; vibe: string;
-portraitPrompt: string;             // 🆕 детерминированный (build-portrait-prompt.ts), не от LLM
+portraitPrompt: string;             // 🆕 детерминированный (build-portrait-prompt.ts): стиль из истории + грид 96×80 + фон #80A080, не от LLM
 }
 // Character (финальный)
 interface Character {

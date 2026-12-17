@@ -98,37 +98,62 @@ Citizen может иметь `[0, 0, 251]` (0 вместо false) — трак�
 
 ### Назначение
 
-Подробное визуальное описание персонажа **по мнению нейросети** — для понимания как он выглядит
+🆕 **Краткое** визуальное описание персонажа **по мнению нейросети** — для понимания как он выглядит
 и для генерации подходящего портрета. Не путать с `portraitMetadata` (метаданные конкретной картинки).
 
-### Структура (11 полей от LLM + 1 детерминированное)
+### Структура (11 КРАТКИХ полей от LLM + 1 детерминированное)
 
 `summary`, `face`, `build`, `skin`, `hair`, `eyes`, `clothing`, `accessories`, `distinctiveFeatures`,
-`palette`, `vibe` — генерирует LLM (structured output).
-**`portraitPrompt`** 🆕 **НЕ генерируется LLM**: собирается детерминированно в `build-portrait-prompt.ts`:
+`palette`, `vibe` — генерирует LLM (structured output) по жёстким словесным бюджетам (`.describe` схемы):
+
+- `summary` — **ОДНО короткое предложение (≤18 слов)**: кто это + самая заметная визуальная черта;
+- остальные поля — **одна строка заметок через запятую (≤12 слов, лучше меньше)**: только цвета/формы/материалы;
+- `palette` — 3–5 названий цветов через запятую, ничего больше; `vibe` — 2–5 слов (настроение/архетип);
+- никаких объяснений, пересказа предыстории и флуда («indicating/suggesting/emphasizing» запрещены в промпте).
+  🆕 **Детерминированный кламп** (`compactDossierFields`): если модель всё равно разговорилась, каждое поле режется
+  по символьному потолку на границе клаузы/запятой/слова, висящие предлоги снимаются. Старые длинные досье в БД
+  укорачиваются только по **Regenerate** (кэнон на чтении не режется — это потеря данных).
+
+### Детерминированный `portraitPrompt` (`build-portrait-prompt.ts`)
+
+**НЕ генерируется LLM**; лимит `PORTRAIT_PROMPT_MAX_CHARS = 1200`. Скелет:
 
 ```text
-[Art direction: <game.tone>. ]            ← стиль ЗАВИСИТ от истории (tone), без захардкоженного жанра
-GBA-style Fire Emblem painterly pixel-art portrait, head and shoulders, crisp 1-pixel outlines.
-<summary> Skin: … Hair: … Eyes: … Wears: … <distinctiveFeatures>
-Background: one flat solid color, exactly RGB(128, 160, 128). The character must NOT contain
-RGB(128, 160, 128) anywhere — that color is for the background only. Keep in mind the image
-will be heavily downscaled.
+<СТРОКА СТИЛЯ — ИЗ ИСТОРИИ>                 ← бакет по tone → worldName/worldDescription → дефолт
+Real 96x80 sprite, nearest-neighbor x21 on 2048px canvas: every art pixel one solid 21x21 block.
+Flat blocks, hard stair edges. No AA/blur/gradient/noise/dither/texture/thin lines. 6:5 landscape.
+Bust: head+neck+shoulders, hair at row 0, head ~48 rows, face ~33 cols, eyes ~8 cols; bottom cuts
+upper chest; no hands/weapons; slightly left of center; eyes wide open, mouth shut, 3/4 left.
+Subject: <summary>  Face: …  Skin: …  Hair: …  Eyes: …  Wears: …  Gear: …  Marks: …  Palette: …
+World: <worldName>  Tone: <tone>
+2-4 flat tones/material, dark outlines. BG: flat sage #80A080 (128,160,128) edge to edge,
+no gradient/shadow/texture; figure greens darker/more saturated than BG, closed dark outline.
+No watermark/logo/text.
 ```
 
-Якорь стиля «GBA-style Fire Emblem painterly pixel-art» обязателен (без него генератор рисует «просто
-пиксель-арт»); форматный хвост гарантирует плоский COLORKEY-фон и отсутствие фонового цвета внутри персонажа.
-Спека атласа 128×112 **удалена** — сгенерированные портреты статичные.
+🆕 **Стиль ЗАВИСИТ от истории** (захардкоженного жанрового якоря нет): бакеты ключевых слов в порядке приоритета
+`comedic → grimdark → sci-fi → noir → cozy → epic`; сначала сканируется `game.tone`, только при отсутствии
+совпадений — `worldName + worldDescription`; нет сигналов → дефолт «16-bit fantasy». Примеры строк стиля:
+«Playful comedic pixel art, exaggerated expressive features, bold cheerful saturated palette» /
+«Grimdark gritty pixel art, harsh worn details, desaturated grim palette with cold accents».
+Технический канон (спрайт 96×80, nearest×21, плоские блоки, 6:5, bust-ландмарки) от истории НЕ зависит.
+🆕 **Фон-ключ — шалфейный #80A080 (128,160,128) НАПРЯМУЮ** (`GENERATION_KEY_HEX`): точный COLORKEY движка
+запрашивается у генератора как есть (маджента #FF00FF убрана). Защита зеленокожих (орки/гоблины/ящеры) заложена
+в промпт: зелёные тона персонажа темнее/насыщеннее фона + замкнутый тёмный контур вокруг фигуры. Серверный
+кейинг (`optimize-portrait-png.ts`) сеется от доминирующего цвета кромки и всегда пишет точный #80A080 —
+`optimize-portrait-png.ts` от цвета ключа исходника не зависит.
+⚠️ Смена канона промпта меняет `promptHash` → старые кэш-превью в `data/generated-portraits/` штатно помечаются
+`stale` (янтарная подсказка «Generate portrait» в карточке).
 
 ### Авто-обновление промптов (без Regenerate)
 
 Поскольку сборка чистая и дешёвая, промпт **пересчитывается при каждом чтении**:
 
 - `server/db/games.ts`: `normalizeGameDossiers(game)` в `getGameByNid` и `getAllGames` — старые сохранённые
-  атлас-промпты заменяются на лету; при ближайшей записи игры вылеченные промпты persist'ятся сами.
+  промпты заменяются на лету; при ближайшей записи игры вылеченные промпты persist'ятся сами.
 - `server/routes/appearance-dossier.ts`: нормализация + `insertGame` при каждом обращении (кэш и fresh).
-- `server/routes/portrait-manager-generate.ts`: строит промпт сервером из актуального досье + tone,
-  **игнорируя** любой клиентский промпт.
+- `server/routes/portrait-manager-generate.ts`: строит промпт сервером из актуального досье + стилистики истории
+  (`tone` + `worldName` + `worldDescription`), **игнорируя** любой клиентский промпт.
 
 ### Хранение на Character
 
@@ -158,9 +183,11 @@ appearanceDossier_lang?: string;                    // язык перевода
 Секция **«Appearance (AI)»** (`Palette` иконка):
 
 - Если досье есть: `DossierRow` для каждого поля (перевод основным текстом, английский под спойлером).
+  🆕 Поля краткие — по одной строке, без абзацев.
   🆕 **Portrait prompt по умолчанию СКРЫТ спойлером** `<details>` «Portrait prompt (EN — for image generator)»
   (паттерн LoreText «Original (English)»); при переоткрытии модалки спойлер снова свёрнут.
-  Рядом кнопки **Copy prompt** + **Generate portrait** + **Regenerate**.
+  Рядом кнопки **Copy prompt** (title описывает канон: стиль истории + грид 96×80 + шалфейный фон) +
+  **Generate portrait** + **Regenerate**.
 - Если нет: описание + кнопка **Generate appearance** (`Wand2` иконка) + спиннер (`Loader2`).
 
 ### Копирование промпта
@@ -175,18 +202,19 @@ CharacterDetailModal «Generate portrait»
 ▼ POST /portrait-manager/generate { gameNid, unitNid }
 server/routes/portrait-manager-generate.ts
 1. getGameByNid → character → appearanceDossier (без досье → 400 «Generate appearance first»)
-2. buildPortraitPrompt(dossier, { tone, worldName })  ← промпт СЕРВЕРОМ, клиентский игнорируется
+2. buildPortraitPrompt(dossier, { tone, worldName, worldDescription })  ← промпт СЕРВЕРОМ, клиентский игнорируется
 3. fetch http://127.0.0.1:5000/v1/images/generations  (Mantella proxy → Qwen в браузере, Playwright)
 body: { prompt: "Generate an image.
-<промпт>", model: "qwen-image", n:1, size:"1024x1024" }
+
+<промпт>", model: "qwen-image", n:1, size:"2048x1707" }   // прокси size игнорирует — аспект задаёт промпт
 4. b64_json → bytes; если не PNG → imagescript decode→encode (PNG)
-5. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json
+5. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json (promptHash)
 6. Дедуп: если job уже running → { running:true } (второй запрос в Qwen НЕ шлётся)
 ▼ ответ { imageBase64, width, height }
 CharacterDetailModal: превью + «Save & assign»
 ▼ POST /portrait-manager/add (metadata из досье + imageBase64) → POST /portrait-manager/assign
 ▼ onPortraitChanged() → rosterVersion+sessionVersion bump → лицо обновляется живо
-GET /portrait-manager/generate-result?gameNid&unitNid → { status: idle|running|done|error, … }
+GET /portrait-manager/generate-result?gameNid&unitNid → { status: idle|running|done|error, stale?, … }
 — модалка при открытии восстанавливает превью (done) или спиннер+polling (running);
 закрытие карточки НЕ теряет результат (генерация живёт на сервере).
 ```

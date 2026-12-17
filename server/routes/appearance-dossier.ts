@@ -16,8 +16,9 @@ function json(body: unknown, status = 200): Response {
 /**
  * POST /appearance-dossier { gameNid, unitNid, targetLanguage?, force? }
  * 🆕 Промпт всегда пересчитывается детерминированно (без LLM) и сохраняется,
- * поэтому старые атлас-промпты автоматически лечатся при любом обращении —
+ * поэтому старые промпты автоматически лечатся при любом обращении —
  * Regenerate для смены промпта больше не нужен.
+ * 🆕 Стиль промпта выводится из стилистики истории (tone + описание мира).
  */
 export async function handleAppearanceDossier(req: Request): Promise<Response> {
   const logger = getCurrentLogger();
@@ -76,8 +77,8 @@ export async function handleAppearanceDossier(req: Request): Promise<Response> {
       lang = result.lang;
     }
 
-    // 🆕 Авто-обновление промпта: пересчитываем из полей + tone и пишем в БД.
-    dossier = normalizeAppearanceDossier(dossier, game.tone, worldName);
+    // 🆕 Авто-обновление промпта: пересчитываем из полей + стилистики истории и пишем в БД.
+    dossier = normalizeAppearanceDossier(dossier, game.tone, worldName, game.worldSummary?.description);
     character.appearanceDossier = dossier;
     character.appearanceDossier_translated = dossierTranslated;
     character.appearanceDossier_lang = lang;

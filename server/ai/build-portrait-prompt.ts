@@ -3,17 +3,21 @@ import type { AppearanceDossier } from "@/ai/types/appearance-dossier.ts";
 // ============================================================================
 // 🆕 ДЕТЕРМИНИРОВАННАЯ сборка портретного промпта. БЕЗ LLM.
 //
-// Канон: 1990s JRPG / SNES-PS1 pixel art — спрайт 96×80 арт-пикселей, увеличенный
-// чистым nearest-neighbor (на канвасе 2048 px блок = 21×21 device-px), плоские
-// блоки, zero AA/blur/gradient/noise/dither, bust-кадрирование.
+// СТИЛЬ — ИЗ ИСТОРИИ: арт-направление (жанровый flavour, настроение, палитра)
+// выводится из game.tone; если в tone нет сигналов — из worldName/worldDescription.
+// Захардкоженного жанрового якоря ("90s JRPG / FFT mood") больше нет.
 //
-// 🆕 ЦВЕТ КЛЮЧА = МАДЖЕНТА #FF00FF, А НЕ ШАЛФЕЙ.
-// Шалфейный #80A080 — это COLORKEY движка, но просить его у генератора нельзя:
-// зеленокожие орки/гоблины/ящеры имеют кожу в 25–30 единицах от шалфея, и любой
-// flood-fill принимает лицо за фон (лицо выедается целиком). Маджента не
-// встречается в коже/броне/земляной палитре — стандартная практика для зелёных
-// субъектов. Сервер (optimize-portrait-png.ts) сам конвертирует мадженту в
-// точный #80A080 при запекании кадра, поэтому движок ничего не замечает.
+// ТЕХНИЧЕСКИЙ КАНОН НЕИЗМЕНЕН (требования движка/даунскейла): спрайт 96×80
+// арт-пикселей, чистый nearest-neighbor ×21 на канвасе 2048 px (блок = 21×21
+// device-px), плоские блоки, zero AA/blur/gradient/noise/dither, bust-кадрирование.
+//
+// 🆕 ФОН-КЛЮЧ = ШАЛФЕЙНЫЙ #80A080 (128,160,128) — точный COLORKEY движка,
+// запрашивается у генератора НАПРЯМУЮ (маджента убрана по требованию).
+// Защита зеленокожих (орки/гоблины/ящеры): промпт требует зелёные тона персонажа
+// заметно темнее/насыщеннее фона + замкнутый тёмный контур вокруг фигуры.
+// Серверный кейинг (optimize-portrait-png.ts) двухуровневый: затравка от кромки,
+// барьер по яркости тёмного контура, sanity-повтор; bake всегда пишет точный
+// #80A080 независимо от оттенка исходного фона — движок ничего не замечает.
 //
 // ⚠️ ЛИМИТ ДЛИНЫ: Qwen в image-режиме отказывает на длинных промптах. Фиксированный
 // скелет ужат, поля досье режутся на клаузы с бюджетом по весам. Порог —
@@ -26,30 +30,67 @@ import type { AppearanceDossier } from "@/ai/types/appearance-dossier.ts";
 export interface PortraitPromptContext {
   tone?: string;
   worldName?: string;
+  /** Описание мира — fallback-источник стилистики, если tone молчит. */
+  worldDescription?: string;
   /** Жёсткий потолок длины промпта (символов). */
   maxChars?: number;
 }
 
 export const PORTRAIT_PROMPT_MAX_CHARS = 1200;
 
-/** 🆕 Цвет chroma-key для генерации. Сервер мапит его в движковый #80A080. */
-export const GENERATION_KEY_HEX = "#FF00FF";
+/** 🆕 Фон-ключ генерации = точный движковый COLORKEY (RGB 128,160,128). */
+export const GENERATION_KEY_HEX = "#80A080";
+
+// ============================================================================
+// Арт-направление из стилистики истории. Порядок бакетов = приоритет при
+// нескольких совпадениях (comedic раньше grimdark: пародия должна выглядеть
+// игриво, а не мрачно). Сначала сканируется tone (явная директива стиля),
+// только при отсутствии совпадений — worldName + worldDescription.
+// ============================================================================
+const STYLE_BUCKETS: Array<{ test: RegExp; style: string }> = [
+  {
+    test: /comed|humor|funny|silly|absurd|whimsical|light-?hearted|playful|satir|parod|cartoon/i,
+    style: "Playful comedic pixel art, exaggerated expressive features, bold cheerful saturated palette.",
+  },
+  {
+    test: /grim\s?dark|dark fantasy|brutal|gritty|horror|gothic|plague|undead|demonic|apocalyp|dystopi|bleak|war-?torn|warhammer|40k|waaagh|armageddon/i,
+    style: "Grimdark gritty pixel art, harsh worn details, desaturated grim palette with cold accents.",
+  },
+  {
+    test: /sci-?fi|cyber|neon|android|robot|mech\b|starship|galactic|futur|space opera/i,
+    style: "Retro sci-fi pixel art, clean tech shapes, cool metallic palette with neon accents.",
+  },
+  {
+    test: /noir|detective|crime|mystery/i,
+    style: "Moody noir pixel art, strong light contrast, restrained smoky palette.",
+  },
+  {
+    test: /cozy|pastoral|slice of life|gentle|peaceful|storybook|fairy tale/i,
+    style: "Warm storybook pixel art, soft rounded shapes, gentle cozy palette.",
+  },
+  {
+    test: /epic|heroic|mythic|legend|saga|high fantasy|grand|noble/i,
+    style: "Classic heroic fantasy pixel art, noble silhouettes, rich warm palette.",
+  },
+];
+
+const DEFAULT_ART_STYLE =
+  "Classic 16-bit fantasy JRPG pixel art, expressive features, balanced rich palette.";
 
 const GRID_SPEC =
-  "90s JRPG anime pixel art (SNES/PS1, FFT mood). Real 96x80 sprite, nearest-neighbor x21 on 2048px " +
-  "canvas: every art pixel one solid 21x21 block. Flat blocks, hard stair edges. No AA/blur/gradient/" +
-  "noise/dither/texture/thin lines. 6:5 landscape.";
+  "Real 96x80 sprite, nearest-neighbor x21 on 2048px canvas: every art pixel one solid 21x21 block. " +
+  "Flat blocks, hard stair edges. No AA/blur/gradient/noise/dither/texture/thin lines. 6:5 landscape.";
 
 const FRAME_SPEC =
   "Bust: head+neck+shoulders, hair at row 0, head ~48 rows, face ~33 cols, eyes ~8 cols; bottom cuts " +
   "upper chest; no hands/weapons; slightly left of center; eyes wide open, mouth shut, 3/4 left.";
 
+// 🆕 Фон = точный шалфейный COLORKEY движка. Палитровое настроение — в динамическом
+// стиле истории; здесь только техника + защита зеленокожих от фонового кейинга.
 const TAIL_SPEC =
-  "2-4 flat tones/material, dark outlines, muted earthy palette. BG: perfectly flat chroma-key magenta " +
-  "#FF00FF (255,0,255) edge to edge, no gradient/shadow/texture; never magenta inside the character. " +
-  "No watermark, logo, signature or text.";
-
-const FIXED_LEN = GRID_SPEC.length + FRAME_SPEC.length + TAIL_SPEC.length + 2;
+  "2-4 flat tones/material, dark outlines. BG: flat sage #80A080 (128,160,128) edge to edge, " +
+  "no gradient/shadow/texture; figure greens darker/more saturated than BG, closed dark outline. " +
+  "No watermark/logo/text.";
 
 /** Клаузы про окружение/фон — противоречат плоскому chroma-key. */
 const BAD_CLAUSE = /backdrop|background|behind (him|her|them)|scenery|ambient light/i;
@@ -82,6 +123,19 @@ interface Item {
 
 function clean(v: unknown): string {
   return typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
+}
+
+/** Арт-направление конкретной истории: tone → world → дефолт. */
+function deriveArtStyle(ctx: PortraitPromptContext): string {
+  const tone = clean(ctx.tone);
+  if (tone) {
+    for (const b of STYLE_BUCKETS) if (b.test.test(tone)) return b.style;
+  }
+  const world = `${clean(ctx.worldName)} ${clean(ctx.worldDescription)}`.trim().slice(0, 2000);
+  if (world) {
+    for (const b of STYLE_BUCKETS) if (b.test.test(world)) return b.style;
+  }
+  return DEFAULT_ART_STYLE;
 }
 
 function clausesOf(v: unknown): string[] {
@@ -132,12 +186,14 @@ function renderItem(it: Item): string {
   return text.length >= 16 ? `${it.label}: ${text}` : "";
 }
 
-/** Канонический EN-промпт: сеточный JRPG-канон + сжатые поля досье. */
+/** Канонический EN-промпт: стиль истории + технический грид + сжатые поля досье. */
 export function buildPortraitPrompt(
   dossier: Partial<AppearanceDossier>,
   ctx: PortraitPromptContext = {},
 ): string {
   const maxChars = Math.max(600, Math.floor(ctx.maxChars ?? PORTRAIT_PROMPT_MAX_CHARS));
+  const style = deriveArtStyle(ctx);
+  const fixedLen = style.length + GRID_SPEC.length + FRAME_SPEC.length + TAIL_SPEC.length + 4;
 
   const items: Item[] = [];
   for (const [label, key, weight, floor] of FIELD_PLAN) {
@@ -149,9 +205,9 @@ export function buildPortraitPrompt(
   const tone = clean(ctx.tone).slice(0, 50);
   if (tone) items.push({ label: "Tone", clauses: [tone], weight: 0.5, floor: 0, budget: 0 });
 
-  if (!items.length) return [GRID_SPEC, FRAME_SPEC, TAIL_SPEC].join("\n");
+  if (!items.length) return [style, GRID_SPEC, FRAME_SPEC, TAIL_SPEC].join("\n");
 
-  let avail = maxChars - FIXED_LEN - 2;
+  let avail = maxChars - fixedLen;
 
   // 1) гарантированные минимумы (в порядке приоритета FIELD_PLAN)
   for (const it of items) {
@@ -179,12 +235,12 @@ export function buildPortraitPrompt(
 
   // 3) страховка: если вдруг перебор — снимаем хвостовые строки
   let body = lines.join("\n");
-  while (lines.length > 2 && GRID_SPEC.length + FRAME_SPEC.length + TAIL_SPEC.length + body.length + 3 > maxChars) {
+  while (lines.length > 2 && fixedLen + body.length > maxChars) {
     lines.pop();
     body = lines.join("\n");
   }
 
-  return [GRID_SPEC, FRAME_SPEC, body, TAIL_SPEC].filter(Boolean).join("\n");
+  return [style, GRID_SPEC, FRAME_SPEC, body, TAIL_SPEC].filter(Boolean).join("\n");
 }
 
 /** Пересчитывает portraitPrompt из остальных полей (старое значение игнорируется). */
@@ -192,21 +248,32 @@ export function normalizeAppearanceDossier(
   dossier: AppearanceDossier,
   tone?: string,
   worldName?: string,
+  worldDescription?: string,
 ): AppearanceDossier {
   return {
     ...dossier,
-    portraitPrompt: buildPortraitPrompt(dossier, { tone, worldName }),
+    portraitPrompt: buildPortraitPrompt(dossier, { tone, worldName, worldDescription }),
   };
 }
 
 /** Нормализует досье всех персонажей игры (для встраивания в DB-чтение). */
 export function normalizeGameDossiers<
-  T extends { tone?: string; worldSummary?: { worldName?: string }; characters?: Array<{ appearanceDossier?: AppearanceDossier }> },
+  T extends {
+    tone?: string;
+    worldSummary?: { worldName?: string; description?: string };
+    characters?: Array<{ appearanceDossier?: AppearanceDossier }>;
+  },
 >(game: T): T {
   const worldName = game.worldSummary?.worldName;
+  const worldDescription = game.worldSummary?.description;
   for (const c of game.characters ?? []) {
     if (c.appearanceDossier) {
-      c.appearanceDossier = normalizeAppearanceDossier(c.appearanceDossier, game.tone, worldName);
+      c.appearanceDossier = normalizeAppearanceDossier(
+        c.appearanceDossier,
+        game.tone,
+        worldName,
+        worldDescription,
+      );
     }
   }
   return game;

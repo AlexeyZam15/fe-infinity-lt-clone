@@ -20,11 +20,64 @@ function shouldTranslate(lang?: string): boolean {
   return !!lang && lang.trim() !== "" && lang !== "none" && lang !== "en";
 }
 
+// ============================================================================
+// 🆕 КРАТКОСТЬ: жёсткие символьные потолки на поле. LLM инструктирован писать
+// коротко, но если модель всё равно разговорилась — строка детерминированно
+// режется по границе клаузы/запятой/слова, висящие предлоги снимаются.
+// ============================================================================
+const FIELD_CHAR_LIMITS: Record<(typeof APPEARANCE_DOSSIER_FIELDS)[number], number> = {
+  summary: 150,
+  face: 110,
+  build: 90,
+  skin: 90,
+  hair: 80,
+  eyes: 80,
+  clothing: 120,
+  accessories: 110,
+  distinctiveFeatures: 110,
+  palette: 70,
+  vibe: 80,
+};
+
+const DANGLING_TAIL =
+  /\s+(with|without|of|in|on|at|from|that|which|and|but|or|to|for|by|as|a|an|the)\b[^,;]*$/i;
+
+function compactField(value: string, limit: number): string {
+  const s = (value ?? "").trim().replace(/\s+/g, " ");
+  if (s.length <= limit) return s;
+  let t = s.slice(0, limit);
+  let cutAt = -1;
+  for (const sep of ["; ", ", "]) {
+    const i = t.lastIndexOf(sep);
+    if (i >= limit * 0.5) { cutAt = i; break; }
+  }
+  if (cutAt < 0) {
+    const i = t.lastIndexOf(" ");
+    if (i >= limit * 0.5) cutAt = i;
+  }
+  if (cutAt >= 0) t = t.slice(0, cutAt);
+  t = t.replace(DANGLING_TAIL, "");
+  t = t.replace(/[,;:\s]+$/, "").trim();
+  return t || s.slice(0, limit).trim();
+}
+
+function compactDossierFields(
+  fields: Omit<AppearanceDossier, "portraitPrompt">,
+): Omit<AppearanceDossier, "portraitPrompt"> {
+  const out = { ...fields };
+  for (const f of APPEARANCE_DOSSIER_FIELDS) {
+    out[f] = compactField(out[f], FIELD_CHAR_LIMITS[f]);
+  }
+  return out;
+}
+
 /**
- * Генерирует визуальное досье персонажа (11 полей) на основе его лора.
- * 🆕 portraitPrompt НЕ запрашивается у LLM — он собирается детерминированно
- * из полей досье + tone (build-portrait-prompt.ts). Стиль зависит от истории,
- * формат фиксирован (pixel art + фон RGB(128,160,128) + запрет цвета внутри).
+ * 🆕 Генерирует КРАТКОЕ визуальное досье персонажа (11 полей) на основе его лора:
+ * summary — одно предложение, остальные поля — сжатые строки-заметки.
+ * portraitPrompt НЕ запрашивается у LLM — он собирается детерминированно
+ * из полей досье + стилистики истории (tone/worldDescription, build-portrait-prompt.ts).
+ * Технический формат фиксирован (pixel art 96×80 + фон-ключ RGB(128,160,128)),
+ * стиль — из истории.
  */
 export default async function genAppearanceDossier({
   characterIdea,
@@ -42,9 +95,16 @@ export default async function genAppearanceDossier({
   const logger = getCurrentLogger();
 
   const systemMessage = `You are a character concept artist for a Fire Emblem fangame.
-Produce a DETAILED, CONCRETE visual appearance dossier for the character, strictly consistent with the provided lore (physical description, backstory, personality, class direction, species hints). Do NOT contradict the lore; extrapolate plausible visual details only where the lore is silent.
-Every field must be specific and visual (colors, shapes, materials, textures), not abstract.
-Do NOT write any image-generator prompt, atlas layout, coordinates or pixel sizes — a portrait prompt is assembled server-side from your fields. Keep proper names as-is. No markdown.`;
+Produce a COMPACT visual appearance dossier: short concrete visual notes, NOT prose paragraphs.
+Field budgets (HARD):
+- summary: ONE short sentence, max ~18 words — who they are + the single most striking visual trait.
+- face / build / skin / hair / eyes / clothing / accessories / distinctiveFeatures: ONE line of comma-separated traits, max ~12 words each (fewer is better). Colors, shapes, materials only.
+- palette: 3-5 color names, comma-separated, nothing else.
+- vibe: 2-5 words (mood / archetype).
+No explanations, no backstory retelling, no "indicating/suggesting/emphasizing" filler, no full sentences outside summary.
+Stay strictly consistent with the lore (physical description, backstory, personality, class direction, species hints); extrapolate plausible visual details only where the lore is silent.
+The visual style must fit the story's world and tone — they drive the portrait art direction.
+Do NOT write any image-generator prompt, atlas layout, coordinates or pixel sizes — the prompt is assembled server-side from your fields. Keep proper names as-is. No markdown.`;
 
   const prompt = `Character first name: ${characterIdea.firstName}
 Full name: ${characterIdea.fullName ?? "n/a"}
@@ -68,10 +128,11 @@ Tone: ${tone ?? "n/a"}`;
     model: "strong",
   });
 
-  // 🆕 Детерминированный промпт (без LLM), стиль из tone.
+  // 🆕 Кламп кратости + детерминированный промпт (без LLM), стиль из истории.
+  const compact = compactDossierFields(fields);
   const dossier: AppearanceDossier = {
-    ...fields,
-    portraitPrompt: buildPortraitPrompt(fields, { tone, worldName }),
+    ...compact,
+    portraitPrompt: buildPortraitPrompt(compact, { tone, worldName, worldDescription }),
   };
 
   let dossierTranslated: Partial<AppearanceDossier> | undefined;
