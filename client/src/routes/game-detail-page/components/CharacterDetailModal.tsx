@@ -7,7 +7,7 @@ import {
 import { Button } from "@/components/ui/button";
 import apiCall from "@/lib/api-call";
 import type {
-  Character, DeadCharacterRecord, ClassInfo, AppearanceDossier,
+  Character, DeadCharacterRecord, ClassInfo, AppearanceDossier, RaceDossier,
 } from "@/types/game";
 import PortraitImage from "@/components/ui/portrait-image";
 import PortraitPickerDialog from "./PortraitPickerDialog";
@@ -29,7 +29,11 @@ interface CharacterDetailModalProps {
   factionDesc?: string;
   appearanceDossier?: AppearanceDossier;
   appearanceDossierTranslated?: Partial<AppearanceDossier>;
-  onGenerateAppearance?: (force?: boolean) => Promise<void>;
+  /** 🆕 Видовой канон расы (общий для всех персонажей этой расы в мире). */
+  raceDossier?: RaceDossier;
+  raceDossierTranslated?: Partial<RaceDossier>;
+  /** 🆕 force = перегенерировать досье персонажа; forceRace = только канон расы. */
+  onGenerateAppearance?: (force?: boolean, forceRace?: boolean) => Promise<void>;
 }
 
 type GeneratedImage = { base64: string; width: number; height: number };
@@ -55,17 +59,36 @@ function mapAge(raw?: string): "child" | "young adult" | "mature adult" | "elder
   return "young adult";
 }
 
+/** 🆕 Разбор палитры "#RRGGBB name, …" для свотчей (hex берётся из EN-канона). */
+function parsePalette(text?: string): { hex: string; name: string }[] {
+  const out: { hex: string; name: string }[] = [];
+  for (const part of (text ?? "").split(/[,;]/)) {
+    const m = /#([0-9a-fA-F]{6})/.exec(part);
+    if (!m) continue;
+    const name = part
+      .replace(/#[0-9a-fA-F]{6}/g, "")
+      .replace(/^[\s:–—-]+/, "")
+      .replace(/[\s.]+$/, "")
+      .trim();
+    out.push({ hex: `#${m[1].toUpperCase()}`, name });
+  }
+  return out;
+}
+
 export default function CharacterDetailModal({
   character, deadRecord, isProtagonist, classInfo, onClose, getPortraitUrl,
   gameNid, directory, onPortraitChanged, factionName, factionDesc,
-  appearanceDossier, appearanceDossierTranslated, onGenerateAppearance,
+  appearanceDossier, appearanceDossierTranslated, raceDossier, raceDossierTranslated,
+  onGenerateAppearance,
 }: CharacterDetailModalProps) {
   const { characterIdea, unitData, portraitMetadata } = character;
   const ideaT = character.characterIdea_translated;
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
   const portraitUrl = getPortraitUrl(character);
-  const race = inferRace(character);
+  // 🆕 Канон расы из досье приоритетнее эвристики по лору (inferRace — fallback).
+  const loreRace = inferRace(character);
+  const race = appearanceDossier?.race?.trim() || loreRace;
   const affinity = unitData?.affinity || characterIdea?.affinity;
   const isNonCombat = characterIdea?.firstSeenAs === "non-playable character";
   const showStats = !isNonCombat && !!unitData?.bases;
@@ -81,6 +104,8 @@ export default function CharacterDetailModal({
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
+  // 🆕 Отдельная занятость для видового канона (досье персонажа не трогается).
+  const [speciesBusy, setSpeciesBusy] = useState(false);
 
   const [genBusy, setGenBusy] = useState(false);
   const [genSaving, setGenSaving] = useState(false);
@@ -96,6 +121,16 @@ export default function CharacterDetailModal({
     try { await onGenerateAppearance(force); }
     catch (e) { setAppearanceError(e instanceof Error ? e.message : String(e)); }
     finally { setAppearanceBusy(false); }
+  };
+
+  // 🆕 Перегенерация ТОЛЬКО видового канона расы (1 AI-вызов на расу, кэш мира).
+  const runRefreshSpecies = async () => {
+    if (!onGenerateAppearance || speciesBusy) return;
+    setSpeciesBusy(true);
+    setAppearanceError(null);
+    try { await onGenerateAppearance(false, true); }
+    catch (e) { setAppearanceError(e instanceof Error ? e.message : String(e)); }
+    finally { setSpeciesBusy(false); }
   };
 
   const copyPortraitPrompt = async () => {
@@ -216,6 +251,7 @@ export default function CharacterDetailModal({
   };
 
   const dT = appearanceDossierTranslated;
+  const rT = raceDossierTranslated;
 
   return (
     <>
@@ -315,7 +351,7 @@ export default function CharacterDetailModal({
 
               <Section title="Character" icon={<User className="h-4 w-4" />}>
                 <InfoGrid>
-                  {race && <InfoItem label="Race" value={race} />}
+                  {race && <InfoItem label="Race" value={dT?.race || race} />}
                   <InfoItem label="Gender" value={ideaT?.gender || characterIdea?.gender} />
                   <InfoItem label="Age" value={ideaT?.age || characterIdea?.age} />
                   {affinity && (<InfoItem label="Affinity" value={ideaT?.affinity || affinity} />)}
@@ -346,7 +382,10 @@ export default function CharacterDetailModal({
                 {appearanceDossier ? (
                   <div className="space-y-2">
                     <DossierRow label="Summary" translated={dT?.summary} original={appearanceDossier.summary} />
+                    <DossierRow label="Race" translated={dT?.race} original={appearanceDossier.race} />
+                    <DossierRow label="Species anatomy" translated={dT?.raceTraits} original={appearanceDossier.raceTraits} />
                     <DossierRow label="Face" translated={dT?.face} original={appearanceDossier.face} />
+                    <DossierRow label="Expression" translated={dT?.expression} original={appearanceDossier.expression} />
                     <DossierRow label="Build" translated={dT?.build} original={appearanceDossier.build} />
                     <DossierRow label="Skin" translated={dT?.skin} original={appearanceDossier.skin} />
                     <DossierRow label="Hair" translated={dT?.hair} original={appearanceDossier.hair} />
@@ -354,8 +393,45 @@ export default function CharacterDetailModal({
                     <DossierRow label="Clothing / Armor" translated={dT?.clothing} original={appearanceDossier.clothing} />
                     <DossierRow label="Accessories" translated={dT?.accessories} original={appearanceDossier.accessories} />
                     <DossierRow label="Distinctive features" translated={dT?.distinctiveFeatures} original={appearanceDossier.distinctiveFeatures} />
-                    <DossierRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
+                    <PaletteRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
                     <DossierRow label="Vibe" translated={dT?.vibe} original={appearanceDossier.vibe} />
+
+                    {/* 🆕 Видовой канон расы — общий для всех персонажей этой расы */}
+                    <details className="mt-2 rounded-md border bg-background p-3">
+                      <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
+                        Species canon{race ? ` — ${race}` : ""} (shared by every character of this race)
+                      </summary>
+                      {raceDossier ? (
+                        <div className="mt-2 space-y-2">
+                          <DossierRow label="Species" translated={rT?.race} original={raceDossier.race} />
+                          <DossierRow label="Overview" translated={rT?.summary} original={raceDossier.summary} />
+                          <DossierRow label="Anatomy" translated={rT?.anatomy} original={raceDossier.anatomy} />
+                          <DossierRow label="Species skin" translated={rT?.skin} original={raceDossier.skin} />
+                          <DossierRow label="Species hair" translated={rT?.hair} original={raceDossier.hair} />
+                          <DossierRow label="Species eyes" translated={rT?.eyes} original={raceDossier.eyes} />
+                          <DossierRow label="Species marks" translated={rT?.marks} original={raceDossier.marks} />
+                          <PaletteRow label="Species palette" translated={rT?.palette} original={raceDossier.palette} />
+                          <DossierRow label="Must stay readable" translated={rT?.renderNotes} original={raceDossier.renderNotes} />
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
+                          No species canon for this world yet. It is generated once per race and reused by every
+                          character of that race; the individual traits above always override species defaults.
+                          {race ? "" : " The race itself is not named in the lore — press Regenerate to let the AI name it."}
+                        </p>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <Button size="sm" variant="outline" onClick={runRefreshSpecies}
+                          disabled={speciesBusy || appearanceBusy || !onGenerateAppearance}
+                          title="Regenerate the shared species canon (one AI call per race, cached for the whole world). This character's own dossier is NOT re-rolled.">
+                          {speciesBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<RefreshCw className="h-3.5 w-3.5 mr-1" />)}
+                          {raceDossier ? "Regenerate species" : "Generate species"}
+                        </Button>
+                        <span className="text-[10px] text-muted-foreground">
+                          Cached in <code className="rounded bg-muted px-1">data/race-dossiers/</code> — one canon per race per world.
+                        </span>
+                      </div>
+                    </details>
 
                     <details className="mt-2 rounded-md border bg-background p-3">
                       <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
@@ -366,15 +442,16 @@ export default function CharacterDetailModal({
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}
-                        title="Copy the English portrait prompt (story-styled pixel-art canon: 96×80 art-pixel grid, nearest-neighbor blocks, flat RGB(128,160,128) sage background)">
+                        title="Copy the English portrait prompt (story-styled canon: 96×80 art-pixel sprite upscaled ×16 to 1536×1280, full-width shoulders, species canon block, hex palette, flat RGB(128,160,128) sage background)">
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
                       </Button>
                       <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy}
-                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this dossier and the story's tone/world (96×80 art-pixel grid). Closing the card no longer loses the result.">
+                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this dossier, the species canon and the story's tone/world. Closing the card no longer loses the result.">
                         {genBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<ImagePlus className="h-3.5 w-3.5 mr-1" />)}
                         {genImage ? "Regenerate image" : "Generate portrait"}
                       </Button>
-                      <Button size="sm" variant="outline" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}>
+                      <Button size="sm" variant="outline" disabled={appearanceBusy || speciesBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}
+                        title="Re-roll this character's whole dossier (face, skin, clothing, palette). To refresh only the shared species canon use «Regenerate species» above.">
                         {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<RefreshCw className="h-3.5 w-3.5 mr-1" />)}
                         Regenerate
                       </Button>
@@ -388,8 +465,8 @@ export default function CharacterDetailModal({
                         <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
                           An earlier image exists for this character, but it was made with an older prompt canon.
-                          Press <b className="font-semibold">Generate portrait</b> to get the current story-styled
-                          96×80 pixel-grid canon.
+                          Press <b className="font-semibold">Generate portrait</b> to get the current one
+                          (1536×1280 grid of 16×16 blocks, full-width shoulders, species canon, hex palette).
                         </span>
                       </div>
                     )}
@@ -427,7 +504,9 @@ export default function CharacterDetailModal({
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      Compact AI appearance dossier (one-line notes: face, build, skin, hair, eyes, clothing, distinctive features, palette) plus a portrait prompt styled after this story's tone and world. Generate it to feed a portrait generator.
+                      Dense AI appearance dossier (race and species anatomy, face, expression, skin tones with shadows
+                      and highlights, hair, clothing, marks, hex palette) plus the shared species canon of this world
+                      and a portrait prompt styled after the story's tone. Generate it to feed a portrait generator.
                     </p>
                     <Button size="sm" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(false)}>
                       {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Wand2 className="h-3.5 w-3.5 mr-1" />)}
@@ -578,6 +657,29 @@ function DossierRow({ label, translated, original }: { label: string; translated
   return (
     <div>
       <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">{label}</div>
+      <LoreText translated={translated} original={original} className="text-sm text-foreground/90 leading-relaxed" />
+    </div>
+  );
+}
+
+/** 🆕 Палитра: свотчи из EN-канона (hex не переводится) + строка описания. */
+function PaletteRow({ label, translated, original }: { label: string; translated?: string; original?: string }) {
+  if (!original && !translated) return null;
+  const swatches = parsePalette(original);
+  return (
+    <div>
+      <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">{label}</div>
+      {swatches.length > 0 && (
+        <div className="mt-1 mb-1 flex flex-wrap gap-1">
+          {swatches.map((s, i) => (
+            <span key={`${s.hex}-${i}`} title={`${s.hex}${s.name ? ` — ${s.name}` : ""}`}
+              className="inline-flex items-center gap-1 rounded border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              <span className="h-3 w-3 rounded-sm border" style={{ backgroundColor: s.hex }} />
+              {s.name || s.hex}
+            </span>
+          ))}
+        </div>
+      )}
       <LoreText translated={translated} original={original} className="text-sm text-foreground/90 leading-relaxed" />
     </div>
   );

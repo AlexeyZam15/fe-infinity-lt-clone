@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
   Users,
   User,
@@ -22,6 +22,7 @@ import type {
   ClassInfo,
   GameRoster,
   AppearanceDossier,
+  RaceDossier,
 } from "@/types/game";
 import CharacterDetailModal from "./CharacterDetailModal";
 import UnitDetailModal from "./UnitDetailModal";
@@ -198,6 +199,14 @@ type UnitSelection =
   | { kind: "generic"; group: GenericGroup }
   | { kind: "extra"; unit: ExtraUnit };
 
+/** 🆕 Запись свежей внешности: досье персонажа + видовой канон его расы. */
+interface AppearanceEntry {
+  dossier: AppearanceDossier;
+  translated?: Partial<AppearanceDossier>;
+  raceDossier?: RaceDossier;
+  raceTranslated?: Partial<RaceDossier>;
+}
+
 export default function CharactersPanel({
   characters,
   deadCharacters = [],
@@ -225,8 +234,9 @@ export default function CharactersPanel({
 
   // 🆕 Свежесгенерированные досье внешности (по nid) — поверх БД-снапшота,
   // чтобы карточка показала результат сразу, без перезагрузки страницы.
+  // 🆕 Здесь же живёт видовой канон расы (его в БД персонажа нет).
   const [appearanceByNid, setAppearanceByNid] = useState<
-    Record<string, { dossier: AppearanceDossier; translated?: Partial<AppearanceDossier> }>
+    Record<string, AppearanceEntry>
   >({});
 
   // Ростер проекта: units.json + classes.json + метаданные фактических портретов
@@ -266,22 +276,30 @@ export default function CharactersPanel({
   }, []);
 
   // 🆕 Генерация досье внешности (кнопка в карточке). Сервер идемпотентен:
-  // при том же языке и force=false LLM не вызывается.
+  // при том же языке и force=false LLM досье не вызывается.
+  // 🆕 forceRace=true перегенерирует ТОЛЬКО видовой канон расы (1 вызов на расу).
   const handleGenerateAppearance = useCallback(
-    async (unitNid: string, force?: boolean) => {
+    async (unitNid: string, force?: boolean, forceRace?: boolean) => {
       const res = await apiCall<{
         success: boolean;
         dossier?: AppearanceDossier;
         dossierTranslated?: Partial<AppearanceDossier>;
+        raceDossier?: RaceDossier;
+        raceDossierTranslated?: Partial<RaceDossier>;
         error?: string;
       }>("appearance-dossier", {
         method: "POST",
-        body: { gameNid: game.nid, unitNid, force },
+        body: { gameNid: game.nid, unitNid, force, forceRace },
       });
       if (res.success && res.dossier) {
         setAppearanceByNid((m) => ({
           ...m,
-          [unitNid]: { dossier: res.dossier!, translated: res.dossierTranslated },
+          [unitNid]: {
+            dossier: res.dossier!,
+            translated: res.dossierTranslated,
+            raceDossier: res.raceDossier ?? m[unitNid]?.raceDossier,
+            raceTranslated: res.raceDossierTranslated ?? m[unitNid]?.raceTranslated,
+          },
         }));
       } else if (!res.success) {
         throw new Error(res.error || "Failed to generate appearance");
@@ -503,6 +521,32 @@ export default function CharactersPanel({
       }
     );
   }, [selectedCharacterLive, appearanceByNid]);
+
+  // ==========================================================================
+  // 🆕 ЛЕНИВАЯ ДОЗАЛИВКА РАСЫ при открытии карточки.
+  //
+  // Старые досье (11 полей) не знают про race; видовой канон расы вообще не
+  // хранится на персонаже. Один идемпотентный POST /appearance-dossier
+  // (force=false) дозаполняет расу из лора БЕЗ перегенерации досье и подтягивает
+  // канон расы из кэша мира (LLM — только если канона ещё нет).
+  // Ref-guard не даёт зациклиться, если расы в лоре нет вовсе.
+  // ==========================================================================
+  const appearanceEnsuredRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const c = selectedCharacterLive;
+    if (!c) return;
+    const nid = getUnitNid(c);
+    if (!nid) return;
+    const entry = appearanceByNid[nid];
+    if (entry?.raceDossier) return;
+    const dossier = entry?.dossier ?? c.appearanceDossier;
+    if (!dossier) return;
+    if (appearanceEnsuredRef.current.has(nid)) return;
+    appearanceEnsuredRef.current.add(nid);
+    handleGenerateAppearance(nid, false, false).catch(() => {
+      appearanceEnsuredRef.current.delete(nid);
+    });
+  }, [selectedCharacterLive, appearanceByNid, handleGenerateAppearance]);
 
   const genericTotal = useMemo(
     () => genericGroups.reduce((sum, g) => sum + g.count, 0),
@@ -770,8 +814,10 @@ export default function CharactersPanel({
           }
           appearanceDossier={selectedAppearance?.dossier}
           appearanceDossierTranslated={selectedAppearance?.translated}
-          onGenerateAppearance={(force) =>
-            handleGenerateAppearance(getUnitNid(selectedCharacterLive), force)
+          raceDossier={selectedAppearance?.raceDossier}
+          raceDossierTranslated={selectedAppearance?.raceTranslated}
+          onGenerateAppearance={(force, forceRace) =>
+            handleGenerateAppearance(getUnitNid(selectedCharacterLive), force, forceRace)
           }
           onClose={() => setSelectedCharacter(null)}
           getPortraitUrl={getPortraitUrl}

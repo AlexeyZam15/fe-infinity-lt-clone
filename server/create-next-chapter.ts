@@ -343,6 +343,9 @@ export async function createNextChapter(params: {
         stopHeartbeat();
 
         // 🆕 Подробные AI-досье внешности новых персонажей (display-only).
+        // 🆕 gameNid протянут: attachAppearanceDossiers сразу генерирует и
+        // видовые каноны рас (один LLM-вызов на расу, кэш data/race-dossiers),
+        // поэтому блок RACE есть в промпте уже на этапе главы.
         try {
           chapterGenerationProgress.set(gameNid, {
             step: 16,
@@ -353,6 +356,7 @@ export async function createNextChapter(params: {
             worldDescription: game.worldSummary?.description,
             tone: game.tone,
             targetLanguage,
+            gameNid,
           });
         } catch (err) {
           logger.error("Appearance dossier generation failed — continuing without dossiers", {

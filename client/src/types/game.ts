@@ -48,10 +48,20 @@ export interface CharacterIdea {
   [key: string]: any;
 }
 
-// 🆕 Подробное AI-досье внешности (канон EN; перевод — display-only копия)
+// 🆕 Подробное AI-досье внешности (канон EN; перевод — display-only копия).
+// Волна 12: поля плотные (не «≤12 слов»), добавлены race / raceTraits / expression,
+// palette — 6 записей "#RRGGBB name".
+// ⚠️ Новые поля ОПЦИОНАЛЬНЫ: старые досье в БД их не имеют до дозаливки
+// (backfillDossierRace на сервере) или до Regenerate.
 export interface AppearanceDossier {
   summary: string;
+  /** 🆕 Имя расы (ключ общего видового канона мира). */
+  race?: string;
+  /** 🆕 Видовая анатомия (не индивидуальные черты). */
+  raceTraits?: string;
   face: string;
+  /** 🆕 Взгляд/рот/эмоция (поза 3/4-left задаётся сервером). */
+  expression?: string;
   build: string;
   skin: string;
   hair: string;
@@ -62,6 +72,21 @@ export interface AppearanceDossier {
   palette: string;
   vibe: string;
   portraitPrompt: string;
+}
+
+// 🆕 Видовой канон РАСЫ: один на (мир, раса), общий для всех её персонажей.
+// Хранится на сервере в data/race-dossiers/<gameNid>.json, приходит в ответе
+// POST /appearance-dossier. В промпт входит блоком RACE: перед SKIN/HAIR/WEAR.
+export interface RaceDossier {
+  race: string;
+  summary: string;
+  anatomy: string;
+  skin: string;
+  hair: string;
+  eyes: string;
+  marks: string;
+  palette: string;
+  renderNotes: string;
 }
 
 // [Usable, Starting Exp, Max Exp]. Ранги: E=1, D=31, C=71, B=121, A=181, S=251

@@ -2,34 +2,35 @@
 // POST /portrait-manager/generate { gameNid, unitNid }
 // GET  /portrait-manager/generate-result?gameNid&unitNid
 //
-// Промпт строится СЕРВЕРОМ из актуального досье + стилистики истории
-// (tone + описание мира, без LLM) → локальный прокси :5000
-// /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
+// Промпт строится СЕРВЕРОМ из актуального досье + видового канона расы +
+// стилистики истории (tone + описание мира, без доверия клиенту) → локальный
+// прокси :5000 /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
 //
-// АСПЕКТ: прокси (src/image_gen.py::generate_image(prompt)) поле size
-// ИГНОРИРУЕТ — он шлёт текст в Qwen-чат и качает оригинал. Поэтому 6:5 и
-// «canvas 2048 / блоки 21×21» заданы В САМОМ ПРОМПТЕ (build-portrait-prompt.ts).
-// Поле size оставлено 6:5 для OpenAI-совместимости.
+// 🆕 АСПЕКТ: прокси (src/image_gen.py) поле size ИГНОРИРУЕТ — 6:5 и
+// «1536x1280, спрайт 96x80, блок 16×16» заданы В САМОМ ПРОМПТЕ.
 //
-// КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash. Если канон промпта
-// сменился (например, изменился стиль истории или поля досье), старый
-// результат НЕ показывается как готовый — карточка предлагает сгенерировать заново.
+// 🆕 РАСА: перед сборкой промпта backfillDossierRace гарантирует, что у досье
+// есть race (выводится из лора, если поле пустое) и что видовой канон расы
+// существует. Дозаполненное досье ПЕРСИСТИТСЯ до хэширования — GET
+// generate-result собирает ровно тот же промпт (promptHash не пляшет).
 //
+// КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash; смена канона → stale.
 // Возвращается ПОЛНОРАЗМЕРНЫЙ оригинал: /portrait-manager/add кладёт его в
 // originals/ и запекает библиотечный кадр 96×80 (optimize-portrait-png.ts).
 // ============================================================================
 import { Image, decode } from "imagescript";
 import { ensureDir } from "@std/fs";
 import { join } from "@std/path";
-import { getGameByNid } from "@/db/games.ts";
+import { getGameByNid, insertGame } from "@/db/games.ts";
 import { buildPortraitPrompt } from "@/ai/build-portrait-prompt.ts";
+import { backfillDossierRace } from "@/ai/gen-appearance-dossier.ts";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
 
 const PROXY_URL = Deno.env.get("IMAGE_PROXY_URL") ?? "http://127.0.0.1:5000/v1/images/generations";
 const FETCH_TIMEOUT_MS = 320_000;
 const CACHE_DIR = getPathWithinServer("data/generated-portraits");
-// 🆕 6:5 (2048 / 1707 ≈ 1.2). Прокси это поле игнорирует — аспект задаёт промпт.
-const REQUEST_SIZE = "2048x1707";
+// 🆕 6:5 (1536 / 1280 = 1.2) — совпадает с GRID-каноном промпта.
+const REQUEST_SIZE = "1536x1280";
 
 interface Job {
   status: "running" | "done" | "error";
@@ -94,6 +95,7 @@ function currentPrompt(gameNid: string, unitNid: string): string | null {
       tone: game.tone,
       worldName: game.worldSummary?.worldName,
       worldDescription: game.worldSummary?.description,
+      gameNid,
     });
   } catch {
     return null;
@@ -154,7 +156,7 @@ export async function handlePortraitManagerGenerateResult(req: Request): Promise
   if (job) {
     if (job.status === "running") return json({ success: true, status: "running" });
     if (job.status === "error") return json({ success: true, status: "error", error: job.error });
-    // 🆕 результат, полученный по устаревшему промпту, не выдаём за готовый
+    // результат, полученный по устаревшему промпту, не выдаём за готовый
     if (hash && job.promptHash && job.promptHash !== hash) {
       return json({ success: true, status: "idle", stale: true });
     }
@@ -203,10 +205,46 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     return json({ success: false, error: "No appearance dossier — press «Generate appearance» first." }, 400);
   }
 
-  const prompt = buildPortraitPrompt(character.appearanceDossier, {
+  // 🆕 Раса guarantee: старое досье без race doplучает метку из лора + видовой
+  // канон; изменения персистятся ДО хэширования. Провал не фатален.
+  let dossier = character.appearanceDossier;
+  try {
+    const backfill = await backfillDossierRace({
+      dossier,
+      characterIdea: character.characterIdea,
+      unitDesc: character.unitData?.desc,
+      gameNid,
+      worldName: game.worldSummary?.worldName,
+      worldDescription: game.worldSummary?.description,
+      tone: game.tone,
+      targetLanguage: character.appearanceDossier_lang,
+    });
+    dossier = backfill.dossier;
+    if (backfill.changed) {
+      character.appearanceDossier = backfill.dossier;
+      if (backfill.translatedPatch) {
+        character.appearanceDossier_translated = {
+          ...(character.appearanceDossier_translated ?? {}),
+          ...backfill.translatedPatch,
+        };
+      }
+      insertGame(game);
+      console.log(
+        `[portrait-generate] ${unitNid}: race backfilled → ${backfill.dossier.race || "—"} (canon ${backfill.raceEntry ? "ready" : "absent"})`,
+      );
+    }
+  } catch (err) {
+    console.warn(
+      `[portrait-generate] race backfill unavailable for ${unitNid}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+
+  const prompt = buildPortraitPrompt(dossier, {
     tone: game.tone,
     worldName: game.worldSummary?.worldName,
     worldDescription: game.worldSummary?.description,
+    gameNid,
   });
   const promptHash = await hashPrompt(prompt);
 
@@ -272,7 +310,7 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     await saveCache(gameNid, unitNid, bytes, width, height, promptHash);
 
     const ratio = width && height ? (width / height).toFixed(3) : "?";
-    console.log(`[portrait-generate] ${unitNid}: ${width}x${height} (aspect ${ratio}, want 1.200), ${(bytes.length / 1024).toFixed(0)} KB (cached)`);
+    console.log(`[portrait-generate] ${unitNid}: ${width}x${height} (aspect ${ratio}, want 1.200), ${(bytes.length / 1024).toFixed(0)} KB, prompt ${prompt.length} chars (cached)`);
     return json({ success: true, imageBase64, width, height });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
