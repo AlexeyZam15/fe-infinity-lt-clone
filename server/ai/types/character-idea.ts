@@ -43,6 +43,16 @@ export const CharacterIdeaSchema = z
     ]),
     backstory: z.string().min(20, "Must be 4-5 sentences"),
     firstSeenAs: FirstSeenAsSchema,
+    // 🆕 Роль в истории (не класс и не firstSeenAs). Поле всегда существовало
+    // в клиентском типе, в displayTranslation и в переводе лора — серверная
+    // схема его просто не объявляла, из-за чего validate-boss-allegiance
+    // не мог прочитать boss.role.
+    role: z
+      .string()
+      .optional()
+      .describe(
+        "Optional narrative role in the story (e.g. 'mob commander', 'registrar', 'flame-purge sergeant'). NOT a class name and NOT firstSeenAs."
+      ),
     physicalDescription: z
       .string()
       .describe("A physical description of the character"),
@@ -57,7 +67,8 @@ export const CharacterIdeaSchema = z
         "What the character says when they die, 1-2 sentences. Must not include quotation marks."
       ),
   })
-  .describe("The idea for a new character. Must be human.");
+  // 🆕 Было «Must be human» — это ломало нечеловеческие сеттинги (орки/гроты/
+  // эльдары 40k). Вид задаётся каноном вселенной и лором, а не схемой.
+  .describe("The idea for a new character. Species must match the game's universe canon and the character's own lore.");
 
 export type CharacterIdea = z.infer<typeof CharacterIdeaSchema>;
-

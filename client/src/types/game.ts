@@ -1,7 +1,6 @@
 // ============================================================================
 // Portrait & Character types (aligned with server/types)
 // ============================================================================
-
 export type FirstSeenAs =
   | "ally"
   | "allied NPC"
@@ -27,6 +26,7 @@ export interface PortraitMetadata {
   distinctiveFeatures?: string;
   blinkingOffset: [number, number];
   smilingOffset: [number, number];
+  staticPortrait?: boolean;
 }
 
 export interface CharacterIdea {
@@ -48,30 +48,33 @@ export interface CharacterIdea {
   [key: string]: any;
 }
 
-// 🆕 Волна 13: AI-досье внешности = СНАПШОТ последнего случайного ролла.
+// 🆕 v20.3: AI-досье внешности = СНАПШОТ последнего случайного ролла.
 // Канон персонажа — характер/лор (characterIdea); внешность каждый ролл новая.
-// Жёстко соблюдаются только явные указания внешности из лора, всё остальное
-// задаёт серверный RANDOM ROLL. Видового канона расы больше нет.
+// Жёстко соблюдаются только явные указания внешности из лора + канон вселенной
+// и общий канон анатомии расы; всё остальное задаёт серверный RANDOM ROLL.
 // ⚠️ race / raceTraits / expression ОПЦИОНАЛЬНЫ: у старых досье их может не быть.
 export interface AppearanceDossier {
   summary: string;
   /** Имя вида из лора (детерминированно, без LLM). */
   race?: string;
-  /** Видовая анатомия ДЛЯ ЭТОГО РОЛЛА (общего канона расы нет). */
+  /** Видовая анатомия — дословная копия общего канона расы (франшизная). */
   raceTraits?: string;
   face: string;
-  /** Взгляд/рот/эмоция (поза 3/4-left задаётся сервером). */
+  /** 🆕 ИМЯ EXPRESSION-блока библиотеки + короткий read («BURNING FURY — …»). */
   expression?: string;
   build: string;
   skin: string;
   hair: string;
+  /** 🆕 Только ПОСАДКА глаз: сами глаза залочены (сплошной тёмный круг). */
   eyes: string;
   clothing: string;
+  /** 🆕 Только головной убор / украшение на голове и ушах (пропсов в кадре нет). */
   accessories: string;
   distinctiveFeatures: string;
+  /** 🆕 6–8 записей «#RRGGBB name», muted CRT (всего 14 цветов в кадре). */
   palette: string;
   vibe: string;
-  /** 🆕 Детерминированный EN-промпт ОДНОЙ СТРОКОЙ (без блоков и переносов). */
+  /** 🆕 Детерминированный EN-промпт v20.3: БЛОКИ через пустую строку. */
   portraitPrompt: string;
 }
 
@@ -104,10 +107,10 @@ export interface Character {
   unitData: UnitData;
   portraitMetadata: PortraitMetadata;
   introducedInChapter?: number;
-  // 🆕 Display-only перевод лора (канон characterIdea остаётся английским)
+  // Display-only перевод лора (канон characterIdea остаётся английским)
   characterIdea_translated?: Partial<CharacterIdea>;
   characterIdea_translated_lang?: string;
-  // 🆕 AI-досье внешности (снапшот последнего ролла) + перевод
+  // AI-досье внешности (снапшот последнего ролла) + перевод
   appearanceDossier?: AppearanceDossier;
   appearanceDossier_translated?: Partial<AppearanceDossier>;
   appearanceDossier_lang?: string;
@@ -127,10 +130,16 @@ export interface DeadCharacterRecord {
 // ============================================================================
 // World & Story (phase 1 generation artifacts)
 // ============================================================================
-
 export interface WorldSummary {
   worldName: string;
   description: string;
+  /**
+   * 🆕 КАНОН ФРАНШИЗЫ/СЕТТИНГА («Warhammer 40,000», «Fallout», …).
+   * Задаётся при создании игры или выводится детерминированно из концепта;
+   * связывает биологию видов, фракции, ранги, валюту, материалы и снарягу.
+   * Движок (классы/предметы FE8) от вселенной не зависит.
+   */
+  universe?: string;
   worldName_translated?: string;
   description_translated?: string;
 }
@@ -138,7 +147,6 @@ export interface WorldSummary {
 // ============================================================================
 // Game
 // ============================================================================
-
 export interface Game {
   nid: string;
   title: string;
@@ -167,7 +175,6 @@ export interface Game {
 // ============================================================================
 // Chapter & Level
 // ============================================================================
-
 export interface EnemyFactionInfo {
   nid: string;
   name: string;
@@ -262,7 +269,6 @@ export interface Event {
 // ============================================================================
 // Class info & project roster (GET /game-roster)
 // ============================================================================
-
 export interface ClassInfo {
   nid: string;
   name: string;
@@ -285,7 +291,7 @@ export interface ClassInfo {
 export interface GameRoster {
   units: UnitData[];
   classes: ClassInfo[];
-  // 🆕 Метаданные ФАКТИЧЕСКИХ портретов из units.json (originalName → metadata).
+  // Метаданные ФАКТИЧЕСКИХ портретов из units.json (originalName → metadata).
   // Лечит рассинхрон: БД-снапшот portraitMetadata устаревает после переназначения
   // портрета в редакторе/починке, а units.json — источник правды, как и для игры.
   portraits?: Record<string, PortraitMetadata>;

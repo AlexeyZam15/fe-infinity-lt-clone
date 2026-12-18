@@ -7,6 +7,7 @@ import { validateInitialCast } from "@/ai/validators/validate-initial-cast.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import { testTone, testWorldSummary } from "./test-data/prologueTestData.ts";
 import generateStructuredData from "./lib/generate-structured-data.ts";
+import { resolveUniverse, universeCanonBlock, universeLabel } from "@/ai/universe-canon.ts";
 
 /** Сколько всего попыток (1 базовая + ретраи по валидатору). */
 const MAX_ATTEMPTS = 3;
@@ -65,6 +66,17 @@ export default async function genInitialGameIdea({
 
   const concept = (narrativeOverview ?? "").trim();
   const stageCount = concept ? countCampaignStages(concept) : 0;
+
+  // 🆕 КАНОН ВСЕЛЕННОЙ: каст обязан быть франшизным (виды, фракции, ранги,
+  // валюта, вера). Вселенная идёт отдельным блоком, а не «выживает» в тексте мира.
+  const canon = resolveUniverse(
+    worldSummary?.universe,
+    concept,
+    worldSummary?.worldName,
+    worldSummary?.description,
+    tone,
+  );
+  const universeBlock = universeCanonBlock(canon, "cast");
 
   const blueprintBlock = concept ? `
 ═══════════════════════════════════════════════════════════════
@@ -146,7 +158,8 @@ We want an initialGameIdea with:
 - additionalNotes with the constraints later chapters must respect
 
 You can use ANY setting, universe, or theme — fantasy, sci-fi, historical, modern, post-apocalyptic, Warhammer 40k, Star Wars, or any other creative setting. Be creative and match the tone specified.
-${blueprintBlock}${castContractBlock}${stagePlanBlock}`;
+${canon ? `THE SETTING IS FIXED: ${canon.label}. Every character, species, faction, rank and faith must be native to it — never substitute generic medieval fantasy.` : ''}
+${universeBlock}${blueprintBlock}${castContractBlock}${stagePlanBlock}`;
 
   if (shouldTranslate) {
     generatorSystemMessage += `
@@ -167,7 +180,8 @@ CRITICAL:
 
 Return only JSON.`;
 
-  const basePrompt = `World Summary: ${JSON.stringify(worldSummary, null, 2)}
+  const basePrompt = `Universe / setting: ${universeLabel(canon)}
+World Summary: ${JSON.stringify(worldSummary, null, 2)}
 Tone: ${tone}
 ${concept ? `\nUser Narrative Overview (build the initial game idea around this):\n${concept}\n` : ''}`;
 
@@ -253,6 +267,7 @@ Keep everything else about the setup identical. Return the full corrected JSON.`
       protagonist: normalizedCast.find((c) => c.firstSeenAs === "ally")?.firstName,
       cast: normalizedCast.map((c) => `${c.firstName}:${c.firstSeenAs}`),
       campaignStages: stageCount,
+      universe: universeLabel(canon),
     });
   }
 

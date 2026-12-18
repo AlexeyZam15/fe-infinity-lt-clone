@@ -107,19 +107,27 @@ onslaught / assault / raids / attacks / purges`.
 Citizen может иметь `[0, 0, 251]` (0 вместо false) — трактуется как unusable.
 ---
 
-## 🆕 AI-досье внешности: случайный ролл + общий канон расы + однострочный промпт
+## 🆕 AI-досье внешности: v20.3 + UNIVERSE CANON + случайный ролл
 
-### 🆕 Семантика волны 13: что канон, а что ролл
+### 🆕 Семантика волны 14: что канон, что ролл, что фикс
 
 Внешность **перестала быть постоянной**. Канон персонажа — характер/лор; всё визуальное рождается заново.
+**Канон вселенной** (`game.worldSummary.universe`) задаёт **биологию видов и материалы/снарягу** — независимо от ролла.
 | Сущность | Поведение |
 |----------|-----------|
 | `characterIdea` (характер, лор, роль, класс) | **канон**, рероллом не трогается |
+| 🆕 `worldSummary.universe` (франшиза) | **канон игры**: биология видов, фракции, ранги, валюта, материалы — из
+`UNIVERSE_CANONS` |
 | Явные указания внешности в лоре | **жёсткие ограничения** ролла (см. `collectAppearanceConstraints`) |
-| Лицо, волосы, глаза, тон кожи, телосложение, выражение, одежда, метки, снаряга, палитра | 🎲 **случайный ролл каждый
-раз** |
+| Лицо, волосы, тон кожи, телосложение, одежда, метки, палитра | 🎲 **случайный ролл каждый раз** (в пределах биологии
+вида и канона вселенной) |
 | `race` (имя вида) | **sticky**: лор → прошлый снапшот → LLM один раз |
-| `raceTraits` (видовая анатомия) | **общая для всей расы**: дословная копия канона `(игра, раса)` |
+| `raceTraits` (видовая анатомия) | **общая для всей расы**: дословная копия канона `(игра, раса)` + 🆕 **франшизная** (
+орк 40k ≠ орк Tolkien) |
+| 🆕 `expression` | **имя блока библиотеки + read** (BURNING FURY — mid-shout snarl …); полный блок подставляется
+сборщиком |
+| 🆕 `eyes` | **ТОЛЬКО посадка** (setting); цвет/форма/эмоция залочены фикс-блоком EYES |
+| 🆕 `accessories` | **ТОЛЬКО headwear** (капюшон/шлем/гогглы/серьга/бандана); предметов в кадре нет |
 | Запись `appearanceDossier` на персонаже | **снапшот последнего ролла**, а не канон: нужен для отображения и
 стабильного `promptHash` |
 | Смена языка UI | только перевод снапшота (`translateDossierFields`), **лицо не меняется** |
@@ -129,18 +137,22 @@ Citizen может иметь `[0, 0, 251]` (0 вместо false) — трак�
 
 `summary`, `race`, `raceTraits`, `face`, `expression`, `build`, `skin`, `hair`, `eyes`, `clothing`,
 `accessories`, `distinctiveFeatures`, `palette`, `vibe` — генерирует LLM (structured output) по словесным
-бюджетам (`.describe` схемы). Бюджеты плотные: промпт требует cluster-shading на 24–32 тона.
+бюджетам (`.describe` схемы). Бюджеты плотные: промпт v20.3 требует 14 цветов и cluster-shading.
 
 - `summary` — одно предложение ≤22 слов: раса + роль + самая заметная визуальная черта **этого ролла**;
 - `race` — только имя вида (1–4 слова), 🆕 равно расе из лора/снапшота; `raceTraits` — 🆕 **дословная строка
-  общего канона расы** (≤200 символов после клампа);
-- `face` ≤26, `expression` ≤12 (взгляд/рот/эмоция, **без** позы — позу задаёт сервер), `build` ≤14, `eyes` ≤14;
-- `skin` ≤30: база + уровень десатурации + диапазон значений + тон теней + тон хайлайтов + фактура;
-- `hair` ≤22 (силуэт + кластеры тонов), `clothing` ≤26 (материалы, цвета, повреждения, лямки), `accessories` ≤16;
-- `distinctiveFeatures` ≤26: **только** выпавшие в ролле (или предписанные лором) метки **и где они сидят**
-  (бровь, скула, плечо), пятнами/кластерами; если ролл дал «no marks at all» — `none`;
-- `palette` — **ровно 6 записей `#RRGGBB name`**, одна из них near-black контур + выпавший акцентный тон;
-  все тона темнее/насыщеннее `#80A080`;
+  общего канона расы** (≤240 симв. после клампа — 🆕 поднят со 200, чтобы видовая анатомия с хвостом вселенной не
+  резалась);
+- `face` ≤26, 🆕 `expression` = «ИМЯ БЛОКА — read» (короткий, ≤12 слов, из библиотеки), `build` ≤14;
+- 🆕 `eyes` ≤12 — **ТОЛЬКО посадка** (deep-set under heavy brow, close-set beneath a low brow, etc.);
+- `skin` ≤30: база + undertones + фактура; 🆕 undertones вида дописываются детерминированно, если LLM не дал;
+- `hair` ≤22 (силуэт + кластеры тонов), `clothing` ≤26 (материалы, цвета, повреждения, лямки);
+- 🆕 `accessories` ≤14 — **ТОЛЬКО headwear** (rolled headwear пул зависит от вселенной: `wearIndustrial`/
+  `headwearIndustrial` для 40k/Fallout/cyberpunk/halo);
+- `distinctiveFeatures` ≤26: 🆕 **только метки на ПРАВОЙ скуле/виске** (вне глаз), широкими кластерами. Если ролл дал «no
+  marks at all» — `none`;
+- 🆕 `palette` — **6–8 записей `#RRGGBB name`**, muted CRT-тона, одна near-black, одна ivory (если видны зубы/клыки),
+  один акцент персонажа; все тона чётко отстоят от `#80A080`;
 - `vibe` — 2–6 слов.
   🆕 **Детерминированный кламп** (`compactDossierFields`) режет по символьным потолкам на границах клауз;
   `palette` режется **только по границам записей** — hex-код никогда не рвётся. Перевод палитры отбрасывается,
@@ -156,33 +168,42 @@ Citizen может иметь `[0, 0, 251]` (0 вместо false) — трак�
 hair/eyes/scar/tusk/skin/helmet/braids/jaw…) |
 | `backstory`, `personality` | только предложения с `HARD_BODY_MARKER` — телесные факты (шрам, ожог, тату, отсутствующая
 конечность, борода, лысина, татуировка, хромота…) |
+🆕 **`stripPropPhrases` вырезает упоминания предметов** (посохи, мешки, tally stick, flamer tanks, аммуниция, знамёна,
+оружие) из каждой фразы-кандидата — в кадре только бюст, пропсы не рисуются.
 Итог — до 12 дословных строк, дедуп по lowercase. Фильтры узкие и проверены на примерах:
 «counts teeth as currency», «short temper», «missing supplies», «contemptuous of orks» ограничениями
 **не становятся**; «one-eyed veteran», «a burn left mottling across his jaw», «shaved head and a brass nose ring» —
 становятся. В промпте они идут блоком `LORE APPEARANCE CONSTRAINTS (HARD — these override the roll)`.
 Если лор о внешности молчит — блок содержит `none: everything is free`.
 
-### 🆕 RANDOM ROLL (`rollAppearance`)
+### 🆕 RANDOM ROLL (`rollAppearance(race?, universeKey?)`)
 
 Серверные таблицы `ROLL_TABLES` + криптослучайный seed:
 
 ```text
 crypto.getRandomValues(Uint32Array(1)) → seedNum → mulberry32 PRNG → pick() по таблицам:
-hairColor · hairShape · eyeColor · eyeSet · skinTone · skinTexture ·
-faceShape · build · expression · wear · marks · gear · accent
+hairColor · hairShape · eyeSet (Heavy|Any — по family) · skinTone · skinTexture ·
+faceShape · build (Small|Big|Any — по family) · expression (pool — по family) ·
+wear (Industrial — по вселенной, обычный — остальным) · marks · headwear (Industrial/обычный) · accent
 → 10 директив ("hair: jet black, greasy shoulder-length mane", "marks: no marks at all", …)
 seed = seedNum.toString(16).padStart(8,"0")   // уходит в промпт как ROLL SEED и в лог
 ```
 
-- `temperature: 1` (было 0.7), `model: "strong"`, `fnName: "genAppearanceDossier"`.
+- `temperature: 1`, `model: "strong"`, `fnName: "genAppearanceDossier"`.
 - 🆕 **`ROLL SEED` = nonce**: ключ per-call LLM-кэша и in-flight dedup считается от промпта, поэтому прошлый ролл
   физически не может быть возвращён повторно — каждый реролл реально новый.
-- В промпте приоритеты заданы явно: `LORE CONSTRAINTS > SPECIES CANON > RANDOM ROLL > фантазия модели`;
+- В промпте приоритеты заданы явно: `UNIVERSE CANON > LORE CONSTRAINTS > SPECIES CANON > RANDOM ROLL > фантазия модели`;
   запрещён «дефолтный мрачный воин», автоматические шрамы и капюшоны.
 - Для нечеловеческих видов ролл сдвигает тон/насыщенность **внутри биологии вида** (орк остаётся зеленокожим
   и клыкастым), а не превращает персонажа в человека.
+- 🆕 **Видовые пулы:** `buildSmall` (гоблиноиды: только wiry/skinny/stringy neck, narrow shoulders); `buildBig` (
+  орки/бисты: thick/bull/massive neck, slab shoulders); `buildAny` (остальные). `eyeSetHeavy` — под тяжёлое надбровье;
+  `eyeSetAny` — общий.
+- 🆕 **Вселенские пулы:** для `warhammer40k`/`fallout`/`cyberpunk`/`halo` — `wearIndustrial` (scrap
+  plate/flak/carapace/oilcloth, без gambeson/robe) и `headwearIndustrial` (dented helm, rebreather mask, scrap skullcap,
+  goggles); для остальных `wear`/`headwear` обычные (furs, bone toggles, gambeson).
 
-### 🆕 Общий канон расы: `RaceDossier` (2 поля)
+### 🆕 Общий канон расы: `RaceDossier` (2 поля, франшизный)
 
 Волна 12 держала 9 полей (палитра, метки, волосы, глаза, кожа) и лочила «породу» всех орков мира.
 Волна 13 оставляет **ровно одно общее** — строку видовой анатомии:
@@ -191,6 +212,7 @@ seed = seedNum.toString(16).padStart(8,"0")   // уходит в промпт к
 server/ai/types/race-dossier.ts   RaceDossierSchema (2 поля): race, anatomy
 server/ai/gen-race-dossier.ts     genRaceDossier (LLM, temperature 0.6) + ensureRaceDossier
                                   (идемпотентно: кэш → LLM → кэш, in-flight dedup, до-перевод)
+                                  🆕 принимает universe и инжектит UNIVERSE CANON (scope=species)
 server/ai/race-dossier-store.ts   дисковый кэш + СИНХРОННОЕ чтение (не менялся)
 📁 server/data/race-dossiers/<gameNid>.json   { version, updatedAt, races: { <slug>: RaceDossierEntry } }
 ```
@@ -198,6 +220,8 @@ server/ai/race-dossier-store.ts   дисковый кэш + СИНХРОННОЕ
 - `anatomy` — одна плотная строка ≤~28 слов: череп, челюсть, надбровье, уши, нос, зубы/клыки, шея и плечи,
   typical size + собственная шкура/кожа вида. **Запрещены**: индивидуальные шрамы, причёска, цвет глаз, одежда,
   палитра, характер, имена кланов.
+- 🆕 Вид **франшизный**: орк 40k — грибная биология, зелёная кожистая шкура, клыки нижние; орк Warhammer Fantasy — другая
+  биология; орк Warcraft — ещё иная. `universeCanonBlock(canon, "species")` в промпте фиксирует анатомию под франшизу.
 - `raceKeyOf()` нормализует имя: `'Ork (Goff-blooded)' → 'ork'`, `'Orcs' → 'ork'`, `'Ork (Warboss)' → 'ork'`
   (alias-таблица orc/ork/ogryn/elf…). Подвиды делят канон, `Grot` — отдельный ключ.
 - `RaceDossierEntry` = `{ race, key, dossier, translated?, lang?, updatedAt }`; запись атомарная (tmp+rename).
@@ -224,51 +248,85 @@ server/ai/race-dossier-store.ts   дисковый кэш + СИНХРОННОЕ
    **Ни одно индивидуальное поле не перезаписывается** — новое лицо даёт только `force`/`reroll`.
    Если в лоре нет ни слова о виде и снапшота нет — расу назовёт LLM при первом ролле, дальше она sticky.
 
-### 🆕 Однострочный `portraitPrompt` (`build-portrait-prompt.ts`)
+### 🆕 Блочный `portraitPrompt` v20.3 (`build-portrait-prompt.ts`)
 
-**НЕ генерируется LLM.** Формат волны 13 — 🆕 **ОДНА СТРОКА сплошного текста**: без блоков, без лейблов
-(`GRID:`/`FRAMING:`/`SUBJECT:` удалены), без переводов строк. Смысловые группы склеены через `; `,
-лид-ины естественного языка (`the figure is …`, `species …`, `skin …`, `hair …`, `wearing …`,
-`palette limited to …`, `lit by …`, `shaded with …`).
+**НЕ генерируется LLM.** Формат волны 14 — 🆕 **8 БЛОКОВ**, разделённых пустой строкой:
 
 ```text
-<стиль из истории>; 6:5 landscape 1536x1280 canvas holding a 96x80 pixel sprite upscaled x16 nearest-neighbor
-on one global aligned grid, every art pixel one solid flat 16x16 block of a single color, hard stair-step edges,
-crisp blocky pixels only, no anti-aliasing, blur, gradients or dithering; extreme close-up bust filling the whole
-frame, head centered horizontally at cols 24-72 with hair touching row 0, head about 62 of 80 rows tall, face about
-46 cols wide, each eye about 9 cols at row 36, chin at row 60, neck rows 60-64, shoulder mass starting at row 64 and
-spanning every column from 0 to 95 down to row 79 so column 0 and column 95 both carry shoulder pixels and the entire
-bottom edge is chest and shoulders with zero background below row 64 on either side, flat background surviving only
-in the two upper corners beside the hair, crop showing head neck and shoulders only; the figure is <summary>;
-3/4 turn left, head slightly tilted, eyes wide open staring at the viewer, mouth shut, <expression>; <face>, <eyes>;
-species <race>, <raceTraits>; skin <skin>; <distinctiveFeatures>, painted in small clusters, not scattered single
-dots; hair <hair>; wearing <clothing>; <accessories>; palette limited to #RRGGBB name ×6; lit by <свет бакета>;
-shaded with <тональный бюджет бакета>; background is one flat solid sage #80A080 (128,160,128) filling every
-background pixel edge to edge, perfectly uniform and clean, all figure tones darker and more saturated than it;
-clean unmarked image, no text, letters, signature, logo or border.
+Authentic 16-bit SNES-era pixel art game sprite portrait extracted from a dark grim 1995
+tactical RPG cartridge and upscaled — visible chunky pixel grid, hard square pixels,
+classic ordered dithering patterns. NOT a modern illustration, NOT smooth digital painting.
+
+LIGHTING: flat even frontal lighting across the entire face and figure — NO deep black
+shadow zones, NO chiaroscuro, NO dark swallowed areas. The whole character is clearly and
+evenly lit so every feature is fully visible. Only minimal soft shading under <brow|chin>
+and inside <armor|clothing> crevices to keep volume. <Mood> mood comes from the character's
+<moodSource> — NOT from shadow. Background is flat uniform sage-green, exactly RGB
+(128, 160, 128) / #80A080, clean and solid, no gradient, no texture.
+
+EYES — ABSOLUTE TOP PRIORITY, SIZE AND SHAPE BOTH LOCKED: each eye is ONE SOLID DARK ROUND
+MASS in a single flat near-black color — a plain dark circle, nothing inside it. NO white
+highlight block, NO glint, NO sparkle, NO reflection of any kind — the eye is completely
+uniform dark fill, edge to edge. NOT a white sclera with a dark lid on top. EYE SIZE IS
+STRICTLY MODERATE: each eye roughly one-sixth of the face width, <eye setting>, normal
+adult anime proportions like Der Langrisser or Front Mission — STRICTLY FORBIDDEN: oversized
+bug eyes, giant cartoon eyes covering half the face, chibi eyes, huge dilated pupils, eyes
+bigger than the mouth is wide. Equally FORBIDDEN: narrowed eyes, squinting, half-lowered
+eyelids, eye slits, thin eye lines, angular eye shape, pointed corners, downward-slanting
+upper lids, almond or cat-eye shape. Eye outline is round and soft-curved, eye shape always
+neutral — ALL expression comes ONLY from brows and mouth, NEVER from eye shape. NO iris
+detail, NO pupil dot, NO eyelash lines, NO white sclera dominance, NO white pixels inside
+the eye. The plain dark round eyes <gaze>.
+
+EXPRESSION — <NAME>: <full block из библиотеки — brows/mouth/jaw/narrative>
+<🆕 tusk line if applicable — ПЕРЕД STRICTLY FORBIDDEN>
+STRICTLY FORBIDDEN: <opposite expressions>.
+
+Subject: <age> <gender> <race> with JRPG-anime face design like Der Langrisser or Front
+Mission — <face>, <raceTraits>, <build>. <Hair>. Wearing <clothing><, headwear>. NOT cute
+NOT chibi <NOT cartoonish | NOT sexualized>.
+
+SKIN TONE: <skin + undertones> — <species exclusions>.
+
+DETAILS: <marks on right cheek/temple, bold wide clusters> | Unmarked skin — no scars,
+no tattoos, no war paint.
+
+RENDERING: hard aliased stair-stepped edges, no anti-aliasing, no black ink outlines —
+forms defined by color-block contrast. Oversized bold simple shapes with maximum contrast
+between adjacent zones, readable at 64x64 downscale. Strictly 14 colors anchored in
+<palette 6-8>, plus the fixed sage-green background RGB (128, 160, 128). Colors muted and
+CRT-era, NOT vibrant. TIGHT HEAD-AND-SHOULDERS CLOSE-UP: the head fills most of the frame,
+only the top of the shoulders and <garmentHint> visible at the bottom edge, cropped close
+like a classic RPG dialogue portrait. Three-quarter view rotated so the character's RIGHT
+side of the face turns toward the viewer and the gaze points toward the LEFT edge of the
+image — the left side of the face partially turned away, right cheekbone and right profile
+clearly visible<, viewExtra>. NOTHING BUT THE BUST: no weapons, no blades, no staves,
+no clubs, no tools, no bags, no pouches, no cups, no banners, no shields, no instruments,
+no hands or fingers anywhere in the frame — nothing held, nothing resting over a shoulder,
+nothing poking in at the corners; only the head, neck, shoulders and the top of the garment.
+Strong readable silhouette. Aspect ratio 4:3, 1K resolution. Clean unmarked image — no text,
+letters, signature, logo or border.
 ```
 
-- Лимит `PORTRAIT_PROMPT_MAX_CHARS = 3200`; фикс-скелет ~1705 символов. Замерено: типовой ролл **2572** символа,
-  худший случай (все поля на кламп-лимитах) **3055**, переводов строки **0**.
-- Переполнение лечится бюджетом по весам (`SUBJECT 2.4 > SKIN 1.9 > RACE 1.5 > WEAR 1.2 > HAIR 0.9`,
-  `PALETTE` не режется), затем снятием наименее весомых групп; фикс-канон никогда не урезается.
-  Финальная страховка — `.replace(/\s+/g, " ")`, гарантия одной строки.
-- 🆕 **Стиль-бакет** задаёт строку стиля, свет, тональный бюджет и чернильный тон: grimdark — жёсткий key
-  слева-сверху, chiaroscuro, 24–32 тона / 6–8 на материал, рваный тонкий контур; comedic — мягкий свет,
-  14–20 тонов / 3–5; sci-fi — cyan rim; noir — low key; cozy — тёплый bounce; epic — золотой rim.
-  Порядок бакетов: `comedic → grimdark → sci-fi → noir → cozy → epic`; сначала `game.tone`, при отсутствии
-  совпадений — `worldName + worldDescription`, иначе дефолт «16-bit fantasy».
-  Технический канон (96×80, ×16, 1536×1280, 6:5, крупняк с плечами на всю ширину) от истории НЕ зависит.
-- 🆕 **Палитра — детерминированный hex-движок**: записи `#RRGGBB name` из досье, при нехватке — имена цветов из
-  `skin`/`clothing`/`hair` через таблицу `COLOR_NAMES`; дедуп по каналовой дистанции (<14), обязательный near-black
-  тон, добор нейтральными до 4, потолок 6. Палитры канона расы больше нет — она не участвует.
-- 🆕 **Отталкивание от ключа**: любой тон ближе 46 единиц к `#80A080` итеративно затемняется (×0.78) —
-  кейинг не сможет «выесть» кожу/одежду зеленокожих.
+- Лимит `PORTRAIT_PROMPT_MAX_CHARS = 6400` (было 3200); фикс-скелет ~3800 символов. Замерено: типовой ролл **~4700**
+  симв., переводов строки между блоками — **1 пустая строка**.
+- 🆕 **Фикс-блоки** (`OPENING`, `LIGHTING_HEAD/TAIL`, `EYES_HEAD/TAIL`, `RENDERING_HEAD/MID/VIEW/TAIL`) никогда не
+  режутся. Переполнение лечится усечением `DETAILS → SKIN → Subject` до их минимальных длин.
+- 🆕 **CHARACTER-блоки**: `LIGHTING` (mood/moodSource из expression library + место тени зависит от брони/вида), `EYES` (
+  только setting + gaze из блока), `EXPRESSION` (целиком из библиотеки), `Subject` / `SKIN TONE` / `DETAILS` / строка
+  палитры в `RENDERING`.
+- 🆕 **Палитра-флавор из истории** (`PALETTE_FLAVORS`): grimdark/comedic/sci-fi/noir/cozy/epic/heroic → нейтральные
+  доборы, если у досье мало тонов. Свет от истории больше не зависит — он фиксированный плоский.
+- 🆕 **Гигиена Subject:** `dedupeClauses` убирает дубли между face/raceTraits/build; видовой РАЗМЕР сохраняется, видовая
+  МАССА снимается при индивидуальном build; `alignBuildToSpecies` не даёт гроту шею быка.
+- 🆕 **Mouth-aware клыки** (`renderExpressionBlock`): для блоков с `mouthOpen:true` (BURNING_FURY) — «framing the open
+  snarl»; для closed-mouth — «stay visible past the closed lips … NOT bared teeth». Строка клыков вставляется **ПЕРЕД**
+  STRICTLY FORBIDDEN.
+- 🆕 **Бровь в посадке глаз** (`alignBrow`): `flat/straight/low brow` → `heavy brow`, если raceTraits/face/anatomy
+  говорят о тяжёлом надбровье.
 - 🆕 **Фон-ключ — шалфейный #80A080 (128,160,128) НАПРЯМУЮ** (`GENERATION_KEY_HEX`): точный COLORKEY движка.
-  Серверный кейинг (`optimize-portrait-png.ts`) сеется от доминирующего цвета кромки и всегда пишет точный #80A080;
-  правок bake не требуется (шалфей остаётся доминирующим цветом кромки, пустых нижних строк нет, плечи — связная масса).
-- 🆕 Контекст `gameNid` / `raceDossier` **принимается и игнорируется** (совместимость вызовов) — благодаря этому
-  `db/games.ts` и `create-next-chapter.ts` править не пришлось.
+- 🆕 **NOTHING BUT THE BUST** жёстко вшито в `RENDERING_TAIL`: никакой предмет, никакая рука не могут появиться в кадре
+  независимо от фантазии модели.
   ⚠️ Смена канона промпта меняет `promptHash` → старые кэш-превью в `data/generated-portraits/` штатно помечаются
   `stale` (янтарная подсказка «Generate portrait» в карточке).
 
@@ -303,6 +361,8 @@ appearanceDossier_lang?: string;                    // язык перевода
 Персонажи с уже существующим снапшотом пропускаются (их лицо нарисовано и назначено).
 🆕 Каждый новый персонаж получает **свой случайный ролл**, но **общую видовую анатомию**: `ensureRaceDossier`
 внутри генерации дедупит параллельные вызовы, поэтому N орков главы = 1 LLM-вызов на расу.
+🆕 `universe` пробрасывается из `worldSummary.universe` в `attachAppearanceDossiers` и далее в `genAppearanceDossier`/
+`ensureRaceDossier` — биология вида и одежда/материалы франшизные.
 
 ### Кнопки в карточке (Generate appearance / Re-roll look)
 
@@ -314,35 +374,39 @@ appearanceDossier_lang?: string;                    // язык перевода
   имя расы берётся из снапшота (sticky), `raceTraits` — из общего канона.
 - Снапшот + тот же язык → отдаём как есть, только освежение расы/анатомии/промпта (**без LLM**).
 - Снапшот + другой язык → 🆕 только перевод снапшота (`translateDossierFields`), лицо не меняется.
-- 🆕 `forceRace=true` → новый **общий канон анатомии расы** и применение его ко **ВСЕМ** персонажам этой расы
+- 🆕 `forceRace=true` → новый **общий канон анатомии расы** (🆕 с учётом вселенной) и применение его ко **ВСЕМ**
+  персонажам этой расы
   в игре (индивидуальная внешность не трогается) — этим же делается миграция старых досье.
 - Ответ:
-  `{ success, cached, rerolled, seed?, dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled }`.
+  `{ success, cached, rerolled, seed?, universe?, dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled }`.
 
 ### Отображение в карточке
 
 Секция **«Appearance (AI)»** (`Palette` иконка):
 
-- 🆕 Пояснение сверху: это снапшот последнего случайного ролла; характер и лор каноничны, жёстко соблюдаются
+- 🆕 Пояснение сверху: это снапшот последнего случайного ролла под **v20.3 portrait canon** (бюст-онли, залоченные тёмные
+  круги-глаза, EXPRESSION из библиотеки); характер и лор каноничны, жёстко соблюдаются
   только явные указания внешности из лора, остальное перерождается кнопкой **Re-roll look**.
-- `DossierRow` для каждого поля, порядок: Summary → Race → Species anatomy → Face → Expression →
-  Build → Skin → Hair → Eyes → Clothing/Armor → Accessories → Distinctive features → Palette → Vibe
+- `DossierRow` для каждого поля, порядок: Summary → Race → Species anatomy → Face → **Expression (library block)** →
+  Build → Skin → Hair → **Eye setting (eyes locked dark)** → Clothing/Armor → **Headwear** → Distinctive features →
+  Palette → Vibe
   (перевод основным текстом, английский под спойлером).
 - 🆕 **Palette со свотчами** (`PaletteRow`): hex-квадратики строятся из EN-канона (hex не переводится),
   подпись — имя цвета, ниже обычная строка с переводом.
 - 🆕 **Спойлер «Species canon» и кнопка «Generate species» УДАЛЕНЫ**: видовая анатомия видна строкой
   «Species anatomy» и общая для всей расы; отдельный UI для канона не нужен (есть API `forceRace`).
-- 🆕 **Portrait prompt скрыт спойлером** с заголовком «Portrait prompt (EN — one line, N chars)»; внутри —
-  одна строка с `break-words` и `max-h-48 overflow-y-auto`. При переоткрытии модалки спойлер снова свёрнут.
-- Рядом кнопки **Copy prompt** + **Generate portrait** + 🆕 **Re-roll look** (иконка `Dices`; title поясняет,
-  что характер/лор не меняются, а прошлый облик отбрасывается).
+- 🆕 **Portrait prompt скрыт спойлером** с заголовком «Portrait prompt (EN — v20.3 blocks, N chars)»; внутри —
+  блоки через `whitespace-pre-wrap` и `max-h-64 overflow-y-auto`. При переоткрытии модалки спойлер снова свёрнут.
+- Рядом кнопки **Copy prompt** (🆕 title перечисляет блоки v20.3) + **Generate portrait** + 🆕 **Re-roll look** (иконка
+  `Dices`; title поясняет,
+  что характер/лор не меняются, а прошлый облик отбрасывается; 🆕 в кадре никогда не будет оружия или пропсов).
 - Если досье нет: описание + кнопка **Generate appearance** (`Wand2`) + спиннер (`Loader2`).
 - 🆕 При смене `portraitPrompt` (новый ролл) модалка сбрасывает превью и ставит `stale`, поллинг корректно
   обрабатывает `status: "idle"` (job исчез после рестарта или промпт сменился).
 
 ### Копирование промпта
 
-Кнопка **Copy prompt** копирует **английский канон** `portraitPrompt` (детерминированный, одна строка),
+Кнопка **Copy prompt** копирует **английский канон** `portraitPrompt` (детерминированный, 🆕 блочный v20.3),
 **не раскрывая спойлер**; фидбек «Copied» ~1.5 с. Переведённый промпт в списке полей не показывается.
 
 ### 🆕 Генерация изображения портрета (кнопка Generate portrait)
@@ -352,19 +416,21 @@ CharacterDetailModal «Generate portrait»
 ▼ POST /portrait-manager/generate { gameNid, unitNid, reroll? }
 server/routes/portrait-manager-generate.ts
 1. getGameByNid → character → appearanceDossier (без досье и без reroll → 400 «Generate appearance first»)
-2. 🆕 reroll:true → genAppearanceDossier (новый случайный ролл, knownRace из снапшота) + insertGame
-3. 🆕 refreshDossierSnapshot: раса из лора (без LLM) + raceTraits из общего канона + пересборка промпта;
-если что-то изменилось — insertGame ДО хэширования
-4. buildPortraitPrompt(dossier, { tone, worldName, worldDescription })  ← промпт СЕРВЕРОМ, одна строка
-5. fetch http://127.0.0.1:5000/v1/images/generations  (Mantella proxy → Qwen в браузере, Playwright)
-body: { prompt: "Generate an image.\n\n<промпт>", model: "qwen-image", n:1, size:"1536x1280" }
-// прокси size игнорирует — аспект и грид задаёт промпт
-6. b64_json → bytes; если не PNG → imagescript decode→encode (PNG)
-7. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json (promptHash)
-8. Дедуп: если job уже running → { running:true } (второй запрос в Qwen НЕ шлётся)
+2. 🆕 resolveUniverse(worldSummary.universe, narrativeOverview, world, tone) — канон вселенной игры
+3. 🆕 reroll:true → genAppearanceDossier (новый случайный ролл, knownRace из снапшота, universe из игры) + insertGame
+4. 🆕 refreshDossierSnapshot: раса из лора (без LLM) + raceTraits из общего канона + пересборка промпта;
+   если что-то изменилось — insertGame ДО хэширования
+5. buildPortraitPrompt(dossier, { tone, worldName, worldDescription })  ← промпт СЕРВЕРОМ, v20.3 блоки
+6. fetch http://127.0.0.1:5000/v1/images/generations  (Mantella proxy → Qwen в браузере, Playwright)
+   body: { prompt: "Generate an image.\n<промпт>", model: "qwen-image", n:1, size:"1024x768" }
+   // 🆕 4:3, 1K. Прокси size игнорирует — аспект задаёт сам промпт
+7. b64_json → bytes; если не PNG → imagescript decode→encode (PNG)
+8. job-кэш: memory Map + data/generated-portraits/<game>__<unit>.png/.json (promptHash)
+9. Дедуп: если job уже running → { running:true } (второй запрос в Qwen НЕ шлётся)
 ▼ ответ { imageBase64, width, height }
 CharacterDetailModal: превью + «Save & assign»
-▼ POST /portrait-manager/add (metadata из досье, species = dossier.race) → POST /portrait-manager/assign
+▼ POST /portrait-manager/add (metadata из досье, species = dossier.race,
+   eyeColor="dark", headgear = d.accessories) → POST /portrait-manager/assign
 ▼ onPortraitChanged() → rosterVersion+sessionVersion bump → лицо обновляется живо
 GET /portrait-manager/generate-result?gameNid&unitNid → { status: idle|running|done|error, stale?, … }
 — модалка при открытии восстанавливает превью (done) или спиннер+polling (running);
@@ -385,7 +451,7 @@ GET /portrait-manager/generate-result?gameNid&unitNid → { status: idle|running
 A. для каждого персонажа без расы → POST /appearance-dossier { force:false }
    (refreshDossierSnapshot выводит расу из лора, LLM не вызывается)
 B. один POST /appearance-dossier { forceRace:true } на каждую расу (представитель — любой её персонаж)
-   → новый канон анатомии + применение ко ВСЕМ персонажам этой расы в игре
+   → новый канон анатомии (с учётом вселенной) + применение ко ВСЕМ персонажам этой расы в игре
 C. проверка: GET /games/:nid → у всех персонажей расы raceTraits идентичен (distinctTraits = 1)
 ```
 
@@ -396,17 +462,28 @@ C. проверка: GET /games/:nid → у всех персонажей рас
 Если у персонажа в лоре нет ни слова о виде — он остаётся без расы; нужен один **Re-roll look**
 (LLM назовёт вид один раз, дальше имя sticky и канон становится общим).
 
+### 🆕 Логи волны 14
+
+- `Universe canon resolved for game creation { gameNid, universe, explicit }`
+- `Universe canon backfilled for game { gameNid, universe }` (ленивый бэкфилл)
+-
+
+`[appearance-dossier] rolled a new look for <name> (seed=<hex8>, race=<Race>, universe=<label>, expression=<KEY>, species canon=shared|own, lore constraints=N, game=<gameNid>)`;
+
+- `[appearance-dossier] <unit>: rerolled|snapshot|rolled (lang=…, race=…, universe=…, seed=…)`;
+- `[appearance-dossier] species canon "<Race>" regenerated → applied to N character(s) of <gameNid> (universe=<label>)`;
+- `[appearance-dossier] Attached N/M random-look dossier(s) during chapter generation (universe=<label>)`;
+- `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid> (universe=<label>)`;
+- `[portrait-generate] <unit>: rerolled look (seed=…, universe=<label>) before image generation`;
+- `[portrait-generate] <unit>: WxH (aspect …, want 1.333), N KB, prompt N chars (cached)`.
+
 ### 🆕 Логи волны 13
 
 - `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid>` — первый (и единственный) вызов на расу;
 - `[race-dossier] cache write failed for <game>/<key>: …` — кэш не записался (нефатально);
--
-`[appearance-dossier] rolled a new look for <name> (seed=…, race=…, species canon=shared|own, lore constraints=N, game=…)`;
-- `[appearance-dossier] <unit>: rerolled|snapshot|rolled (lang=…, race=…, seed=…)`;
-- `[appearance-dossier] species canon "<Race>" regenerated → applied to N character(s) of <gameNid>`;
-- `[appearance-dossier] Attached N/M random-look dossier(s) during chapter generation`;
-- `[portrait-generate] <unit>: rerolled look (seed=…) before image generation`;
-- `[portrait-generate] dossier refresh unavailable for <unit>: …`;
-- `[portrait-generate] <unit>: WxH (aspect …, want 1.200), N KB, prompt N chars (cached)`.
+- `[appearance-dossier] Appearance dossier translation failed — keeping English` / `… keeping previous display copy`;
+- `[race-dossier] Race anatomy generation failed — continuing without shared canon` /
+  `Race anatomy translation failed — keeping English`;
+- `[portrait-generate] dossier refresh unavailable for <unit>: …` — освежение снапшота не удалось (нефатально).
 
 ---

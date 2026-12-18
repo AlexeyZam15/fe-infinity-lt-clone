@@ -29,7 +29,7 @@ interface CharacterDetailModalProps {
   factionDesc?: string;
   appearanceDossier?: AppearanceDossier;
   appearanceDossierTranslated?: Partial<AppearanceDossier>;
-  /** 🆕 force = новый случайный ролл внешности (характер/лор не меняются). */
+  /** force = новый случайный ролл внешности (характер/лор не меняются). */
   onGenerateAppearance?: (force?: boolean) => Promise<void>;
 }
 
@@ -72,6 +72,13 @@ function parsePalette(text?: string): { hex: string; name: string }[] {
   return out;
 }
 
+/** 🆕 v20.3: accessories = только головной убор; 'none' не пишем в метаданные. */
+function headwearValue(raw?: string): string | undefined {
+  const v = (raw ?? "").trim();
+  if (!v || /^(none|nothing|n\/a|—|-)$/i.test(v)) return undefined;
+  return v;
+}
+
 export default function CharacterDetailModal({
   character, deadRecord, isProtagonist, classInfo, onClose, getPortraitUrl,
   gameNid, directory, onPortraitChanged, factionName, factionDesc,
@@ -83,6 +90,7 @@ export default function CharacterDetailModal({
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
   const portraitUrl = getPortraitUrl(character);
+
   // Канон расы из досье приоритетнее эвристики по лору (inferRace — fallback).
   const loreRace = inferRace(character);
   const race = appearanceDossier?.race?.trim() || loreRace;
@@ -101,7 +109,6 @@ export default function CharacterDetailModal({
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
-
   const [genBusy, setGenBusy] = useState(false);
   const [genSaving, setGenSaving] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -127,7 +134,7 @@ export default function CharacterDetailModal({
     } catch { /* clipboard недоступен */ }
   };
 
-  // 🆕 Новый ролл = новый промпт: старое превью больше не соответствует лицу.
+  // Новый ролл = новый промпт: старое превью больше не соответствует лицу.
   const promptKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const key = appearanceDossier?.portraitPrompt ?? "";
@@ -180,7 +187,7 @@ export default function CharacterDetailModal({
           setGenError(r.error ?? "Generation failed");
           setGenBusy(false);
         } else if (r.status === "idle") {
-          // 🆕 job исчез (рестарт сервера) или промпт сменился новым роллом
+          // job исчез (рестарт сервера) или промпт сменился новым роллом
           setGenBusy(false);
           if (r.stale) setGenStale(true);
         }
@@ -220,7 +227,8 @@ export default function CharacterDetailModal({
         gender: (characterIdea?.gender === "female" ? "female" : "male") as "male" | "female",
         age: mapAge(characterIdea?.age),
         hairColor: d.hair?.trim() || "unspecified",
-        eyeColor: d.eyes?.trim() || "unspecified",
+        // 🆕 v20.3: глаза залочены — сплошной тёмный круг, цвета радужки нет.
+        eyeColor: "dark",
         vibe: d.vibe?.trim() || "unspecified",
         clothing: d.clothing?.trim() || "unspecified",
         blinkingOffset: [0, 0] as [number, number],
@@ -228,7 +236,8 @@ export default function CharacterDetailModal({
         species: raceVal,
         skinColor: d.skin?.trim() || undefined,
         distinctiveFeatures: d.distinctiveFeatures?.trim() || undefined,
-        accessories: d.accessories?.trim() || undefined,
+        // accessories досье = головной убор/украшение на голове, не снаряга.
+        headgear: headwearValue(d.accessories),
       };
       const base = (unitNid || name).replace(/\.png$/i, "").replace(/[\/\\]/g, "_").replace(/\.\./g, "_") || "portrait";
       const candidates = [base, `${base}_ai`, `${base}_ai2`, `${base}_ai3`, `${base}_ai4`];
@@ -261,6 +270,7 @@ export default function CharacterDetailModal({
           <Button variant="ghost" size="icon" className="absolute top-3 right-3 h-8 w-8 z-10 bg-background/80 hover:bg-background" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
+
           <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-6 p-6">
             <div className="flex flex-col items-center">
               <div className={`group relative w-full max-w-[280px] rounded-lg overflow-hidden border-2 shadow-lg bg-muted ${isDead ? "grayscale" : ""} ${isProtagonist ? "border-yellow-500 ring-4 ring-yellow-500/30" : ""}`}>
@@ -283,6 +293,7 @@ export default function CharacterDetailModal({
                   </span>
                 </button>
               </div>
+
               <div className="mt-4 text-center w-full">
                 {isProtagonist && (
                   <div className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-500/15 text-yellow-600 dark:text-yellow-400 rounded text-xs font-semibold mb-2">
@@ -383,37 +394,39 @@ export default function CharacterDetailModal({
                 {appearanceDossier ? (
                   <div className="space-y-2">
                     <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      Snapshot of the last <b className="font-medium text-foreground/80">random look roll</b>. Personality and lore
-                      stay canonical; only explicit appearance facts from the lore are binding — everything else is re-rolled
-                      from scratch every time you press <b className="font-medium text-foreground/80">Re-roll look</b>.
+                      Snapshot of the last <b className="font-medium text-foreground/80">random look roll</b> under the
+                      <b className="font-medium text-foreground/80"> v20.3 portrait canon</b>: bust only (head, neck, shoulders),
+                      locked plain dark round eyes, emotion carried by brows and mouth from a fixed expression library.
+                      Personality and lore stay canonical; only explicit appearance facts from the lore are binding —
+                      everything else is re-rolled by <b className="font-medium text-foreground/80">Re-roll look</b>.
                     </p>
                     <DossierRow label="Summary" translated={dT?.summary} original={appearanceDossier.summary} />
                     <DossierRow label="Race" translated={dT?.race} original={appearanceDossier.race} />
                     <DossierRow label="Species anatomy" translated={dT?.raceTraits} original={appearanceDossier.raceTraits} />
                     <DossierRow label="Face" translated={dT?.face} original={appearanceDossier.face} />
-                    <DossierRow label="Expression" translated={dT?.expression} original={appearanceDossier.expression} />
+                    <DossierRow label="Expression (library block)" translated={dT?.expression} original={appearanceDossier.expression} />
                     <DossierRow label="Build" translated={dT?.build} original={appearanceDossier.build} />
                     <DossierRow label="Skin" translated={dT?.skin} original={appearanceDossier.skin} />
                     <DossierRow label="Hair" translated={dT?.hair} original={appearanceDossier.hair} />
-                    <DossierRow label="Eyes" translated={dT?.eyes} original={appearanceDossier.eyes} />
+                    <DossierRow label="Eye setting (eyes locked dark)" translated={dT?.eyes} original={appearanceDossier.eyes} />
                     <DossierRow label="Clothing / Armor" translated={dT?.clothing} original={appearanceDossier.clothing} />
-                    <DossierRow label="Accessories" translated={dT?.accessories} original={appearanceDossier.accessories} />
+                    <DossierRow label="Headwear" translated={dT?.accessories} original={appearanceDossier.accessories} />
                     <DossierRow label="Distinctive features" translated={dT?.distinctiveFeatures} original={appearanceDossier.distinctiveFeatures} />
                     <PaletteRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
                     <DossierRow label="Vibe" translated={dT?.vibe} original={appearanceDossier.vibe} />
 
                     <details className="mt-2 rounded-md border bg-background p-3">
                       <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
-                        Portrait prompt (EN — one line, {appearanceDossier.portraitPrompt?.length ?? 0} chars)
+                        Portrait prompt (EN — v20.3 blocks, {appearanceDossier.portraitPrompt?.length ?? 0} chars)
                       </summary>
-                      <p className="mt-2 max-h-48 overflow-y-auto text-[11px] leading-relaxed text-foreground/90 break-words">
+                      <p className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-[11px] leading-relaxed text-foreground/90 break-words">
                         {appearanceDossier.portraitPrompt}
                       </p>
                     </details>
 
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}
-                        title="Copy the English portrait prompt: a single line of prose (story-styled art direction, 96×80 art-pixel sprite upscaled ×16 to 1536×1280, full-width shoulders, hex palette, flat RGB(128,160,128) sage background)">
+                        title="Copy the English portrait prompt: v20.3 blocks (flat frontal light, locked dark round eyes, library EXPRESSION block with STRICTLY FORBIDDEN list, bust-only 4:3 1K frame, strictly 14 muted CRT colors, flat RGB(128,160,128) sage background)">
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
                       </Button>
                       <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy}
@@ -422,7 +435,7 @@ export default function CharacterDetailModal({
                         {genImage ? "Regenerate image" : "Generate portrait"}
                       </Button>
                       <Button size="sm" variant="outline" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}
-                        title="Roll a brand-new random appearance (hair, eyes, skin, face, build, clothing, marks, palette). Character, personality and lore are untouched; only explicit appearance facts written in the lore are kept. The previous look is discarded, not reused.">
+                        title="Roll a brand-new random appearance (hair, eye setting, skin, face, build, expression block, clothing, marks, palette). Character, personality and lore are untouched; only explicit appearance facts written in the lore are kept. No weapons or props are ever rolled — the frame is bust-only.">
                         {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Dices className="h-3.5 w-3.5 mr-1" />)}
                         Re-roll look
                       </Button>
@@ -431,22 +444,25 @@ export default function CharacterDetailModal({
 
                     {genError && <p className="text-xs text-red-500 whitespace-pre-line">{genError}</p>}
                     {genSavedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{genSavedMsg}</p>}
+
                     {genStale && !genImage && !genBusy && (
                       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
                         <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                          An earlier image exists for this character, but it was made for a previous look roll.
-                          Press <b className="font-semibold">Generate portrait</b> to render the current one
-                          (1536×1280 grid of 16×16 blocks, full-width shoulders, hex palette).
+                          An earlier image exists for this character, but it was made for a previous look roll or an older
+                          prompt canon. Press <b className="font-semibold">Generate portrait</b> to render the current one
+                          (v20.3: bust-only 4:3 1K, strictly 14 muted colors, locked dark round eyes).
                         </span>
                       </div>
                     )}
+
                     {genBusy && (
                       <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-xs text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Generating via Qwen (proxy :5000 → browser). Can take 1–3 minutes. You can close this card — the result is kept on the server and will reappear when you reopen it.
                       </div>
                     )}
+
                     {genImage && !genBusy && (
                       <div className="rounded-md border bg-background p-3 space-y-2">
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
@@ -455,10 +471,10 @@ export default function CharacterDetailModal({
                         <img src={`data:image/png;base64,${genImage.base64}`} alt="Generated portrait" className="max-h-64 w-auto rounded border" />
                         <p className="text-[11px] leading-relaxed text-muted-foreground">
                           On <b className="font-medium text-foreground/80">Save & assign</b> the server bakes the
-                          96×80 game frame from this image (6:5 crop → area-average → snap to its own palette, flat
-                          <code className="mx-1 rounded bg-muted px-1">#80A080</code> background, no background-colored
-                          fringe). The library, the site and the game all show that frame; this full-resolution
-                          original stays in <code className="mx-1 rounded bg-muted px-1">assets/portraits/originals/</code>.
+                          96×80 game frame from this 4:3 source (crop → area-average → snap to its own palette, flat
+                          <code className="mx-1 rounded bg-muted px-1">#80A080</code> background, bust flush to the bottom edge,
+                          no background-colored fringe). The library, the site and the game all show that frame; this
+                          full-resolution original stays in <code className="mx-1 rounded bg-muted px-1">assets/portraits/originals/</code>.
                         </p>
                         <div className="flex items-center gap-2">
                           <Button size="sm" onClick={saveGeneratedPortrait} disabled={genSaving}>
@@ -475,9 +491,10 @@ export default function CharacterDetailModal({
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      Roll a random appearance for this character: race and species anatomy, face, expression, skin tones with
-                      shadows and highlights, hair, clothing, marks and a hex palette, plus a one-line portrait prompt styled
-                      after the story's tone. Only explicit appearance facts from the lore are kept — the rest is random.
+                      Roll a random appearance for this character: race and species anatomy, face, an EXPRESSION block from
+                      the fixed library, skin with undertones, eye setting, hair, clothing, headwear, right-cheek marks and a
+                      muted 14-color palette — plus the deterministic v20.3 block prompt (bust only, 4:3 1K, flat sage background).
+                      Only explicit appearance facts from the lore are kept — the rest is random.
                     </p>
                     <Button size="sm" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(false)}>
                       {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Wand2 className="h-3.5 w-3.5 mr-1" />)}

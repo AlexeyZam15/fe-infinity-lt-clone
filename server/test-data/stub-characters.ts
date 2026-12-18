@@ -1,6 +1,25 @@
 import { Character } from "@/types/character/character.ts";
 
+// 🆕 characterIdea обязателен в типе Character — стабы его не имели.
+// Значения согласованы с unitData (класс/аффинити/возраст) и валидны по схеме.
 export const stubCharacterCedric: Character = {
+  characterIdea: {
+    firstName: "Cedric",
+    fullName: "Cedric Vale, Voice of the Insurgents",
+    gender: "male",
+    personality: "Charismatic and quietly ruthless; he leads by conviction rather than fear.",
+    affinity: "Wind",
+    classDirection: "Sword User",
+    age: "mature adult",
+    role: "Insurgent leader",
+    backstory:
+      "Cedric was a minor court scribe until the levies took his village apart. He learned that a ledger and a blade are the same tool in different hands. Now he speaks for the insurgents and keeps their names in a book nobody else may read. He intends to outlive the war he started.",
+    firstSeenAs: "ally",
+    physicalDescription:
+      "Silver-haired man in an ornate robe, red eyes, a measured gaze and ink-stained fingers.",
+    inGameDescription: "Charismatic leader of the insurgents.",
+    deathQuote: "The cause outlives me. Keep it standing.",
+  },
   unitData: {
     nid: "Cedric",
     name: "Cedric",
@@ -68,6 +87,23 @@ export const stubCharacterCedric: Character = {
 };
 
 export const stubCharacterElara: Character = {
+  characterIdea: {
+    firstName: "Elara",
+    fullName: "Elara Thorn, Sworn Shield of the Rebellion",
+    gender: "female",
+    personality: "Stoic and exacting; she keeps her oaths even when the orders behind them rot.",
+    affinity: "Ice",
+    classDirection: "Lance User",
+    age: "young adult",
+    role: "Former knight turned rebel",
+    backstory:
+      "Elara was knighted young and served the border garrison without question. When the garrison burned a village to hide a supply failure, she broke her sword-arm oath and walked away. The rebellion took her in without asking for her rank. She fights now to keep one promise she chose herself.",
+    firstSeenAs: "ally",
+    physicalDescription:
+      "Green-haired woman in white and gold, purple eyes, a plain headband and small earrings.",
+    inGameDescription: "A stoic former knight turned rebel.",
+    deathQuote: "I kept my oath. That is enough.",
+  },
   unitData: {
     nid: "Elara",
     name: "Elara",
@@ -133,4 +169,3 @@ export const stubCharacterElara: Character = {
     smilingOffset: [24, 48],
   },
 };
-

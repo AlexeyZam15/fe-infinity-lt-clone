@@ -11,6 +11,7 @@ import saveDefaultTitleImage from "../game-engine-io/save-default-title-image.ts
 import { toFriendlyError } from "@/lib/friendly-error.ts";
 import { WorldSummary } from "@/ai/types/world-summary.ts";
 import { InitialGameIdea } from "@/ai/types/initial-game-idea.ts";
+import { resolveUniverse, universeLabel } from "@/ai/universe-canon.ts";
 
 const GAME_CREATION_STEPS = {
     INITIALIZE_PROJECT: 0,
@@ -49,11 +50,25 @@ async function _runGameCreationPipeline(
     tone: string,
     generateCustomImage: boolean,
     targetLanguage: string | undefined,
-    resumeData: ResumeData
+    resumeData: ResumeData,
+    universe?: string,
 ): Promise<void> {
     const startTime = Date.now();
     const logger = getCurrentLogger();
     const worldDescription = narrativeOverview?.trim() || description;
+
+    // 🆕 Канон вселенной: явный ввод → прошлый снапшот → детект по концепту.
+    const canon = resolveUniverse(
+        universe || resumeData.worldSummary?.universe,
+        worldDescription,
+        tone,
+        projectName,
+    );
+    if (canon) {
+        logger.info("Universe canon resolved for game creation", {
+            gameNid, universe: universeLabel(canon), explicit: !!universe,
+        });
+    }
 
     try {
         // === STEP: CREATE_WORLD ===
@@ -69,6 +84,7 @@ async function _runGameCreationPipeline(
                 gameDescription: worldDescription,
                 tone,
                 targetLanguage,
+                universe: canon?.label,
             });
             const partialGame = getGameByNid(gameNid);
             if (partialGame) {
@@ -77,6 +93,18 @@ async function _runGameCreationPipeline(
                 logger.info("Checkpoint saved: worldSummary");
             }
         } else {
+            // 🆕 Бэкфилл старых игр: вселенная дозаливается без LLM.
+            if (!worldSummary.universe && canon) {
+                worldSummary = { ...worldSummary, universe: canon.label };
+                const partialGame = getGameByNid(gameNid);
+                if (partialGame) {
+                    partialGame.worldSummary = worldSummary;
+                    insertGame(partialGame);
+                    logger.info("Checkpoint saved: worldSummary.universe backfilled", {
+                        universe: canon.label,
+                    });
+                }
+            }
             logger.info("Resuming: skipping CREATE_WORLD");
         }
 
@@ -164,7 +192,7 @@ async function _runGameCreationPipeline(
         });
         logger.info(`Game creation progress: Finalizing`);
 
-        // ⭐ НОВОЕ: Сохраняем incomplete игру БЕЗ пролога
+        // Сохраняем incomplete игру БЕЗ пролога.
         const updatedGame: Game = {
             nid: gameNid,
             title: projectName,
@@ -183,9 +211,11 @@ async function _runGameCreationPipeline(
         insertGame(updatedGame);
 
         const duration = Date.now() - startTime;
-        logger.info("Game Created (Incomplete — awaiting prologue)", { gameNid, duration });
+        logger.info("Game Created (Incomplete — awaiting prologue)", {
+            gameNid, duration, universe: universeLabel(canon),
+        });
 
-        // ⭐ НЕ запускаем runGame — пользователь сам нажмёт "Generate Prologue"
+        // runGame НЕ запускаем — пользователь сам нажмёт "Generate Prologue".
         setTimeout(() => {
             gameCreationProgress.delete(gameNid);
             logger.info(`Game creation progress cleared for ${gameNid}`);
@@ -214,6 +244,8 @@ export async function handleCreateGame(req: Request): Promise<Response> {
             tone?: string;
             generateCustomImage?: boolean;
             targetLanguage?: string;
+            /** 🆕 Явное имя вселенной («Warhammer 40,000», «Fallout», …). */
+            universe?: string;
         };
         body.generateCustomImage = false;
 
@@ -230,6 +262,7 @@ export async function handleCreateGame(req: Request): Promise<Response> {
         const narrativeOverview = body.narrativeOverview?.trim() || undefined;
         const tone = body.tone;
         const generateCustomImage = body.generateCustomImage !== false;
+        const universe = body.universe?.trim() || undefined;
         const targetLanguage = typeof body.targetLanguage === "string"
             ? body.targetLanguage.trim()
             : undefined;
@@ -269,7 +302,7 @@ export async function handleCreateGame(req: Request): Promise<Response> {
         (async () => {
             await _runGameCreationPipeline(
                 gameNid, projectNameEndingInDotLtProj, projectName, originalTitle, description,
-                narrativeOverview, tone, generateCustomImage, targetLanguage, {}
+                narrativeOverview, tone, generateCustomImage, targetLanguage, {}, universe
             );
         })();
 
@@ -284,7 +317,7 @@ export async function handleCreateGame(req: Request): Promise<Response> {
 
 export async function handleResumeGame(req: Request): Promise<Response> {
     try {
-        const body = (await req.json()) as { gameNid?: string };
+        const body = (await req.json()) as { gameNid?: string; universe?: string };
         const gameNid = body.gameNid;
         if (!gameNid) {
             return new Response(JSON.stringify({ success: false, error: "Missing gameNid" }),
@@ -330,7 +363,8 @@ export async function handleResumeGame(req: Request): Promise<Response> {
         (async () => {
             await _runGameCreationPipeline(
                 gameNid, existingGame.directory, existingGame.title, existingGame.originalTitle, existingGame.description,
-                existingGame.narrativeOverview, existingGame.tone, false, undefined, resumeData
+                existingGame.narrativeOverview, existingGame.tone, false, undefined, resumeData,
+                body.universe?.trim() || existingGame.worldSummary?.universe
             );
         })();
 

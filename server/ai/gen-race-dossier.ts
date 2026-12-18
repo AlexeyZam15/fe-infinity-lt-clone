@@ -12,19 +12,20 @@ import {
   putRaceEntry,
   raceKeyOf,
 } from "@/ai/race-dossier-store.ts";
-
+import { resolveUniverse, universeCanonBlock, universeLabel } from "@/ai/universe-canon.ts";
 // ============================================================================
-// 🆕 Волна 13: ОБЩАЯ АНАТОМИЯ ВИДА (и только она).
+// ОБЩАЯ АНАТОМИЯ ВИДА (и только она) — ОДИН LLM-вызов на (мир, раса).
 //
-// Один LLM-вызов на (мир, раса) — дальше канон берётся из кэша и ДОСЛОВНО
-// копируется в raceTraits каждого персонажа этой расы. Индивидуальные черты
-// (лицо, волосы, глаза, тон кожи, одежда, метки, палитра) роллятся случайно
-// у каждого персонажа и каноном НЕ связываются.
+// 🆕 UNIVERSE CANON: вид обязан быть франшизным. Раньше в промпт шли только
+// worldName + worldDescription + tone, и «орк» мог получиться толкиновским,
+// варкрафтовским или вообще гуманоидом с клыками. Теперь имя вселенной идёт
+// отдельной строкой (не выживает в обрезке пересказа, а задаётся явно) плюс
+// блок правил биологии вида.
 //
-// ensureRaceDossier идемпотентен, дедупит параллельные вызовы (первая глава с
-// пятью орками = один вызов на расу) и умеет до-перевести готовый канон.
+// ensureRaceDossier идемпотентен, дедупит параллельные вызовы и умеет
+// до-перевести готовый канон. force=true перегенерирует канон (в т.ч. когда
+// вселенная игры была уточнена).
 // ============================================================================
-
 const FIELD_CHAR_LIMITS: Record<(typeof RACE_DOSSIER_FIELDS)[number], number> = {
   race: 48,
   anatomy: 200,
@@ -84,12 +85,18 @@ export default async function genRaceDossier({
   worldName,
   worldDescription,
   tone,
+  universe,
 }: {
   race: string;
   worldName?: string;
   worldDescription?: string;
   tone?: string;
+  /** 🆕 Канон вселенной (иначе детект по миру/описанию/тону). */
+  universe?: string;
 }): Promise<RaceDossier> {
+  const canon = resolveUniverse(universe, worldName, worldDescription, tone);
+  const universeBlock = universeCanonBlock(canon, "species");
+
   const systemMessage = `You are a creature/race concept artist for a tactical RPG.
 Describe ONLY the SPECIES-LEVEL ANATOMY shared by EVERY member of this race in THIS world. This exact line will be reused verbatim for every character of the race, so it must contain nothing individual.
 Output rules:
@@ -97,14 +104,16 @@ Output rules:
 - anatomy: ONE dense line of comma-separated visual traits, max ~28 words: skull shape, jaw, brow, ears, nose, teeth/tusks, neck and shoulder mass, typical size, plus the species' own hide/skin base tone and texture.
 - FORBIDDEN in anatomy: individual scars/marks/tattoos, hairstyle or hair color, eye color, clothing/armor, accessories, hex palettes, personality, clan or faction names, famous individuals.
 - The species must look native to this world and consistent with the story tone.
+${canon ? `- The species belongs to ${canon.label}: its anatomy MUST match that universe's canon biology (size class included), never a generic fantasy humanoid.` : ''}
+${universeBlock}
 No explanations, no lore retelling, no "indicating/suggesting/emphasizing" filler.
 Do NOT write any image-generator prompt, coordinates, pixel sizes or atlas layout. No markdown.`;
 
   const prompt = `Race / species: ${race}
+Universe / setting: ${universeLabel(canon)}
 World: ${worldName ?? "n/a"}
 World description: ${worldDescription ?? "n/a"}
 Story tone: ${tone ?? "n/a"}
-
 Produce the shared species anatomy of this race in this world.`;
 
   const fields = await generateStructuredData({
@@ -123,8 +132,7 @@ const inFlight = new Map<string, Promise<RaceDossierEntry | null>>();
 
 /**
  * Идемпотентно отдаёт общую анатомию расы для игры: кэш → LLM → кэш.
- * Не бросает наружу при провале LLM (вернёт старый кэш или null) — раса не
- * должна ронять ни генерацию досье, ни генерацию портрета.
+ * Не бросает наружу при провале LLM (вернёт старый кэш или null).
  */
 export async function ensureRaceDossier({
   gameNid,
@@ -134,6 +142,7 @@ export async function ensureRaceDossier({
   tone,
   targetLanguage,
   force,
+  universe,
 }: {
   gameNid?: string;
   race?: string;
@@ -142,6 +151,8 @@ export async function ensureRaceDossier({
   tone?: string;
   targetLanguage?: string;
   force?: boolean;
+  /** 🆕 Канон вселенной игры (worldSummary.universe). */
+  universe?: string;
 }): Promise<RaceDossierEntry | null> {
   const key = raceKeyOf(race);
   if (!gameNid || !key) return null;
@@ -173,12 +184,15 @@ export async function ensureRaceDossier({
 
   const task = (async (): Promise<RaceDossierEntry | null> => {
     try {
+      const canon = resolveUniverse(universe, worldName, worldDescription, tone);
       const dossier = await genRaceDossier({
         race: race ?? key,
         worldName,
         worldDescription,
         tone,
+        universe: canon?.label,
       });
+
       let translated: Partial<RaceDossier> | undefined;
       if (wantLang) {
         try {
@@ -189,6 +203,7 @@ export async function ensureRaceDossier({
           });
         }
       }
+
       const entry: RaceDossierEntry = {
         race: dossier.race || race || key,
         key,
@@ -198,7 +213,9 @@ export async function ensureRaceDossier({
         updatedAt: Date.now(),
       };
       putRaceEntry(gameNid, key, entry);
-      logger.info(`[race-dossier] Shared species anatomy "${entry.race}" ready for ${gameNid}`);
+      logger.info(
+        `[race-dossier] Shared species anatomy "${entry.race}" ready for ${gameNid} (universe=${universeLabel(canon)})`,
+      );
       return entry;
     } catch (err) {
       logger.error("Race anatomy generation failed — continuing without shared canon", {

@@ -7,14 +7,21 @@
 0. INITIALIZE_PROJECT      → initialize-project.ts
 └─ slug/NID/путь из originalTitle; title (переведённый) — отображаемое имя
 └─ insertGame(partialGame) с chapters: [], characters: []
+🆕 UNIVERSE CANON (до шага 1) → resolveUniverse(body.universe | resume.worldSummary.universe,
+└─ worldDescription, tone, projectName) — детерминированно, без LLM; лог «Universe canon resolved»
 1. CREATE_WORLD            → gen-world-summary.ts
-└─ worldDescription = narrativeOverview?.trim() || description
-└─ checkpoint: game.worldSummary (+ *_translated)
+├─ worldDescription = narrativeOverview?.trim() || description
+├─ 🆕 universe: имя сеттинга + блок UNIVERSE CANON (scope=world): подмена сеттинга generic fantasy
+│   запрещена, первая фраза описания называет вселенную, engine-talk («adapted for FE8») запрещён
+├─ 🆕 поле universe перезаписывается сервером (canon.label) — модели имя не отдаётся на откуп
+└─ checkpoint: game.worldSummary (+ universe, + *_translated)
+🆕 resume: если worldSummary уже есть, но universe пуст — бэкфилл + checkpoint (без LLM)
 2. SELECT_MUSIC            → (UI-шаг)
 3. DESIGN_WORLD_MAP        → choose-top-level-music.ts
 └─ checkpoint: game.previousChapterMusic = [topLevelMusics]
 4. GENERATE_STORYLINE      → gen-initial-game-idea.ts
 ├─ narrativeOverview = PRIMARY BLUEPRINT + CAST CONTRACT + STAGE PLAN
+├─ 🆕 UNIVERSE CANON (scope=cast): виды/фракции/ранги/валюта/вера франшизные; строка «Universe / setting:»
 ├─ 🆕 Валидатор validateInitialCast с ретраями
 └─ 🆕 Нормализация: дедуп по имени + снятие 'boss' с ростера
 └─ checkpoint: game.initialGameIdea (+ *_translated)
@@ -27,6 +34,7 @@
 === ФАЗА 2: пользователь жмёт "Generate Prologue" ===
 8. POST /draft-chapter-idea  → genChapterIdea (1 LLM-вызов, chapterNumber = 0)
 ├─ 🆕 Campaign blueprint из narrativeOverview
+├─ 🆕 UNIVERSE CANON (scope=chapter) из worldSummary.universe: фракции/ранги/валюта/лут-флавор
 ├─ 🆕 Чек-лист conceptBeats + battleBeats + policies
 ├─ 🆕 4 валидатора с ретраями
 └─ 🆕 saveApprovedDraft (полная ChapterIdea + narrativeOverview)
@@ -35,17 +43,21 @@ Boss / Enemy Faction / New Playable / Non-Battle / Outro / Cast Role Corrections
 Concept Coverage / End of Chapter Choice
 └─ { draftText, draftTextOriginal, chapterNumber } → ChapterPromptDialog (фаза review)
 9. POST /generate-next-chapter → createNextChapter
+├─ 🆕 UNIVERSE CANON: resolveUniverse(worldSummary.universe, narrativeOverview, world, tone);
+│   если universe пуст — записывается в game.worldSummary + insertGame (lazy-бэкфилл, без LLM)
 ├─ 🆕 resolveApprovedIdea — использует утверждённый ChapterIdea ЦЕЛИКОМ (без второго LLM)
 ├─ runWithLlmCacheContext → genChapter:
 │   ├─ 🆕 reconcileRoster (castOverrides + детермин. снятие 'boss')
 │   ├─ createUnitDatas (с loadoutPolicy + дедуп)
 │   ├─ batchGenerateNarrativeEvents (с battleBeatConversations)
 │   └─ buildEvents (victoryCondition + battleBeatEvents + экономика под концепт + безоружный старт)
-├─ 🆕 attachAppearanceDossiers — 🎲 СЛУЧАЙНЫЙ РОЛЛ внешности каждого нового персонажа
+├─ 🆕 attachAppearanceDossiers(ctx.universe) — 🎲 СЛУЧАЙНЫЙ РОЛЛ внешности каждого нового персонажа
 │   (жёстко только явные указания внешности из лора; ROLL SEED = nonce против per-call кэша;
 │   🆕 race sticky из лора, raceTraits = ДОСЛОВНАЯ копия общего канона расы — один LLM-вызов
-│   на (игра, раса) через ensureRaceDossier; portraitPrompt собирается детерминированно
-│   из полей + tone ОДНОЙ СТРОКОЙ, без LLM и без спеки атласа)
+│   на (игра, раса) через ensureRaceDossier, канон франшизный;
+│   🆕 expression = блок из фиксированной библиотеки, eyes = только посадка, accessories = headwear;
+│   🆕 portraitPrompt собирается детерминированно БЛОКАМИ v20.3 (бюст 4:3 1K, 14 цветов),
+│   без LLM и без спеки атласа)
 ├─ savePendingChapter
 ├─ перевод событий + лора персонажей
 ├─ writeChapter: appendParty + appendLevel + appendEvents + assertLevelIntegrity
@@ -57,7 +69,42 @@ Concept Coverage / End of Chapter Choice
 
 **Resume:** `handleResumeGame` собирает `resumeData` из `worldSummary`, `initialGameIdea`,
 `previousChapterMusic.flat()` и пропускает уже заполненные шаги. Ошибка создания хранится в `gameCreationErrors`
-и отдаётся клиенту как `creationError`.
+и отдаётся клиенту как `creationError`. 🆕 Вселенная при resume берётся из `body.universe` →
+`existingGame.worldSummary.universe` → детект по концепту.
+
+### 🆕 UNIVERSE CANON: сеттинг как отдельная сущность
+
+**Проблема, которую это лечит:** «Warhammer 40k» жил только внутри прозы (`narrativeOverview` /
+`worldSummary.description`). До генератора расы и внешности доезжали лишь **первые 1200 символов** пересказа
+сюжета, где франшизы могло не быть вовсе, а рядом лежало «adapted for the Fire Emblem 8 engine» → модель
+считала вселенной Fire Emblem и рисовала орка как фэнтезийного гуманоида.
+**Решение** — `server/ai/universe-canon.ts` (чистый модуль: без Deno-IO, без LLM, без импортов проекта):
+
+```text
+UNIVERSE_CANONS[]  — 14 сеттингов: warhammer40k · warhammerFantasy · ageOfSigmar · fireEmblem ·
+                     fallout · starWars · starTrek · tolkien · cyberpunk · dnd · warcraft ·
+                     souls · massEffect · halo   (+ custom / generic)
+  каждый: { key, label, test (маркеры детекта), species, cast, gear, palette, forbidden }
+detectUniverse(...texts)              → первое совпадение по маркерам (специфичное раньше общего);
+                                        «warhammer» без уточнения → 40k
+resolveUniverse(explicit, ...texts)   → явное имя → детект → custom-канон → null
+universeCanonBlock(canon, scope)      → компактный BINDING-блок; "" если вселенная не определена
+                                        scope: world | cast | species | appearance | chapter
+```
+
+- **Приоритет в промптах:** `UNIVERSE CANON > LORE CONSTRAINTS > SPECIES CANON > RANDOM ROLL > фантазия модели`.
+- **ENGINE ≠ UNIVERSE** (строка `ENGINE_NOTE` в каждом мире/касте/главе): классы, типы оружия
+  (Sword/Lance/Axe/Bow/Anima/Light/Dark/Staff), предметы и статы остаются ванильными FE8; вселенная меняет лор,
+  виды, фракции, имена, материалы и арт. Engine-talk в тексте мира запрещён.
+- **Хранение:** `worldSummary.universe` — персистится вместе с JSON-блобом `world_summary`, поэтому
+  **новой колонки и миграции БД нет**, а поле автоматически доезжает до всех генераторов, получающих
+  `worldSummary` целиком (`genInitialGameIdea`, `genChapterIdea`).
+- **Строковые консьюмеры** (`genRaceDossier`, `genAppearanceDossier`, роуты) получают `universe` отдельным
+  параметром; если вызывающий его не передал — резолвят детектом из `worldName`/`worldDescription`/`tone`.
+- **Lazy-бэкфилл старых игр:** `create-next-chapter.ts` и `/appearance-dossier` дозаливают
+  `worldSummary.universe` при первом же касании (без LLM, без реролла лица) → чип вселенной появляется
+  в World & Lore, а видовая анатомия становится франшизной со следующего `forceRace`/реролла.
+
 ---
 
 ## ✏️ Генерация главы: input → review → generation
@@ -82,6 +129,7 @@ Concept Coverage / End of Chapter Choice
 │ Сервер: genChapterIdea() — ОДИН LLM-вызов (model: "strong")      │
 │   • chapterPrompt → PRIMARY BLUEPRINT (не пересказывается)       │
 │   • 🆕 narrativeOverview → CAMPAIGN BLUEPRINT (автоматически)    │
+│   • 🆕 UNIVERSE CANON (scope=chapter) из worldSummary.universe   │
 │   • feedback → директива правок предыдущего драфта               │
 │   • targetLanguage → displayTranslation в ТОМ ЖЕ ответе          │
 │   • 🆕 conceptBeats/battleBeats/policies/castOverrides формируются│
@@ -107,7 +155,8 @@ Concept Coverage / End of Chapter Choice
 │ Шаг 4: Generate → resolveChapterBlueprint() → POST               │
 │         /generate-next-chapter или /regenerate-current-chapter   │
 │   → genChapter() → 🆕 reconciliation → 🆕 battleBeats →          │
-│     🆕 🎲 ролл внешности → перевод → запись                      │
+│     🆕 🎲 ролл внешности (v20.3, канон вселенной) → перевод →    │
+│     запись                                                      │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -132,6 +181,8 @@ Concept Coverage / End of Chapter Choice
 - Отклонения допустимы только для: устранения логических противоречий с миром, заполнения пробелов (босс/персонаж не
   указан), совместимости с мёртвыми персонажами и прошлыми главами, подгонки тона.
 - Концепт может быть на любом языке — **все канонические поля вывода всегда на английском**.
+- 🆕 Канон вселенной ограничивает **фракции, ранги, валюту, веру и материалы**, но не отменяет концепт:
+  предметы-награды остаются ванильными FE8-nid, а их флавор в тексте — франшизным.
 
 ### Re-draft (feedback)
 
@@ -150,7 +201,8 @@ Concept Coverage / End of Chapter Choice
 Один LLM-ответ содержит и канон, и перевод. Отдельного вызова локализатора для концептов больше нет.
 | Уровень | Механизм | Поля |
 |---------|----------|------|
-| Мир | `gen-world-summary.ts` | `worldName_translated`, `description_translated` |
+| Мир | `gen-world-summary.ts` | `worldName_translated`, `description_translated`; 🆕 `universe` — канон, **не
+переводится** (имя франшизы) |
 | Начальная идея | `gen-initial-game-idea.ts` | `backstory_translated`, `plotDirections_translated` (тот же
 порядок/длина), `additionalNotes_translated`; `characterIdeas` **не переводятся** |
 | Концепт главы | `gen-chapter-idea.ts` + `ChapterIdeaWithTranslationSchema` | объект `displayTranslation` |
@@ -161,9 +213,10 @@ Concept Coverage / End of Chapter Choice
 | UI-строки движка | `translate-locale.ts` + `ENGINE_UI_STRINGS` | `translations.json` (ключ = английская строка,
 значение = перевод); overrides для коротких меток поверх спрайтов |
 | 🆕 Досье внешности | `gen-appearance-dossier.ts` (`translateDossierFields`) | `appearanceDossier_translated` +
-`appearanceDossier_lang`; 🆕 переводятся **14 визуальных полей** — `portraitPrompt` НЕ переводится (детерминированный
-EN-канон одной строкой). 🆕 `raceTraits` берётся из перевода **общего канона расы** (`entry.translated.anatomy`), чтобы
-строка была идентична у всех персонажей вида. 🆕 Смена языка = только перевод снапшота, **без нового ролла** |
+`appearanceDossier_lang`; переводятся **14 визуальных полей** — `portraitPrompt` НЕ переводится (детерминированный
+EN-канон, 🆕 **блочный формат v20.3**). 🆕 `raceTraits` берётся из перевода **общего канона расы**
+(`entry.translated.anatomy`), чтобы строка была идентична у всех персонажей вида. 🆕 Смена языка = только перевод
+снапшота, **без нового ролла** |
 `shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
 Правила `displayTranslation`:
 

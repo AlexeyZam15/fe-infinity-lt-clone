@@ -62,6 +62,25 @@ const AVAILABLE_LOCALES = [
   { code: "pt_BR", name: "Português (BR)" },
 ];
 
+// 🆕 Известные вселенные (подсказки в datalist). Пустое поле = автодетект
+// по концепту на сервере; неизвестное имя уважается как custom-сеттинг.
+const UNIVERSE_OPTIONS = [
+  "Warhammer 40,000",
+  "Warhammer Fantasy (the Old World)",
+  "Warhammer: Age of Sigmar",
+  "Fire Emblem",
+  "Fallout",
+  "Star Wars",
+  "Star Trek",
+  "Middle-earth (Tolkien)",
+  "Cyberpunk",
+  "Dungeons & Dragons",
+  "Warcraft (Azeroth)",
+  "Souls / Elden Ring",
+  "Mass Effect",
+  "Halo",
+];
+
 export default function CreateStoryPage() {
   const navigate = useNavigate();
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
@@ -71,6 +90,8 @@ export default function CreateStoryPage() {
   const [generated, setGenerated] = useState<GameIdea | null>(null);
   // 🆕 Отдельное поле для narrativeOverview (длинный концепт)
   const [narrativeOverview, setNarrativeOverview] = useState<string>("");
+  // 🆕 Канон вселенной/франшизы (опционально)
+  const [universe, setUniverse] = useState<string>("");
   const [isTweakLoading, setIsTweakLoading] = useState(false);
   const [isCreateLoading, setIsCreateLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,6 +120,7 @@ export default function CreateStoryPage() {
     setFeedback("");
     setGenerated(null);
     setNarrativeOverview("");  // 🆕
+    setUniverse("");           // 🆕
     setError(null);
     setIsUserGenerated(false);
   };
@@ -215,6 +237,7 @@ export default function CreateStoryPage() {
           originalTitle: generated.originalTitle || generated.title,
           description: generated.description,
           narrativeOverview: narrativeOverview || undefined,  // 🆕
+          universe: universe.trim() || undefined,             // 🆕 канон франшизы
           tone: generated.tone,
           generateCustomImage,
           targetLanguage,
@@ -227,8 +250,9 @@ export default function CreateStoryPage() {
         const langLabel = targetLanguage
           ? ` Translating to: ${AVAILABLE_LOCALES.find((l) => l.code === targetLanguage)?.name || targetLanguage}.`
           : "";
+        const universeLabel = universe.trim() ? ` Universe: ${universe.trim()}.` : "";
         toast.success(res.message || "Game creation started", {
-          description: `Your game is being generated and will be ready shortly.${langLabel}`
+          description: `Your game is being generated and will be ready shortly.${universeLabel}${langLabel}`
         });
       } else {
         const errorMessage = res.error || "Failed to create game";
@@ -403,6 +427,31 @@ export default function CreateStoryPage() {
                   Displaying in: {AVAILABLE_LOCALES.find((l) => l.code === targetLanguage)?.name}
                 </p>
               )}
+
+              {/* 🆕 Universe / setting — канон франшизы для видов, каста и снаряги */}
+              <div className="pt-4 border-t">
+                <label className="block text-sm font-semibold mb-2">
+                  Universe / setting (optional)
+                </label>
+                <input
+                  list="universe-options"
+                  value={universe}
+                  onChange={(e) => setUniverse(e.target.value)}
+                  placeholder="Warhammer 40,000 · Fallout · Middle-earth — leave empty to auto-detect"
+                  className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  disabled={isCreateLoading}
+                />
+                <datalist id="universe-options">
+                  {UNIVERSE_OPTIONS.map((u) => (
+                    <option key={u} value={u} />
+                  ))}
+                </datalist>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Binds species biology, factions, ranks, currency, materials and gear across the whole game —
+                  world, cast, shared race anatomy and portraits. Empty = detected from your concept.
+                  The FE8 engine's classes and items stay vanilla either way.
+                </p>
+              </div>
 
               {/* 🆕 Narrative Overview — editable textarea */}
               <div className="pt-4 border-t">

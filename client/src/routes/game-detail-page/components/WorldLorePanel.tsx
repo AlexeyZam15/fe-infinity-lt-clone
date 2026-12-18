@@ -126,10 +126,10 @@ function LoreSection({
 
 /**
  * World & Lore — всё, что сгенерировалось на первом этапе (создание игры,
- * до пролога): лор мира, предыстория, сюжетные направления, заметки, музыка.
- * Переводы (*_translated) генерятся LLM в том же запросе и используются
- * ТОЛЬКО для отображения. Персонажи здесь не показываются — они появляются
- * в CharactersPanel после генерации главы.
+ * до пролога): 🆕 канон вселенной, лор мира, предыстория, сюжетные направления,
+ * заметки, музыка. Переводы (*_translated) генерятся LLM в том же запросе и
+ * используются ТОЛЬКО для отображения. Персонажи здесь не показываются — они
+ * появляются в CharactersPanel после генерации главы.
  * До пролога панель раскрыта, после — свёрнута (клик по заголовку).
  */
 export default function WorldLorePanel({ game }: WorldLorePanelProps) {
@@ -158,6 +158,15 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
           <span className="text-sm text-muted-foreground hidden sm:inline">
             — generated during game creation
           </span>
+          {/* 🆕 Канон вселенной виден сразу, даже когда панель свёрнута */}
+          {world?.universe && (
+            <span
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 border border-indigo-500/30 font-medium"
+              title="Universe canon — binds species biology, factions, ranks, currency, materials and gear"
+            >
+              {world.universe}
+            </span>
+          )}
           {isPrePrologue && (
             <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-500 border border-blue-500/30 font-medium">
               <Sparkles className="h-3 w-3" /> Pre-prologue
@@ -186,6 +195,13 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               title="World"
               colorClass="text-emerald-500 border-emerald-500/30 bg-emerald-500/5"
             >
+              {/* 🆕 Вселенная/франшиза — канон, а не примесь в тексте мира */}
+              {world.universe && (
+                <p className="text-xs text-muted-foreground mb-1">
+                  Universe:{" "}
+                  <span className="font-medium text-foreground/80">{world.universe}</span>
+                </p>
+              )}
               <h4 className="font-bold text-base mb-1">
                 {world.worldName_translated || world.worldName}
               </h4>

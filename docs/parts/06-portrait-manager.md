@@ -43,8 +43,8 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа 128×112**; статик отдаётся целиком |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell); `?probe=1` — проверка готовности без диалога |
 | `POST` | `/portrait-manager/assign` | 🆕 Назначение портрета юниту игры: копия PNG в проект + portraits.json + units.json + БД |
-| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки: `{ gameNid, unitNid, reroll? }` → 🆕 волна 13: `reroll:true` сначала роллит **новую случайную внешность** (имя расы sticky, видовая анатомия из общего канона), потом рисует по ней; иначе текущий снапшот досье + `refreshDossierSnapshot` до хэширования; промпт строится СЕРВЕРОМ (без LLM, 🆕 **одной строкой**) → прокси :5000 (Qwen) → `{ imageBase64, width, height }`; размер запроса 1536x1280 (прокси игнорирует — аспект задаёт промпт); дедуп запущенных job (`{ running:true }`) |
-| `GET` | `/portrait-manager/generate-result` | 🆕 Статус генерации: `{ status: idle\|running\|done\|error, imageBase64?, width?, height?, error?, stale? }` — восстановление превью после закрытия карточки / рестарта (читает job-кэш и `data/generated-portraits/`); 🆕 `stale:true` + `status:"idle"` — результат есть, но сделан по прежнему `promptHash` (новый ролл внешности или смена канона промпта); клиентский поллинг обрабатывает `idle` |
+| `POST` | `/portrait-manager/generate` | 🆕 Генерация картинки: `{ gameNid, unitNid, reroll? }` → 🆕 волна 14: промпт строится СЕРВЕРОМ по **блочному канону v20.3** (бюст-онли, 4:3 1K, 14 цветов, залоченные глаза, EXPRESSION из библиотеки, UNIVERSE CANON из игры); 🆕 `reroll:true` сначала роллит новую случайную внешность (имя расы sticky, видовая анатомия франшизная из общего канона), потом рисует по ней; иначе текущий снапшот досье + `refreshDossierSnapshot` до хэширования; прокси :5000 (Qwen) → `{ imageBase64, width, height }`; 🆕 размер запроса **1024x768** (прокси игнорирует — аспект 4:3 задаёт сам промпт); дедуп запущенных job (`{ running:true }`) |
+| `GET` | `/portrait-manager/generate-result` | 🆕 Статус генерации: `{ status: idle\|running\|done\|error, imageBase64?, width?, height?, error?, stale? }` — восстановление превью после закрытия карточки / рестарта (читает job-кэш и `data/generated-portraits/`); 🆕 `stale:true` + `status:"idle"` — результат есть, но сделан по прежнему `promptHash` (новый ролл внешности или смена канона промпта, напр. переход на v20.3); клиентский поллинг обрабатывает `idle` |
 
 ### Пайплайн добавления (`handlePortraitManagerAdd`)
 
@@ -52,37 +52,37 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 
 ```text
 1. Валидация:
-├─ PortraitMetadataSchema.safeParse(metadata) — Zod-схема из types/portraits/portrait-metadata.ts
-├─ cleanName(originalName) — запрет / \ .. \0
-└─ allPortraitOptions.some(m => m.originalName === name) → 409 Conflict
+   ├─ PortraitMetadataSchema.safeParse(metadata) — Zod-схема из types/portraits/portrait-metadata.ts
+   ├─ cleanName(originalName) — запрет / \ .. \0
+   └─ allPortraitOptions.some(m => m.originalName === name) → 409 Conflict
 2. 🆕 Валидация PNG по байтам (сигнатура + IHDR первым чанком + IEND) + размеры из IHDR;
-лимит base64 32 МБ (~24 МБ файла); imagescript больше НЕ декодирует картинку ради размеров
+   лимит base64 32 МБ (~24 МБ файла); imagescript больше НЕ декодирует картинку ради размеров
 3. 🆕 ПОДГОТОВКА (optimize-portrait-png):
-├─ СТАТИК (≠128×112): оригинал → assets/portraits/originals/<name>.png,
-│  библиотека ← bake 96×80 (кейинг, matting, кроп, area-average, palette-snap, фон #80A080)
-├─ АТЛАС 128×112: lossless-перекод as-is; отдельный оригинал НЕ создаётся,
-│  legacy-оригинал атласа снимается центральным guard
-└─ если перекод не выигрывает — хранятся исходные байты; note уходит в warnings
+   ├─ СТАТИК (≠128×112): оригинал → assets/portraits/originals/<name>.png,
+   │  библиотека ← bake 96×80 (кейинг, matting, кроп, area-average, palette-snap, фон #80A080)
+   ├─ АТЛАС 128×112: lossless-перекод as-is; отдельный оригинал НЕ создаётся,
+   │  legacy-оригинал атласа снимается центральным guard
+   └─ если перекод не выигрывает — хранятся исходные байты; note уходит в warnings
 4. 🆕 STATIC RULE: размер ≠ 128×112 → staticPortrait=true, offsets=[0,0]
 5. ⚡ ЭМБЕДДИНГ (до записей!)
-└─ createEmbedding({ text: buildPortraitEmbeddingText(meta) })
-Если прокси на :5000 не отвечает → 502, НИЧЕГО не сохранено
+   └─ createEmbedding({ text: buildPortraitEmbeddingText(meta) })
+      Если прокси на :5000 не отвечает → 502, НИЧЕГО не сохранено
 6. PNG → server/assets/portraits/<name>.png
-└─ ensureDir + Deno.writeFile + invalidatePortraitImageCache
+   └─ ensureDir + Deno.writeFile + invalidatePortraitImageCache
 7. Вектор → vector-db/data/ + seed-data/
-├─ vectorStore.addVector(type, shortUuid(), embedding, text, metadata)   // runtime
-└─ дописать в seed-data/portraits-{male,female}.json                    // переживёт рестарт/упаковку
+   ├─ vectorStore.addVector(type, shortUuid(), embedding, text, metadata)   // runtime
+   └─ дописать в seed-data/portraits-{male,female}.json                    // переживёт рестарт/упаковку
 8. Checkpoint → data/portrait-checkpoints/portrait-metadata.json
-└─ savePortraitMetadataToCheckpoint(`${name}.png`, meta) — для /game-roster
+   └─ savePortraitMetadataToCheckpoint(`${name}.png`, meta) — для /game-roster
 9. 🆕 Оверлей → upsertPortraitInLibrary(meta) (in-memory + data/portrait-library.json)
-└─ скоринг и LLM-выбор видят портрет СРАЗУ, без рестарта
+   └─ скоринг и LLM-выбор видят портрет СРАЗУ, без рестарта
 10. addedAt → data/portrait-checkpoints/portrait-added-dates.json ({ name: ISO })
 11. 🆕 Автоэкспорт TS (дебаунс ~800 мс) + 🆕 pushToProjects(name, meta, true) — раскатка PNG+offsets в *.ltproj
-├─ TS-источник освежается благодаря --watch-exclude (без рестарта сервера)
-└─ sync.warnings собираются в ответ
+    ├─ TS-источник освежается благодаря --watch-exclude (без рестарта сервера)
+    └─ sync.warnings собираются в ответ
 12. 🆕 После успешной записи api-call публикует событие `portrait-library-changed`
-через BroadcastChannel + CustomEvent → все открытые страницы игры обновляют
-портреты **без перезагрузки** (DOM-bump `?v=` у `<img src*="/portraits/">`).
+    через BroadcastChannel + CustomEvent → все открытые страницы игры обновляют
+    портреты **без перезагрузки** (DOM-bump `?v=` у `<img src*="/portraits/">`).
 ```
 
 ### 🆕 Пайплайн редактирования (`handlePortraitManagerUpdate`)
@@ -91,25 +91,25 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 1. cleanName + Zod; 🆕 rename разрешён ТОЛЬКО при явном rename:true (клиент спрашивает подтверждение)
 2. Портрет должен существовать (TS-источник / PNG / checkpoint / оверлей) — иначе 404
 3. 🆕 RENAME (если metadata.originalName ≠ originalName запроса):
-├─ rename-portrait.ts: библиотека PNG+originals (если original есть), checkpoint, added-dates,
-│  векторы (reuse id+embedding), оверлей+автоэкспорт, каждый *.ltproj + force-синк
-└─ отчёт строками уходит в warnings; дальнейшие шаги работают уже под НОВЫМ именем
+   ├─ rename-portrait.ts: библиотека PNG+originals (если original есть), checkpoint, added-dates,
+   │  векторы (reuse id+embedding), оверлей+автоэкспорт, каждый *.ltproj + force-синк
+   └─ отчёт строками уходит в warnings; дальнейшие шаги работают уже под НОВЫМ именем
 4. imageBase64 ОПЦИОНАЛЕН:
-├─ есть → валидация + подготовка:
-│        статик: original overwrite + bake 96×80
-│        атлас: lossless as-is, original не создаётся / legacy снимается
-└─ 🆕 нет → читается текущий файл:
-статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
-атлас: original не читается, legacy-original снимается;
-перезапись только если байты отличаются
+   ├─ есть → валидация + подготовка:
+   │        статик: original overwrite + bake 96×80
+   │        атлас: lossless as-is, original не создаётся / legacy снимается
+   └─ 🆕 нет → читается текущий файл:
+        статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
+        атлас: original не читается, legacy-original снимается;
+        перезапись только если байты отличаются
 5. Эмбеддинг:
-├─ если текст вектора === buildPortraitEmbeddingText(meta) → reuse существующего embedding (без прокси)
-└─ иначе createEmbedding (падение → 502, ничего не сохранено)
+   ├─ если текст вектора === buildPortraitEmbeddingText(meta) → reuse существующего embedding (без прокси)
+   └─ иначе createEmbedding (падение → 502, ничего не сохранено)
 6. Старые векторы (оба gender-типа) удаляются из runtime + seed-data; новый добавляется (oldId переиспользуется)
 7. Checkpoint + 🆕 upsertPortraitInLibrary(meta) (оверлей + in-memory)
 8. 🆕 Автоэкспорт TS (дебаунс) + 🆕 pushToProjects(name, meta, imageChanged || renamed)
 9. 🆕 api-call публикует событие `portrait-library-changed` — живые страницы
-игры и модалки показывают новый арт без перезагрузки
+   игры и модалки показывают новый арт без перезагрузки
 ```
 
 ### 🆕 Пайплайн удаления (`handlePortraitManagerDelete`)
@@ -122,7 +122,7 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 5. Удаление из checkpoint (deletePortraitMetadataFromCheckpoint) + addedAt
 6. 🆕 Автоэкспорт TS (дебаунс) — TS-источник больше не содержит удалённый портрет
 7. 🆕 Публикация события `portrait-library-changed` — все открытые вкладки
-увидят, что портрета больше нет (URL даст 404 → fallback на `<User/>`)
+   увидят, что портрета больше нет (URL даст 404 → fallback на `<User/>`)
 ```
 
 ⚠️ Копии портрета внутри существующих *.ltproj НЕ трогаются при delete — работающие игры продолжают работать.
@@ -139,7 +139,7 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 6. portraits.json проекта: upsert { nid: name, blinking_offset, smiling_offset, info_offset: 0 }
 7. units.json: unit.portrait_nid = name → запись файла
 8. БД (если передан gameNid): characters[].unitData.portrait_nid + portraitMetadata = meta,
-usedPortraits add(name) / remove(previous, если больше не используется) → insertGame
+   usedPortraits add(name) / remove(previous, если больше не используется) → insertGame
 9. Ответ: { portraitNid, metadata, gameUpdated, previousPortraitNid }
 10. 🆕 После ответа api-call публикует событие → живая страница игры обновляется
 ```
@@ -253,8 +253,8 @@ assign). Сравнение — нормализованное (без `.png`, �
 ├── MutationObserver — ловит картинки, смонтированные после события
 │                      (открытие модалок, ленивые сетки)
 └── Polling GET /portrait-library-version каждые 5 с
-— ловит правки из других процессов (CLI-синк, Electron, другой браузер)
-и изменения копий в *.ltproj
+    — ловит правки из других процессов (CLI-синк, Electron, другой браузер)
+      и изменения копий в *.ltproj
 ```
 
 **Триггеры публикации события:**
@@ -279,13 +279,13 @@ assign). Сравнение — нормализованное (без `.png`, �
 ```
 GET /portrait-library-version?since=<ms>&directory=_spore-to-warlord.ltproj
 → {
-success: true,
-version: <max mtime всех PNG>,
-since: <повтор query>,
-count: <число PNG>,
-dirs: <число отсканированных директорий>,
-changed: [<имена, чей mtime > since>]   // без .png
-}
+    success: true,
+    version: <max mtime всех PNG>,
+    since: <повтор query>,
+    count: <число PNG>,
+    dirs: <число отсканированных директорий>,
+    changed: [<имена, чей mtime > since>]   // без .png
+  }
 ```
 
 Сканирует:
@@ -324,7 +324,7 @@ DOM-правки) — требует правок потребителя.
 ```text
 1. Electron → IPC dialog:open-portrait (main.js: dialog.showOpenDialog, defaultPath = resolvePortraitsDir)
 2. Браузер Windows → POST /portrait-manager/pick-file → тёплый PowerShell + WinForms OpenFileDialog
-(InitialDirectory = server/assets/portraits) → { canceled, filePath, fileName, base64 } → File
+   (InitialDirectory = server/assets/portraits) → { canceled, filePath, fileName, base64 } → File
 3. Fallback (не-Windows / серверный путь недоступен) → File System Access API → скрытый <input type=file>
 ```
 
@@ -336,10 +336,10 @@ DOM-правки) — требует правок потребителя.
 ```text
 stdin  (Deno → PS): строка = base64(UTF-8 initialDir); 'EXIT' — завершение
 stdout (PS → Deno): READY                — процесс готов
-OPEN                 — диалог вызван (ShowDialog пошёл)
-OK <base64 path>     — файл выбран
-CANCEL               — пользователь отменил
-ERR <base64 message> — ошибка PowerShell
+                    OPEN                 — диалог вызван (ShowDialog пошёл)
+                    OK <base64 path>     — файл выбран
+                    CANCEL               — пользователь отменил
+                    ERR <base64 message> — ошибка PowerShell
 ```
 
 Base64 с обеих сторон — никаких проблем с кодировками консоли и пробелами/кириллицей в путях.

@@ -20,7 +20,12 @@ export interface GenChapterParams {
   // и для поиска утверждённого драфта (approved-draft-store).
   projectNameEndingInDotLtProj?: string;
   worldSummary: WorldSummary;
-  initialGameIdea: InitialGameIdea;
+  /**
+   * 🆕 ОПЦИОНАЛЬНО: incomplete-игра (Variант B) может не иметь начальную идею —
+   * game.initialGameIdea?: InitialGameIdea. genChapter в этом случае работает
+   * с пустым ростером, а каст целиком приходит из ChapterIdea.
+   */
+  initialGameIdea?: InitialGameIdea;
   tone: string;
   chapterNumber: number;
   usedPortraitsSoFar?: string[];

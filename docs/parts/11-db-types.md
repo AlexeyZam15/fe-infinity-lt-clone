@@ -15,7 +15,7 @@
 "characters": [],
 "usedPortraits": [],
 "deadCharacters": [],
-"worldSummary": { "worldName": "...", "description": "...", "worldName_translated": "...", "description_translated": "..." },
+"worldSummary": { "worldName": "...", "description": "...", "universe": "Warhammer 40,000", "worldName_translated": "...", "description_translated": "..." },
 "initialGameIdea": { "backstory": "...", "backstory_translated": "...", "characterIdeas": [], "plotDirections": [], "plotDirections_translated": [], "additionalNotes": "..." },
 "previousChapterMusic": [["memories-of-green", "..."]],
 "createdAt": "2026-12-07T10:00:00Z"
@@ -26,6 +26,16 @@
 🆕 передаётся как **постоянный blueprint кампании** в `genChapterIdea` — разбивается на нумерованные этапы и
 используется для автоматической нарезки глав. Показывается на `GameDetailPage` в блоке «Story Overview»;
 TEXT-колонка `narrative_overview`.
+🆕 **`worldSummary.universe` — канон сеттинга/франшизы** («Warhammer 40,000», «Fallout», «Middle-earth (Tolkien)»…).
+Отдельная сущность, а не примесь в тексте: задаётся при создании игры (`body.universe`) либо выводится
+детерминированно (`resolveUniverse` / `detectUniverse` по концепту, миру и тону) и **перезаписывается сервером**
+поверх ответа LLM. Хранится внутри JSON-блоба `world_summary` → **новой колонки и миграции БД НЕТ**,
+`db/games.ts` не менялся. Поле автоматически доезжает до всех генераторов, получающих `worldSummary` целиком
+(`genInitialGameIdea`, `genChapterIdea`); строковые консьюмеры (`genRaceDossier`, `genAppearanceDossier`) получают
+его отдельным параметром либо резолвят детектом.
+🆕 **Lazy-бэкфилл старых игр:** `create-next-chapter.ts` и `/appearance-dossier` дозаливают пустой
+`worldSummary.universe` при первом касании (`insertGame`, без LLM и без реролла лица). Чип вселенной появляется
+в World & Lore; видовая анатомия становится франшизной со следующего `forceRace`/реролла.
 **`nid` vs `title`:** `nid`/`directory` строятся из `originalTitle` через `sluggify()`; `title` — на языке пользователя.
 **Checkpoint'ы фазы 1** пишутся в БД сразу после каждого шага (`worldSummary`, `previousChapterMusic`,
 `initialGameIdea`) — это и есть основа для Resume.
@@ -41,15 +51,19 @@ TEXT-колонка `narrative_overview`.
 - `characters[]` — **снапшот на момент генерации**: `unitData`/`portraitMetadata` могут расходиться с живым
   `units.json` после переназначения портрета/класса в редакторе. Отображение лечится гидратацией через `/game-roster`
   (БД не перезаписывается гидратацией — она остаётся каноном для генерации следующих глав).
-  🆕 Каждый персонаж также несёт: `characterIdea_translated` (+ `_lang`), `appearanceDossier` (+ `_translated`, `_lang`).
-  🆕 **Волна 13: канон персонажа — только `characterIdea`.** `appearanceDossier` — **снапшот последнего случайного
+  🆕 Каждый персонаж также несёт: `characterIdea_translated` (+ `_lang`), `appearanceDossier` (+ `_translated`, `_lang`),
+  `introducedInChapter` (глава первого появления; пишется `mergeCharacters`).
+  🆕 **Канон персонажа — только `characterIdea`.** `appearanceDossier` — **снапшот последнего случайного
   ролла внешности**, а не канон: он нужен для отображения и стабильного `promptHash`, но при `force`/`reroll`
   полностью отбрасывается (в промпт не подаётся). Исключения — `race` (sticky: лор → прошлый снапшот → LLM один раз)
   и `raceTraits` (дословная копия общего канона расы, одинаковая у всех её персонажей).
   🆕 **`appearanceDossier.portraitPrompt` НЕ является источником правды**: он пересобирается детерминированно
   (`normalizeGameDossiers`) при каждом чтении игры, поэтому старые сохранённые значения никогда
-  не попадают ни в UI, ни в генерацию изображений. Формат — **одна строка** без блоков и переносов.
-  🆕 **Поля досье плотные** (см. «🪖 Ростер всех юнитов»): кламп применяется при ролле, старые досье на чтении не режутся.
+  не попадают ни в UI, ни в генерацию изображений. Формат — 🆕 **блочный канон v20.3** (opening / LIGHTING /
+  EYES / EXPRESSION / Subject / SKIN TONE / DETAILS / RENDERING, блоки через пустую строку).
+  🆕 **Поля досье** (см. «🪖 Ростер всех юнитов»): кламп применяется при ролле, старые досье на чтении не режутся;
+  `expression` хранит **имя блока библиотеки + короткий read**, `eyes` — **только посадку**, `accessories` —
+  **только головной убор**, `palette` — **6–8** именованных muted-тонов.
   🆕 Seed ролла в БД **не хранится** — только в логе и в ответе API (`seed`).
   **`/portrait-manager/assign` обновляет БД сам** (portrait_nid + portraitMetadata + usedPortraits).
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
@@ -67,9 +81,32 @@ TEXT-колонка `narrative_overview`.
 interface WorldSummary {
 worldName: string;
 description: string;
+universe?: string;                  // 🆕 КАНОН сеттинга («Warhammer 40,000»); сервер фиксирует детерминированно
 worldName_translated?: string;      // display-only
 description_translated?: string;    // display-only
 }
+// 🆕 server/ai/universe-canon.ts — канон франшизы (чистый модуль: без IO, без LLM, без импортов проекта)
+type UniverseKey =
+| "warhammer40k" | "warhammerFantasy" | "ageOfSigmar" | "fireEmblem" | "fallout"
+| "starWars" | "starTrek" | "tolkien" | "cyberpunk" | "dnd" | "warcraft" | "souls"
+| "massEffect" | "halo" | "custom" | "generic";
+type CanonScope = "world" | "cast" | "species" | "appearance" | "chapter";
+interface UniverseCanon {
+key: UniverseKey;
+label: string;                      // каноническое имя → лежит в worldSummary.universe
+test: RegExp;                       // маркеры детекта (Imperium/Armageddon/Goff/waaagh/promethium…)
+species: string;                    // биология видов (для genRaceDossier)
+cast: string;                       // фракции, ранги, валюта, вера
+gear: string;                       // материалы, снаряга, фактуры
+palette: string;                    // палитра-подсказка (muted CRT)
+forbidden: string;                  // жёсткие «нельзя»
+}
+detectUniverse(...texts: (string|undefined)[]): UniverseCanon | null
+resolveUniverse(explicit?: string, ...texts: (string|undefined)[]): UniverseCanon | null
+universeCanonBlock(canon: UniverseCanon|null|undefined, scope: CanonScope): string  // "" если не определена
+universeLabel(canon?: UniverseCanon|null): string                                   // "—" если нет
+// ENGINE_NOTE в каждом блоке: классы/типы оружия/предметы/статы остаются ванильными FE8 —
+// вселенная меняет лор, виды, фракции, имена, материалы и арт, но не список классов движка.
 // server/ai/types/initial-game-idea.ts (zod, characterIdeas.min(3))
 interface InitialGameIdea {
 backstory: string;
@@ -80,6 +117,17 @@ plotDirections_translated?: string[];
 additionalNotes?: string;
 additionalNotes_translated?: string;
 }
+// server/ai/types/character-idea.ts (zod)
+interface CharacterIdea {
+firstName: string; fullName: string;
+gender: "male" | "female";
+personality: string; affinity: Affinity; classDirection: string;
+age: "child" | "young adult" | "mature adult" | "elderly";
+backstory: string; firstSeenAs: FirstSeenAs;
+role?: string;                      // 🆕 нарративная роль (не класс и не firstSeenAs); была только на клиенте
+physicalDescription: string; inGameDescription: string; deathQuote: string;
+}
+// ⚠️ describe схемы больше НЕ говорит «Must be human» — вид задаётся каноном вселенной и лором.
 // server/ai/types/chapter-idea.ts
 interface ConceptBeat {
 beat: string;                                              // Атомарное требование
@@ -157,7 +205,7 @@ conceptBeats?: { beat: string; note?: string }[];
 }
 // server/ai/gen-chapter-idea.ts — параметры
 genChapterIdea({
-worldSummary, chapterNumber, tone,
+worldSummary, chapterNumber, tone,   // 🆕 вселенная берётся из worldSummary.universe (scope=chapter)
 initialGameIdea?, previousChapterIdeas?, allDeadCharacters?, newlyDeadThisChapter?,
 choiceQuestion?, playerChoice?,
 chapterPrompt?,      // PRIMARY BLUEPRINT от пользователя
@@ -169,7 +217,8 @@ narrativeOverview?,  // 🆕 CAMPAIGN BLUEPRINT (автоматически из
 // server/ai/gen-chapter/types.ts
 interface GenChapterParams {
 projectNameEndingInDotLtProj?: string;  // для resolveKlassNid
-worldSummary; initialGameIdea; tone; chapterNumber;
+worldSummary; tone; chapterNumber;
+initialGameIdea?: InitialGameIdea;      // 🆕 ОПЦИОНАЛЬНО: incomplete-игра живёт без начальной идеи
 usedPortraitsSoFar?; existingCharacters?; existingChapters?;
 allDeadCharacters?; newlyDeadThisChapter?;
 choiceQuestion?; playerChoice?;
@@ -178,6 +227,8 @@ chapterPrompt?;
 nonlinear?: boolean;
 approvedIdea?: ChapterIdea;             // 🆕 утверждённый драфт (явный обход store)
 }
+// 🆕 gen-chapter.ts: при отсутствии initialGameIdea используется пустая база
+// { backstory: "", characterIdeas: [], plotDirections: [] } — каст целиком из ChapterIdea.
 interface GenChapterResult { chapter: Chapter; usedPortraits: string[]; musicToCopy: string[] }
 // server/ai/lib/llm-call-cache.ts
 interface LlmCacheContext {
@@ -206,6 +257,8 @@ headgear?: string; facialHair?: string; accessories?: string; distinctiveFeature
 blinkingOffset: [number, number]; smilingOffset: [number, number];
 staticPortrait?: boolean;              // 🆕 выводится сервером из размера PNG (≠128×112)
 }
+// 🆕 При Save & assign сгенерированного портрета: eyeColor = "dark" (глаза залочены),
+// headgear = dossier.accessories (только головной убор), аксессуары в поле accessories не пишутся.
 // server/types/character/unit-data.ts
 type WeaponExperience = [boolean, number, number]; // [Usable, Starting Exp, Max Exp=251]
 // Ранги: E=1, D=31, C=71, B=121, A=181, S=251
@@ -220,21 +273,46 @@ affinity: Affinity | null;
 portrait_nid: string;
 stat_cap_modifiers?: Record<string, number>;
 }
-// 🆕 server/ai/types/appearance-dossier.ts (волна 13)
-// LLM-схема = 14 плотных визуальных полей (без portraitPrompt); полный тип добавляет промпт.
+// 🆕 server/ai/types/appearance-dossier.ts (v20.3)
+// LLM-схема = 14 визуальных полей (без portraitPrompt); полный тип добавляет промпт.
 // Досье = СНАПШОТ последнего случайного ролла; race — sticky, raceTraits — общий канон расы.
 interface AppearanceDossier {
 summary: string;
-race?: string;                      // 🆕 имя вида: лор → прошлый снапшот → LLM один раз
-raceTraits?: string;                // 🆕 ДОСЛОВНАЯ копия RaceDossier.anatomy (общая для всей расы)
+race?: string;                      // имя вида: лор → прошлый снапшот → LLM один раз
+raceTraits?: string;                // ДОСЛОВНАЯ копия RaceDossier.anatomy (общая для всей расы)
 face: string;
-expression?: string;                // 🆕 взгляд/рот/эмоция (поза 3/4-left задаётся сервером)
-build: string; skin: string; hair: string; eyes: string;
-clothing: string; accessories: string; distinctiveFeatures: string;
-palette: string;                    // ровно 6 записей "#RRGGBB name"
+expression?: string;                // 🆕 "ИМЯ БЛОКА — read" из библиотеки (BURNING FURY — …)
+build: string; skin: string; hair: string;
+eyes: string;                       // 🆕 ТОЛЬКО посадка (setting): глаза залочены — тёмный круг без бликов
+clothing: string;
+accessories: string;                // 🆕 ТОЛЬКО головной убор / украшение на голове и ушах
+distinctiveFeatures: string;        // 🆕 метки на ПРАВОЙ скуле/виске, вне глаз, широкими кластерами
+palette: string;                    // 🆕 6–8 записей "#RRGGBB name" (muted CRT); всего 14 цветов в кадре
 vibe: string;
-portraitPrompt: string;             // 🆕 детерминированный, ОДНА СТРОКА (build-portrait-prompt.ts)
+portraitPrompt: string;             // 🆕 детерминированный БЛОЧНЫЙ EN-канон v20.3
 }
+// 🆕 server/ai/portrait-expression-library.ts — библиотека EXPRESSION-блоков v20.3
+type ExpressionKey =
+| "BURNING_FURY" | "DEAD_EMPTINESS" | "SORROWFUL_COLD_RESOLVE"
+| "CONTENTED_SATISFACTION" | "FEROCIOUS_BATTLE_GRIN" | "CUNNING_GREEDY_SMIRK";
+type RaceFamily = "human" | "ork" | "goblinoid" | "undead" | "daemon" | "construct" | "beast" | "other";
+interface ExpressionBlock {
+key: ExpressionKey;
+name: string;                       // попадает в "EXPRESSION — NAME:"
+short: string;                      // ≤12 слов для поля досье и карточки
+block: string;                      // brows + mouth + jaw + narrative + STRICTLY FORBIDDEN
+gaze: string;                       // финальная gaze-фраза блока EYES (форму глаз НЕ меняет)
+mood: string; moodSource: string;   // настроение для LIGHTING (всегда из выражения/цвета)
+showsTeeth: boolean;
+mouthOpen: boolean;                 // 🆕 формулировка клыков зависит от того, открыт рот
+}
+resolveExpressionKey(raw, race, seed?, fallbackKey?): ExpressionKey
+renderExpressionBlock(key, family, gender?, hasTusks?): string  // клыки ПЕРЕД списком запретов
+expressionFieldFor(key): string;    expressionPoolFor(family): ExpressionKey[]
+raceFamilyOf(race?): RaceFamily;    isMonsterFamily(family): boolean
+hasPermanentTusks(family, ...texts): boolean                    // клыки = анатомия, не выражение
+alignBuildToSpecies(build, family): string                      // грот не получает шею быка
+skinExclusionsFor / skinFallbackFor / speciesUndertoneFor / eyeSettingFallbackFor (family): string
 // 🆕 server/ai/types/race-dossier.ts — общий канон расы (только анатомия)
 interface RaceDossier {
 race: string;                       // каноническое имя вида, 1-3 слова
@@ -247,23 +325,46 @@ translated?: Partial<RaceDossier>;
 lang?: string;
 updatedAt: number;
 }
+// 🆕 server/ai/build-portrait-prompt.ts — публичные константы и API (v20.3)
+PORTRAIT_PROMPT_MAX_CHARS = 6400;                 // блочный канон длиннее однострочного (3200)
+GENERATION_KEY_HEX = "#80A080";                   // точный COLORKEY движка
+PORTRAIT_ART_W = 96;  PORTRAIT_ART_H = 80;        // игровой кадр библиотеки (bake)
+PORTRAIT_GEN_W = 1024; PORTRAIT_GEN_H = 768;      // 🆕 канвас генерации 4:3 1K
+interface PortraitPromptContext {
+tone?; worldName?; worldDescription?; maxChars?;
+age?; gender?;                      // 🆕 из characterIdea — строка Subject и адаптация блока
+race?;                              // явное имя вида (иначе dossier.race)
+role?; klass?; gameNid?; raceDossier?;   // @deprecated: принимаются и игнорируются
+}
+buildPortraitPrompt(dossier, ctx?): string        // блоки через "\n\n"; фикс-блоки не режутся
+promptContextForCharacter(character?, game?): PortraitPromptContext
+sanitizeEyeSetting(raw): string                   // 🆕 только посадка глаз
+stripPropPhrases(raw): string                     // 🆕 вырезает упоминания предметов (бюст-онли)
+normalizeAppearanceDossier(dossier, tone?, worldName?, worldDescription?, opts?): AppearanceDossier
+normalizeGameDossiers<T>(game: T): T              // на границе чтения БД, чисто и синхронно
 // 🆕 server/ai/gen-appearance-dossier.ts — публичный API
 genAppearanceDossier({
 characterIdea, unitDesc?, worldName?, worldDescription?, tone?, targetLanguage?, gameNid?,
-knownRace?,                         // 🆕 имя расы из прошлого снапшота (sticky)
+knownRace?,                         // имя расы из прошлого снапшота (sticky)
+universe?,                          // 🆕 канон вселенной (иначе детект по миру/описанию/тону)
 }): Promise<{ dossier; dossierTranslated?; lang?; seed? }>
 refreshDossierSnapshot({ dossier, characterIdea?, unitDesc?, gameNid?, worldName?, worldDescription?, tone?, targetLanguage? })
-: Promise<{ dossier; changed; translatedPatch? }>   // 🆕 без LLM, вместо backfillDossierRace
+: Promise<{ dossier; changed; translatedPatch? }>   // без LLM
 translateDossierFields(dossier, lang?): Promise<Partial<AppearanceDossier> | undefined>
-rollAppearance(): { seed: string; directives: string[] }             // 🆕 crypto-seed + mulberry32
-collectAppearanceConstraints(characterIdea?, unitDesc?): string[]    // 🆕 только явные факты внешности
-speciesTraitsFromCanon(canon?): string                               // 🆕 кламп anatomy под raceTraits
+rollAppearance(race?, universeKey?): { seed; directives; expressionKey }   // 🆕 видовые/вселенские пулы
+collectAppearanceConstraints(characterIdea?, unitDesc?): string[]    // только явные факты внешности
+speciesTraitsFromCanon(canon?): string                               // кламп anatomy под raceTraits
+attachAppearanceDossiers(characters, ctx /* + universe? */): Promise<number>
+// 🆕 server/ai/gen-race-dossier.ts
+genRaceDossier({ race, worldName?, worldDescription?, tone?, universe? }): Promise<RaceDossier>
+ensureRaceDossier({ gameNid, race, worldName?, worldDescription?, tone?, targetLanguage?, force?, universe? })
+: Promise<RaceDossierEntry | null>
 // Character (финальный)
 interface Character {
 characterIdea: CharacterIdea;
 unitData: UnitData;
 portraitMetadata: PortraitMetadata;
-introducedInChapter?: number;
+introducedInChapter?: number;       // 🆕 есть и на сервере (пишет mergeCharacters), не только на клиенте
 characterIdea_translated?: Partial<CharacterIdea>;
 characterIdea_translated_lang?: string;
 appearanceDossier?: AppearanceDossier;
@@ -275,7 +376,7 @@ interface Game {
 nid: string; title: string; originalTitle?: string; directory: string;
 description: string; narrativeOverview?: string; tone: string;
 chapters: Chapter[]; characters: Character[]; usedPortraits: string[];
-worldSummary?: WorldSummary;
+worldSummary?: WorldSummary;        // 🆕 включая universe
 initialGameIdea?: InitialGameIdea;
 deadCharacters?: DeadCharacterRecord[];
 previousChapterMusic?: string[][];
@@ -290,8 +391,8 @@ firstSeenAs?: FirstSeenAs; affinity?: string; classDirection?: string;
 physicalDescription?: string; inGameDescription?: string; deathQuote?: string;
 [key: string]: any;
 }
-// client: 🆕 AppearanceDossier зеркалит серверный (race/raceTraits/expression опциональны —
-// у старых досье их нет); интерфейс RaceDossier с клиента УДАЛЁН в волне 13.
+// client: 🆕 AppearanceDossier зеркалит серверный v20.3 (race/raceTraits/expression опциональны —
+// у старых досье их нет); интерфейс RaceDossier с клиента УДАЛЁН.
 // client: AppearanceEntry в CharactersPanel = { dossier, translated }
 // client: tolerant DeadCharacterRecord
 interface DeadCharacterRecord {

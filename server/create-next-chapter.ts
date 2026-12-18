@@ -14,6 +14,7 @@ import writeStubChapter from "@/game-engine-io/write-chapter/write-stub-chapter.
 import runGame from "@/run-game.ts";
 import { getCurrentLogger, setCurrentLogger } from "@/lib/current-logger.ts";
 import { Character } from "@/types/character/character.ts";
+import { resolveUniverse, universeLabel } from "@/ai/universe-canon.ts";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -267,6 +268,24 @@ export async function createNextChapter(params: {
 
     chapterGenerationProgress.set(gameNid, { step: 1, message: UI_STEP_MESSAGES[1] });
 
+    // 🆕 КАНОН ВСЕЛЕННОЙ: явное поле → детект по концепту/миру/тону.
+    // Старые игры получают вселенную здесь же (без LLM) и она сразу персистится,
+    // чтобы её видели и драфтер главы, и ролл внешности, и UI.
+    const universeCanon = resolveUniverse(
+      game.worldSummary?.universe,
+      game.narrativeOverview,
+      game.worldSummary?.worldName,
+      game.worldSummary?.description,
+      game.tone,
+    );
+    if (game.worldSummary && universeCanon && !game.worldSummary.universe) {
+      game.worldSummary = { ...game.worldSummary, universe: universeCanon.label };
+      insertGame(game);
+      logger.info("Universe canon backfilled for game", {
+        gameNid, universe: universeCanon.label,
+      });
+    }
+
     const isPrologue = game.chapters.length === 0;
     const chapterNumber = game.chapters.length;
 
@@ -343,9 +362,10 @@ export async function createNextChapter(params: {
         stopHeartbeat();
 
         // 🆕 Подробные AI-досье внешности новых персонажей (display-only).
-        // 🆕 gameNid протянут: attachAppearanceDossiers сразу генерирует и
-        // видовые каноны рас (один LLM-вызов на расу, кэш data/race-dossiers),
-        // поэтому блок RACE есть в промпте уже на этапе главы.
+        // gameNid протянут: attachAppearanceDossiers сразу генерирует и
+        // видовые каноны рас (один LLM-вызов на расу, кэш data/race-dossiers).
+        // 🆕 universe протянут явно: биология вида, материалы и снаряга обязаны
+        // быть франшизными, а не «выжить» в обрезке описания мира.
         try {
           chapterGenerationProgress.set(gameNid, {
             step: 16,
@@ -357,6 +377,7 @@ export async function createNextChapter(params: {
             tone: game.tone,
             targetLanguage,
             gameNid,
+            universe: universeCanon?.label,
           });
         } catch (err) {
           logger.error("Appearance dossier generation failed — continuing without dossiers", {
@@ -460,7 +481,7 @@ export async function createNextChapter(params: {
   } catch (error) {
     stopHeartbeat();
     const message = error instanceof Error ? error.message : String(error);
-    logger.error("Error in createNextChapter", { error: message });
+    logger.error("Error in createNextChapter", { error: message, universe: undefined });
 
     chapterGenerationProgress.set(gameNid, {
       step: -1,

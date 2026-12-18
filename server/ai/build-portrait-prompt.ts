@@ -1,222 +1,261 @@
 import type { AppearanceDossier } from "@/ai/types/appearance-dossier.ts";
-
+import {
+  alignBuildToSpecies,
+  EXPRESSION_LIBRARY,
+  eyeSettingFallbackFor,
+  hasPermanentTusks,
+  isMonsterFamily,
+  raceFamilyOf,
+  renderExpressionBlock,
+  resolveExpressionKey,
+  skinExclusionsFor,
+  skinFallbackFor,
+  speciesUndertoneFor,
+  type RaceFamily,
+} from "@/ai/portrait-expression-library.ts";
 // ============================================================================
-// 🆕 Волна 13: ДЕТЕРМИНИРОВАННАЯ сборка портретного промпта. БЕЗ LLM.
+// 🆕 v20.3: ДЕТЕРМИНИРОВАННАЯ сборка портретного промпта. БЕЗ LLM.
 //
-// Формат: ОДНА СТРОКА сплошного текста, без блоков, лейблов и переводов строк.
-// Порядок смысловых групп прежний (стиль → грид → кадрирование → субъект →
-// раса → кожа → волосы → одежда → свет → тональный бюджет → палитра → фон →
-// clean), но всё склеено через "; " в один абзац — генератор читает его как
-// связное описание, а не как техспеку с заголовками.
+// Блочный формат: opening → LIGHTING → EYES → EXPRESSION → Subject → SKIN TONE
+// → DETAILS → RENDERING (пустая строка между блоками).
 //
-// Видового канона расы больше нет: раса/анатомия берутся из самого досье
-// (случайный ролл), кэш data/race-dossiers не читается.
+// FIXED во всех промптах: SNES-сетка + ordered dithering; плоский фронтальный
+// свет и фон ровно RGB(128,160,128)/#80A080; залоченные глаза (тёмный круг,
+// ~1/6 ширины лица, нейтральная форма); aliased edges, no AA, NO ink outlines,
+// строго 14 цветов, читаемость 64x64, tight head-and-shoulders, 3/4 RIGHT,
+// gaze LEFT, 4:3 1K; NOTHING BUT THE BUST — никаких предметов и рук в кадре.
 //
-// Переполнение лечится бюджетом по весам (SUBJECT > SKIN > RACE > WEAR > HAIR,
-// PALETTE не режется) — фикс-канон никогда не урезается. Финальная страховка:
-// снятие наименее весомых групп + схлопывание всех пробелов в один.
+// CHARACTER: настроение/место тени, посадка глаз + gaze, EXPRESSION из
+// библиотеки, Subject / SKIN TONE / DETAILS, строка палитры (6–8 muted тонов).
 //
-// Промпт используется И для генерации, И для Copy prompt — одна строка
-// appearanceDossier.portraitPrompt, пересобирается при каждом чтении досье.
+// ГИГИЕНА: дедуп клауз face × raceTraits × build; видовая МАССА снимается при
+// индивидуальном build, видовой РАЗМЕР сохраняется; мелкий народец не получает
+// шею быка; база кожи и undertones вида не теряются; клыки — анатомия;
+// имена тонов из таблицы цветов.
+// 🆕 фикс-правило меток не дублируется даже без союза «as» («…, bold wide pixel
+// cluster»); броня/флак важнее лямки в garmentHint; шумовые хвосты («visible»)
+// снимаются с клауз лица.
 // ============================================================================
-
 export interface PortraitPromptContext {
   tone?: string;
   worldName?: string;
-  /** Описание мира — fallback-источник стилистики, если tone молчит. */
   worldDescription?: string;
-  /** Жёсткий потолок длины промпта (символов). */
   maxChars?: number;
-  /** @deprecated принимается для совместимости вызовов, ни на что не влияет. */
+  age?: string;
+  gender?: string;
+  /** @deprecated класс/роль в промпт не попадают. */
+  role?: string;
+  /** @deprecated класс/роль в промпт не попадают. */
+  klass?: string;
+  /** @deprecated совместимость вызовов. */
   gameNid?: string;
-  /** Явное имя расы (иначе dossier.race). */
   race?: string;
-  /** @deprecated видового канона расы больше нет — значение игнорируется. */
+  /** @deprecated видового канона расы в сборщике нет. */
   raceDossier?: unknown;
 }
 
-export const PORTRAIT_PROMPT_MAX_CHARS = 3200;
-
-/** Фон-ключ генерации = точный движковый COLORKEY (RGB 128,160,128). */
+export const PORTRAIT_PROMPT_MAX_CHARS = 6400;
 export const GENERATION_KEY_HEX = "#80A080";
-
-/** Геометрия канона — экспортируется для UI/диагностики. */
+/** Игровой кадр библиотеки (bake). */
 export const PORTRAIT_ART_W = 96;
 export const PORTRAIT_ART_H = 80;
+/** Канвас генерации v20.3: 4:3, 1K. */
+export const PORTRAIT_GEN_W = 1024;
+export const PORTRAIT_GEN_H = 768;
+/** @deprecated алиасы под старое имя. */
+export const PORTRAIT_CANVAS_W = PORTRAIT_GEN_W;
+export const PORTRAIT_CANVAS_H = PORTRAIT_GEN_H;
+/** @deprecated сетка задаётся словами, не целочисленным апскейлом. */
 export const PORTRAIT_UPSCALE = 16;
-export const PORTRAIT_CANVAS_W = 1536;
-export const PORTRAIT_CANVAS_H = 1280;
 
 // ============================================================================
-// Арт-направление из стилистики истории. Порядок бакетов = приоритет
-// (comedic раньше grimdark). Сначала tone, затем worldName + worldDescription.
-// Бакет задаёт строку стиля, СВЕТ, ТОНАЛЬНЫЙ БЮДЖЕТ и чернильный тон палитры.
+// FIXED-блоки. НЕ ТРОГАТЬ.
 // ============================================================================
-interface StyleBucket {
+const OPENING_SPEC =
+  "Authentic 16-bit SNES-era pixel art game sprite portrait extracted from a dark grim 1995 tactical RPG cartridge " +
+  "and upscaled — visible chunky pixel grid, hard square pixels, classic ordered dithering patterns. " +
+  "NOT a modern illustration, NOT smooth digital painting.";
+
+const LIGHTING_HEAD =
+  "LIGHTING: flat even frontal lighting across the entire face and figure — NO deep black shadow zones, " +
+  "NO chiaroscuro, NO dark swallowed areas. The whole character is clearly and evenly lit so every feature is " +
+  "fully visible. Only minimal soft shading under ";
+
+const LIGHTING_TAIL =
+  " to keep volume. Background is flat uniform sage-green, exactly RGB (128, 160, 128) / #80A080, " +
+  "clean and solid, no gradient, no texture.";
+
+const EYES_HEAD =
+  "EYES — ABSOLUTE TOP PRIORITY, SIZE AND SHAPE BOTH LOCKED: each eye is ONE SOLID DARK ROUND MASS in a single " +
+  "flat near-black color — a plain dark circle, nothing inside it. NO white highlight block, NO glint, NO sparkle, " +
+  "NO reflection of any kind — the eye is completely uniform dark fill, edge to edge. NOT a white sclera with a dark " +
+  "lid on top. EYE SIZE IS STRICTLY MODERATE: each eye roughly one-sixth of the face width";
+
+const EYES_TAIL =
+  ", normal adult anime proportions like Der Langrisser or Front Mission — STRICTLY FORBIDDEN: oversized bug eyes, " +
+  "giant cartoon eyes covering half the face, chibi eyes, huge dilated pupils, eyes bigger than the mouth is wide. " +
+  "Equally FORBIDDEN: narrowed eyes, squinting, half-lowered eyelids, eye slits, thin eye lines, angular eye shape, " +
+  "pointed corners, downward-slanting upper lids, almond or cat-eye shape. Eye outline is round and soft-curved, " +
+  "eye shape always neutral — ALL expression comes ONLY from brows and mouth, NEVER from eye shape. NO iris detail, " +
+  "NO pupil dot, NO eyelash lines, NO white sclera dominance, NO white pixels inside the eye. " +
+  "The plain dark round eyes ";
+
+const RENDERING_HEAD =
+  "RENDERING: hard aliased stair-stepped edges, no anti-aliasing, no black ink outlines — forms defined by " +
+  "color-block contrast. Oversized bold simple shapes with maximum contrast between adjacent zones, readable at " +
+  "64x64 downscale. Strictly 14 colors anchored in ";
+
+const RENDERING_MID =
+  ", plus the fixed sage-green background RGB (128, 160, 128). Colors muted and CRT-era, NOT vibrant. " +
+  "TIGHT HEAD-AND-SHOULDERS CLOSE-UP: the head fills most of the frame, only the top of the shoulders and ";
+
+const RENDERING_VIEW =
+  " visible at the bottom edge, cropped close like a classic RPG dialogue portrait. Three-quarter view rotated so " +
+  "the character's RIGHT side of the face turns toward the viewer and the gaze points toward the LEFT edge of the " +
+  "image — the left side of the face partially turned away, right cheekbone and right profile clearly visible";
+
+const RENDERING_TAIL =
+  ". NOTHING BUT THE BUST: no weapons, no blades, no staves, no clubs, no tools, no bags, no pouches, no cups, " +
+  "no banners, no shields, no instruments, no hands or fingers anywhere in the frame — nothing held, nothing " +
+  "resting over a shoulder, nothing poking in at the corners; only the head, neck, shoulders and the top of the " +
+  "garment. Strong readable silhouette. Aspect ratio 4:3, 1K resolution. " +
+  "Clean unmarked image — no text, letters, signature, logo or border.";
+
+const FACE_DESIGN_REF = "JRPG-anime face design like Der Langrisser or Front Mission";
+
+const MARKS_RULE =
+  " — all marks sit on the RIGHT cheek and temple (the side facing the viewer), clear of the eyes, " +
+  "drawn as bold wide pixel clusters, not scattered single dots.";
+
+// ============================================================================
+// Палитра-флавор из стилистики истории (только имена тонов добора).
+// ============================================================================
+interface PaletteFlavor {
   test: RegExp;
-  style: string;
-  light: string;
-  shading: string;
-  ink: string;
-  inkName: string;
+  name: string;
+  entries: Array<{ hex: string; name: string }>;
 }
 
-const STYLE_BUCKETS: StyleBucket[] = [
+const PALETTE_FLAVORS: PaletteFlavor[] = [
   {
-    test: /comed|humor|funny|silly|absurd|whimsical|light-?hearted|playful|satir|parod|cartoon/i,
-    style:
-      "Playful comedic pixel art bust portrait, chunky hand-placed pixel clusters, clean cel shading, bold cheerful saturated palette with warm cream accents, bright mid-value key.",
-    light:
-      "soft broad key from upper left, generous wrap-around fill, light shadow on the right cheek, crisp warm rim light along the left contour, overall bright mid-value exposure",
-    shading:
-      "14-20 tones total, 3-5 tones per material, clean cluster shading with hard pixel edges, thin dark outline around silhouette and features, never thick comic ink lines",
-    ink: "#2A2233",
-    inkName: "ink violet",
+    test: /comed|humor|funny|silly|absurd|whimsical|light-?hearted|playful|satir|parod/i,
+    name: "storybook",
+    entries: [
+      { hex: "#C6B48C", name: "warm beige" },
+      { hex: "#9A7A44", name: "ochre" },
+      { hex: "#5E4A2E", name: "moldy brown" },
+      { hex: "#2E6A6A", name: "muted teal" },
+    ],
   },
   {
     test: /grim\s?dark|dark fantasy|brutal|gritty|horror|gothic|plague|undead|demonic|apocalyp|dystopi|bleak|war-?torn|warhammer|40k|waaagh|armageddon/i,
-    style:
-      "Grimdark gritty pixel art bust portrait, dense hand-placed pixel clusters, muddy desaturated shading, low-saturation grim palette with warm amber-orange smudge accents, dark mid-value key.",
-    light:
-      "single hard key from upper left, strong chiaroscuro, near-black shadow on the right half of face, dim amber rim light along the left contour, overall dark mid-value exposure",
-    shading:
-      "24-32 tones total, 6-8 tones per material, grainy cluster shading with hard pixel edges and many midtones, thin partially broken dark outline around silhouette and features, never thick comic ink lines",
-    ink: "#23281E",
-    inkName: "near-black",
+    name: "grimdark",
+    entries: [
+      { hex: "#6E8550", name: "moss green" },
+      { hex: "#46563A", name: "deep olive" },
+      { hex: "#8C4A2A", name: "rust brown" },
+      { hex: "#55606B", name: "iron grey" },
+      { hex: "#2E3230", name: "dark charcoal" },
+    ],
   },
   {
     test: /sci-?fi|cyber|neon|android|robot|mech\b|starship|galactic|futur|space opera/i,
-    style:
-      "Retro sci-fi pixel art bust portrait, dense hand-placed pixel clusters, clean metallic shading, cool low-saturation palette with cyan neon accents, mid-value key.",
-    light:
-      "single hard key from upper left, cool falloff, deep blue-black shadow on the right half of face, cyan rim light along the left contour, overall mid-value exposure",
-    shading:
-      "20-28 tones total, 5-7 tones per material, crisp cluster shading with hard pixel edges and clean midtones, thin dark outline around silhouette and features, never thick comic ink lines",
-    ink: "#141A22",
-    inkName: "near-black blue",
+    name: "retro sci-fi",
+    entries: [
+      { hex: "#4A5560", name: "cold slate" },
+      { hex: "#6E7A85", name: "steel grey" },
+      { hex: "#3E8E9A", name: "muted cyan" },
+      { hex: "#22334E", name: "navy shadow" },
+    ],
   },
   {
     test: /noir|detective|crime|mystery/i,
-    style:
-      "Moody noir pixel art bust portrait, dense hand-placed pixel clusters, smoky desaturated shading, restrained grey palette with one warm lamp accent, dark low key.",
-    light:
-      "single hard key from upper left, harsh chiaroscuro, near-black shadow across the right half of face, thin pale rim light along the left contour, low-key exposure",
-    shading:
-      "18-26 tones total, 5-7 tones per material, smoky cluster shading with hard pixel edges, thin partially broken dark outline around silhouette and features, never thick comic ink lines",
-    ink: "#191919",
-    inkName: "near-black",
+    name: "noir",
+    entries: [
+      { hex: "#7A7A76", name: "ash grey" },
+      { hex: "#4A5560", name: "slate" },
+      { hex: "#8A6A3A", name: "dull bronze" },
+      { hex: "#26262A", name: "soot black" },
+    ],
   },
   {
     test: /cozy|pastoral|slice of life|gentle|peaceful|storybook|fairy tale/i,
-    style:
-      "Warm storybook pixel art bust portrait, soft hand-placed pixel clusters, gentle stepped shading, cozy warm palette with honey accents, bright mid-value key.",
-    light:
-      "soft key from upper left, warm bounce fill, gentle shadow on the right cheek, honey rim light along the left contour, overall warm mid-value exposure",
-    shading:
-      "16-24 tones total, 4-6 tones per material, soft cluster shading with hard pixel edges, thin warm dark outline around silhouette and features, never thick comic ink lines",
-    ink: "#3A2E28",
-    inkName: "warm near-black",
+    name: "cozy",
+    entries: [
+      { hex: "#C8A24A", name: "honey gold" },
+      { hex: "#A98457", name: "warm tan" },
+      { hex: "#6B4E30", name: "leather brown" },
+      { hex: "#5A6B3C", name: "olive green" },
+    ],
   },
   {
     test: /epic|heroic|mythic|legend|saga|high fantasy|grand|noble/i,
-    style:
-      "Classic heroic fantasy pixel art bust portrait, dense hand-placed pixel clusters, rich painterly shading, noble warm palette with gold accents, mid-value key.",
-    light:
-      "single key from upper left, strong falloff, deep shadow on the right half of face, warm gold rim light along the left contour, overall mid-value exposure",
-    shading:
-      "22-30 tones total, 6-8 tones per material, rich cluster shading with hard pixel edges and many midtones, thin dark outline around silhouette and features, never thick comic ink lines",
-    ink: "#241C18",
-    inkName: "near-black umber",
+    name: "heroic",
+    entries: [
+      { hex: "#C8A24A", name: "pale gold" },
+      { hex: "#8E2F2A", name: "red ochre" },
+      { hex: "#5E4A2E", name: "umber brown" },
+      { hex: "#46563A", name: "deep olive" },
+    ],
   },
 ];
 
-const DEFAULT_BUCKET: StyleBucket = {
+const DEFAULT_FLAVOR: PaletteFlavor = {
   test: /.^/,
-  style:
-    "Classic 16-bit fantasy JRPG pixel art bust portrait, hand-placed pixel clusters, clean stepped shading, balanced rich palette, mid-value key.",
-  light:
-    "single key from upper left, moderate falloff, clear shadow on the right half of face, subtle warm rim light along the left contour, overall mid-value exposure",
-  shading:
-    "18-26 tones total, 5-7 tones per material, cluster shading with hard pixel edges and readable midtones, thin dark outline around silhouette and features, never thick comic ink lines",
-  ink: "#221E1A",
-  inkName: "near-black",
+  name: "classic 16-bit",
+  entries: [
+    { hex: "#5E4A2E", name: "moldy brown" },
+    { hex: "#9A7A44", name: "ochre" },
+    { hex: "#6E8550", name: "moss green" },
+    { hex: "#8A8A82", name: "ash grey" },
+  ],
 };
 
 // ============================================================================
-// Фикс-канон одной строкой (без лейблов GRID:/FRAMING:/BG:).
-// ============================================================================
-const GRID_SPEC =
-  "6:5 landscape 1536x1280 canvas holding a 96x80 pixel sprite upscaled x16 nearest-neighbor on one global aligned grid, " +
-  "every art pixel one solid flat 16x16 block of a single color, hard stair-step edges, crisp blocky pixels only, " +
-  "no anti-aliasing, blur, gradients or dithering";
-
-const FRAME_SPEC =
-  "extreme close-up bust filling the whole frame, head centered horizontally at cols 24-72 with hair touching row 0, " +
-  "head about 62 of 80 rows tall, face about 46 cols wide, each eye about 9 cols at row 36, chin at row 60, neck rows 60-64, " +
-  "shoulder mass starting at row 64 and spanning every column from 0 to 95 down to row 79 so column 0 and column 95 both carry " +
-  "shoulder pixels and the entire bottom edge is chest and shoulders with zero background below row 64 on either side, " +
-  "flat background surviving only in the two upper corners beside the hair, crop showing head neck and shoulders only";
-
-const BG_SPEC =
-  "background is one flat solid sage #80A080 (128,160,128) filling every background pixel edge to edge, perfectly uniform and clean, " +
-  "all figure tones darker and more saturated than it";
-
-const CLEAN_SPEC = "clean unmarked image, no text, letters, signature, logo or border";
-
-/** Поза — часть канона, LLM её не назначает. */
-const POSE_SPEC = "3/4 turn left, head slightly tilted, eyes wide open staring at the viewer, mouth shut";
-
-/** Метки рисуются пятнами-кластерами, а не одиночными пикселями. */
-const MARKS_HINT = "painted in small clusters, not scattered single dots";
-
-/** Клаузы про окружение/фон — противоречат плоскому chroma-key. */
-const BAD_CLAUSE = /backdrop|background|behind (him|her|them)|scenery|ambient light/i;
-/** Объяснительный флуд, не влияющий на картинку. */
-const FLUFF_CLAUSE = /^(no |not |rather than|typical of|emphasizing|indicating|suggesting|convey|despite|just |only )/i;
-/** Висящий хвост обрезанной фразы. */
-const TAIL_PHRASE = /\s+(with|without|like|of|in|on|at|from|that|which|and|but|or|to|for|by|as)\b[^,;]*$/i;
-const STOP_TAIL = /[\s,;:.]*\b(with|and|or|of|in|on|at|to|like|that|which|but|from|for|by|as|his|her|its|their|a|an|the)\b[\s,;:.]*$/i;
-
-// ============================================================================
-// ПАЛИТРА: имена цветов → hex + защита от фонового ключа.
+// Палитра: 6–8 именованных muted CRT-тонов + защита от фонового ключа.
 // ============================================================================
 interface RGB { r: number; g: number; b: number }
 interface PalEntry { hex: string; name: string }
 
 const BG_RGB: RGB = { r: 128, g: 160, b: 128 };
 const BG_SAFE_DIST = 46;
+const PALETTE_MIN = 6;
+const PALETTE_MAX = 8;
+const PALETTE_TARGET = 7;
+const PALETTE_DEDUP = 22;
+const CRT_MAX_SAT = 0.42;
 
 const COLOR_NAMES: Record<string, string> = {
   "moss": "#6E8550", "moss green": "#6E8550", "muted moss": "#6E8550",
   "olive": "#46563A", "deep olive": "#46563A", "olive green": "#5A6B3C",
-  "green": "#4F7038", "sickly green": "#5C7040", "fungus green": "#55703C",
-  "grey green": "#7C8A6A", "gray green": "#7C8A6A", "pale green": "#93A57C",
-  "brown green": "#3B4630", "amber": "#C98A3A", "dull amber": "#C98A3A",
-  "amber yellow": "#D2A03C", "yellow": "#C9A227", "ochre": "#9A7A44",
-  "gold": "#C8A24A", "rust": "#8C4A2A", "orange": "#C2703A",
+  "olive drab": "#46563A", "green": "#4F7038", "sickly green": "#5C7040",
+  "fungus green": "#55703C", "grey green": "#7C8A6A", "gray green": "#7C8A6A",
+  "pale green": "#93A57C", "brown green": "#3B4630", "swamp green": "#4A5A34",
+  "amber": "#C98A3A", "dull amber": "#C98A3A", "amber yellow": "#D2A03C",
+  "yellow": "#C9A227", "sour yellow": "#B8A03C", "ochre": "#9A7A44",
+  "red ochre": "#8E3F2A", "gold": "#C8A24A", "pale gold": "#C8A850",
+  "rust": "#8C4A2A", "rust orange": "#B0603A", "orange": "#C2703A",
   "brown": "#5E4A2E", "moldy brown": "#5E4A2E", "muddy brown": "#4E3D28",
-  "leather": "#6B4E30", "tan": "#A98457", "bone": "#D8CDB0", "ivory": "#DCD3BC",
-  "cream": "#E2D6B8", "beige": "#C6B48C",
-  "black": "#1A1A18", "near black": "#23281E", "charcoal": "#2E3230",
-  "soot": "#26262A", "ink": "#1E1E22",
-  "grey": "#7A7A76", "gray": "#7A7A76", "ash": "#8A8A82", "ash grey": "#8A8A82",
-  "slate": "#4A5560", "steel": "#6E7A85", "iron": "#55606B", "gunmetal": "#3E464E",
-  "silver": "#B4BCC4", "copper": "#A85E32", "bronze": "#8A6A3A", "brass": "#B08D3E",
-  "red": "#8E2F2A", "blood red": "#7A2320", "crimson": "#8C2233", "scarlet": "#A32A28",
-  "burgundy": "#5A2230", "purple": "#5A3A6E", "violet": "#6A4A80",
-  "blue": "#2F4C74", "navy": "#22334E", "teal": "#2E6A6A", "cyan": "#3E8E9A",
-  "turquoise": "#3E8E8A", "white": "#E8E8E2", "pale": "#D6D6CC",
-  "pink": "#C08090", "skin": "#C09070", "flesh": "#C09070", "sallow": "#B09060",
+  "mud brown": "#6B5D47", "leather": "#6B4E30", "tan": "#A98457",
+  "ragged tan": "#B09A72", "bone": "#D8CDB0", "bone white": "#DCD3BC",
+  "ivory": "#DCD3BC", "ivory tusk white": "#E4DCC6", "cream": "#E2D6B8",
+  "beige": "#C6B48C", "black": "#1A1A18", "near black": "#23281E",
+  "near-black": "#23281E", "charcoal": "#2E3230", "dark charcoal": "#262A28",
+  "soot": "#26262A", "ink": "#1E1E22", "grey": "#7A7A76", "gray": "#7A7A76",
+  "ash": "#8A8A82", "ash grey": "#8A8A82", "slate": "#4A5560",
+  "cold slate": "#4A5560", "steel": "#6E7A85", "iron": "#55606B",
+  "iron grey": "#55606B", "gunmetal": "#3E464E", "silver": "#B4BCC4",
+  "copper": "#A85E32", "tarnished copper": "#96603A", "bronze": "#8A6A3A",
+  "brass": "#B08D3E", "tarnished brass": "#A08442", "red": "#8E2F2A",
+  "blood red": "#7A2320", "blood maroon": "#6E2A2A", "crimson": "#8C2233",
+  "scarlet": "#A32A28", "burgundy": "#5A2230", "purple": "#5A3A6E",
+  "violet": "#6A4A80", "bruise violet": "#5A3A5E", "blue": "#2F4C74",
+  "navy": "#22334E", "slate blue": "#4A5A78", "teal": "#2E6A6A",
+  "cyan": "#3E8E9A", "pale cyan": "#7FA8B8", "turquoise": "#3E8E8A",
+  "white": "#E8E8E2", "pale": "#D6D6CC", "pink": "#C08090",
+  "skin": "#C09070", "flesh": "#C09070", "sallow": "#B09060",
   "pallid": "#C4B49A", "ruddy": "#A86A50",
 };
-
-/** Нейтральный набор добора, если палитра пришла пустой/бедной. */
-const FALLBACK_PALETTE: PalEntry[] = [
-  { hex: "#5E4A2E", name: "moldy brown" },
-  { hex: "#9A7A44", name: "ochre" },
-  { hex: "#C98A3A", name: "dull amber" },
-  { hex: "#8A8A82", name: "ash grey" },
-];
 
 function clean(v: unknown): string {
   return typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
@@ -242,6 +281,38 @@ function lum(c: RGB): number {
   return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
 }
 
+/** CRT-мутинг: насыщенность вниз, значения в средний диапазон. */
+function mutedCrt(hex: string): string {
+  const c = parseHex(hex);
+  if (!c) return hex;
+  const r = c.r / 255, g = c.g / 255, b = c.b / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  let h = 0;
+  let s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  s = Math.min(s, CRT_MAX_SAT);
+  const ll = Math.max(0.10, Math.min(0.84, l));
+  const cc = (1 - Math.abs(2 * ll - 1)) * s;
+  const x = cc * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = ll - cc / 2;
+  let rgb: [number, number, number];
+  if (h < 60) rgb = [cc, x, 0];
+  else if (h < 120) rgb = [x, cc, 0];
+  else if (h < 180) rgb = [0, cc, x];
+  else if (h < 240) rgb = [0, x, cc];
+  else if (h < 300) rgb = [x, 0, cc];
+  else rgb = [cc, 0, x];
+  return toHex({ r: (rgb[0] + m) * 255, g: (rgb[1] + m) * 255, b: (rgb[2] + m) * 255 });
+}
+
 /** Тон не должен совпадать с фоном — иначе кейинг продырявит фигуру. */
 function awayFromKey(hex: string): string {
   let c = parseHex(hex);
@@ -252,19 +323,24 @@ function awayFromKey(hex: string): string {
   return toHex(c);
 }
 
-function hexForName(name: string): string | null {
-  const n = name.toLowerCase().replace(/[^a-z0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
+/** Имя тона = ключ таблицы цветов, а не обрывок фразы из skin/clothing. */
+function matchColorName(text: string): { hex: string; name: string } | null {
+  const n = text.toLowerCase().replace(/[^a-z0-9\s-]/g, " ").replace(/\s+/g, " ").trim();
   if (!n) return null;
-  if (COLOR_NAMES[n]) return COLOR_NAMES[n];
+  if (COLOR_NAMES[n]) return { hex: COLOR_NAMES[n], name: n };
   let bestKey = "";
   let bestHex: string | null = null;
   for (const [k, v] of Object.entries(COLOR_NAMES)) {
     if (n.includes(k) && k.length > bestKey.length) { bestKey = k; bestHex = v; }
   }
-  return bestHex;
+  return bestHex ? { hex: bestHex, name: bestKey } : null;
 }
 
-/** Парсит "#RRGGBB name" и/или просто имена цветов (из palette/skin/hair/wear). */
+function shortColorName(raw: string): string {
+  const words = raw.toLowerCase().replace(/[^a-z0-9\s-]/g, " ").replace(/\s+/g, " ").trim().split(" ");
+  return words.slice(0, 3).join(" ") || "tone";
+}
+
 function paletteEntries(text: unknown): PalEntry[] {
   const s = clean(text);
   if (!s) return [];
@@ -273,20 +349,30 @@ function paletteEntries(text: unknown): PalEntry[] {
     const p = part.trim();
     if (!p) continue;
     const m = /#([0-9a-fA-F]{6})/.exec(p);
-    const name = p.replace(/#[0-9a-fA-F]{6}/g, "").replace(/^[\s:–—-]+/, "").replace(/[\s.]+$/, "").trim();
     if (m) {
-      out.push({ hex: `#${m[1].toUpperCase()}`, name: (name || "tone").toLowerCase() });
+      const raw = p.replace(/#[0-9a-fA-F]{6}/g, "").replace(/^[\s:–—-]+/, "").replace(/[\s.]+$/, "").trim();
+      out.push({ hex: `#${m[1].toUpperCase()}`, name: shortColorName(raw || "tone") });
       continue;
     }
-    const hex = hexForName(p);
-    if (hex) out.push({ hex, name: name.toLowerCase() || p.toLowerCase() });
+    const hit = matchColorName(p);
+    if (hit) out.push({ hex: hit.hex, name: hit.name });
   }
   return out;
 }
 
+function deriveFlavor(ctx: PortraitPromptContext): PaletteFlavor {
+  const tone = clean(ctx.tone);
+  if (tone) for (const f of PALETTE_FLAVORS) if (f.test.test(tone)) return f;
+  const world = `${clean(ctx.worldName)} ${clean(ctx.worldDescription)}`.trim().slice(0, 2000);
+  if (world) for (const f of PALETTE_FLAVORS) if (f.test.test(world)) return f;
+  return DEFAULT_FLAVOR;
+}
+
+/** 6–8 muted тонов; обязательны near-black (глаза) и ivory при зубах/клыках. */
 function buildPaletteLine(
   dossier: Partial<AppearanceDossier>,
-  bucket: StyleBucket,
+  flavor: PaletteFlavor,
+  needLight: boolean,
 ): string {
   const pool: PalEntry[] = [
     ...paletteEntries(dossier.palette),
@@ -294,74 +380,107 @@ function buildPaletteLine(
     ...paletteEntries(dossier.clothing),
     ...paletteEntries(dossier.hair),
   ];
-
   const picked: PalEntry[] = [];
-  const push = (e: PalEntry) => {
-    const hex = awayFromKey(e.hex);
+  const push = (e: PalEntry, cap = PALETTE_TARGET): boolean => {
+    const hex = awayFromKey(mutedCrt(e.hex));
     const rgb = parseHex(hex);
-    if (!rgb) return;
-    if (picked.some((p) => chanDist(parseHex(p.hex)!, rgb) < 14)) return;
-    if (picked.length >= 6) return;
+    if (!rgb) return false;
+    if (picked.some((p) => chanDist(parseHex(p.hex)!, rgb) < PALETTE_DEDUP)) return false;
+    if (picked.length >= cap) return false;
     picked.push({ hex, name: e.name || "tone" });
+    return true;
   };
   for (const e of pool) push(e);
-  for (const e of FALLBACK_PALETTE) { if (picked.length >= 4) break; push(e); }
-
-  // Обязательный чернильный тон — иначе контур рисовать нечем.
-  if (!picked.some((p) => lum(parseHex(p.hex)!) < 0.17)) {
-    if (picked.length >= 6) picked.pop();
-    picked.push({ hex: awayFromKey(bucket.ink), name: bucket.inkName });
+  for (const e of flavor.entries) {
+    if (picked.length >= PALETTE_MIN) break;
+    push(e);
   }
-
+  if (!picked.some((p) => lum(parseHex(p.hex)!) < 0.17)) {
+    if (picked.length >= PALETTE_MAX) picked.pop();
+    push({ hex: "#23281E", name: "near-black" }, PALETTE_MAX);
+  }
+  if (needLight && !picked.some((p) => lum(parseHex(p.hex)!) > 0.72)) {
+    if (picked.length >= PALETTE_MAX) picked.pop();
+    push({ hex: "#E4DCC6", name: "ivory tusk white" }, PALETTE_MAX);
+  }
   return picked.map((p) => `${p.hex} ${p.name}`).join(", ");
 }
 
 // ============================================================================
-// Сборка клауз. label — только внутренний приоритет, в промпт НЕ попадает;
-// lead — короткая связка естественного языка ("skin ", "wearing ", …).
+// Клаузы досье + фильтры противоречий фикс-канону.
 // ============================================================================
-interface Item {
-  label: string;
-  lead: string;
-  clauses: string[];
-  weight: number;
-  floor: number;
-  budget: number;
-}
+const BAD_CLAUSE = /backdrop|background|behind (him|her|them)|scenery|ambient light|chiaroscuro|rim light|key light/i;
+const FLUFF_CLAUSE = /^(no |not |rather than|typical of|emphasizing|indicating|suggesting|convey|despite|just |only )/i;
+const NON_VISUAL = /smell|scent|odour|odor|sound|voice|laugh|aura|reputation|serves|tracks|collects|measures|currency/i;
+const GLOW_CLAUSE = /glow|biolumines|luminous|emit|radiant|shining|inner light/i;
+const EYE_EMOTION = /\beyes?\b/i;
+const EYE_EMOTION_BAD = /crinkl|smil|narrow|squint|glow|burn|wide|twinkl|sparkl|iris|pupil|amber|gold|violet|blue|grey|gray/i;
 
-function deriveBucket(ctx: PortraitPromptContext): StyleBucket {
-  const tone = clean(ctx.tone);
-  if (tone) {
-    for (const b of STYLE_BUCKETS) if (b.test.test(tone)) return b;
-  }
-  const world = `${clean(ctx.worldName)} ${clean(ctx.worldDescription)}`.trim().slice(0, 2000);
-  if (world) {
-    for (const b of STYLE_BUCKETS) if (b.test.test(world)) return b;
-  }
-  return DEFAULT_BUCKET;
+const TAIL_PHRASE = /\s+(with|without|like|of|in|on|at|from|that|which|and|but|or|to|for|by|as)\b[^,;]*$/i;
+const STOP_TAIL = /[\s,;:.]*\b(with|and|or|of|in|on|at|to|like|that|which|but|from|for|by|as|his|her|its|their|a|an|the)\b[\s,;:.]*$/i;
+
+/** 🆕 Шумовые хвосты клауз («jagged tusks visible»). */
+const NOISE_TAIL = /\s+(visible|showing|present|noticeable|apparent)$/i;
+
+/** Предметы, которых в кадре быть не должно (головной убор сюда НЕ входит). */
+const PROP_WORDS =
+  "club|cudgel|bludgeon|stick|sticks|staves|staff|blade|blades|sword|swords|axe|axes|spear|lance|pike|" +
+  "bow|crossbow|dagger|knife|knives|gun|rifle|pistol|flamer|tank|tanks|pouch|pouches|bag|bags|satchel|" +
+  "backpack|cup|mug|bottle|flask|lantern|torch|banner|flag|shield|shields|tool|tools|tally|coin|coins|" +
+  "trinket|trinkets|amulet|pendant|necklace|chain|chains|cane|rod|wand|scroll|book|books|stylus|" +
+  "bandolier|canteen|bucket|jar|trophy|trophies";
+
+const PROP_PHRASE = new RegExp(`\\b(?:[\\w-]+\\s+){0,3}(?:${PROP_WORDS})\\b[^,;.]*`, "gi");
+const DANGLING_LINK = /\s+(with|and|holding|gripping|carrying|armed with|clutching|wielding|plus)\s*(?=[,;.]|$)/gi;
+const LEADING_HOLD = /^(grips?|holds?|carries|carrying|wields?|clutch(?:es|ing)?|armed)\b[\s,;]*/i;
+
+/** Вырезает упоминания предметов, сохраняя остальное описание. */
+export function stripPropPhrases(raw: unknown): string {
+  let s = clean(raw);
+  if (!s) return "";
+  s = s.replace(PROP_PHRASE, "").replace(DANGLING_LINK, "").replace(LEADING_HOLD, "");
+  s = s.replace(/\s*,\s*,/g, ",").replace(/\s*;\s*;/g, ";").replace(/\s{2,}/g, " ");
+  s = s.replace(/^[,;:\s]+/, "").replace(/[,;:\s]+$/, "").trim();
+  return s.length >= 6 ? s : "";
 }
 
 function clausesOf(v: unknown): string[] {
   const s = clean(v);
   if (!s) return [];
   const out: string[] = [];
-  for (const raw of s.split(";")) {
+  for (const raw of s.split(/[;.]/)) {
     const p = raw.trim().replace(/\.+$/, "");
     if (!p) continue;
-    if (BAD_CLAUSE.test(p) || FLUFF_CLAUSE.test(p)) continue;
+    if (BAD_CLAUSE.test(p) || FLUFF_CLAUSE.test(p) || NON_VISUAL.test(p) || GLOW_CLAUSE.test(p)) continue;
+    if (EYE_EMOTION.test(p) && EYE_EMOTION_BAD.test(p)) continue;
     out.push(p);
   }
   return out.length ? out : [s];
 }
 
-function isNone(v: string): boolean {
-  return !v || /^(none|nothing|n\/a|no accessories|no marks( at all)?|—|-)$/i.test(v.trim());
+function dedupeClauses(list: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const c of list) {
+    const t = c.trim();
+    if (!t) continue;
+    const k = t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (!k || seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
 }
 
-function fullLen(it: Item): number {
-  let n = it.lead.length;
-  for (const c of it.clauses) n += c.length + 2;
-  return n;
+/**
+ * Видовая МАССА (шея/плечи/торс) снимается при индивидуальном build,
+ * а видовой РАЗМЕР (stature/height) — сохраняется: он биология, не поза.
+ */
+const SPECIES_MASS_CLAUSE =
+  /\bneck\b|\bshoulders?\b|trapezius|\btorso\b|\bchest\b|\blimbs\b|muscular|barrel|\bmass\b|\bframe\b/i;
+
+function isNone(v: string): boolean {
+  return !v || /^(none|nothing|n\/a|no accessories|no headwear|no marks( at all)?|—|-)$/i.test(v.trim());
 }
 
 function cut(s: string, room: number): string {
@@ -375,139 +494,264 @@ function cut(s: string, room: number): string {
   return t.replace(/[,;:.\s]+$/, "");
 }
 
-function renderItem(it: Item): string {
-  const room = Math.floor(it.budget) - it.lead.length;
-  if (room < 16) return "";
-  let text = "";
-  for (const c of it.clauses) {
-    const cand = text ? `${text}; ${c}` : c;
-    if (cand.length <= room) { text = cand; continue; }
-    const rest = room - (text ? text.length + 2 : 0);
-    if (rest >= 16) {
-      const piece = cut(c, rest);
-      if (piece.length >= 16) text = text ? `${text}; ${piece}` : piece;
-    }
-    break;
-  }
-  if (text.length < 16) return "";
-  return `${it.lead}${text}`.replace(/[,;:.\s]+$/, "");
+function cap(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 }
 
-/** Имя вида: явный ctx → поле досье. Кэш видовых канонов не участвует. */
-function raceLabel(
+// ============================================================================
+// CHARACTER-блоки.
+// ============================================================================
+const EYE_BANNED =
+  /iris|irises|pupil|glint|highlight|sparkle|reflect|sclera|lash|lid|slit|squint|narrow|almond|cat-?eye|amber|hazel|blue|grey|gray|gold|yellow|green|red|violet|brown|black|cyan|milky|bloodshot|glow|luminous|white|colou?r|shape|wide open|bulg|oversized|dilated/i;
+const EYE_ALLOWED = /set|deep|sunken|beneath|under|brow|spacing|close|shallow/i;
+
+/** Из поля eyes остаётся ТОЛЬКО посадка: цвет/форма/эмоция залочены. */
+export function sanitizeEyeSetting(raw: unknown): string {
+  const parts = clean(raw).split(/[,;]/).map((p) => p.trim()).filter(Boolean);
+  const kept: string[] = [];
+  for (const p of parts) {
+    if (EYE_BANNED.test(p)) continue;
+    if (!EYE_ALLOWED.test(p)) continue;
+    const t = p.replace(/^eyes?\s+/i, "").replace(/[.]+$/, "").trim();
+    if (t.length < 4) continue;
+    kept.push(t);
+    if (kept.length >= 2) break;
+  }
+  return kept.join(", ");
+}
+
+/** Посадка не спорит с анатомией: плоская бровь → тяжёлая, если вид даёт её. */
+function alignBrow(setting: string, heavyBrow: boolean): string {
+  if (!heavyBrow) return setting;
+  return setting.replace(/\b(flat|straight|low|thin|subtle)\s+(brow(?:\s+ridge)?)\b/gi, "heavy $2");
+}
+
+function eyeSettingInsert(
   dossier: Partial<AppearanceDossier>,
-  ctx: PortraitPromptContext,
+  family: RaceFamily,
+  heavyBrow: boolean,
 ): string {
+  const raw = sanitizeEyeSetting(dossier.eyes) || eyeSettingFallbackFor(family);
+  if (!raw) return "";
+  return `, ${cut(alignBrow(raw, heavyBrow), 90)}`;
+}
+
+function shadeSpot(dossier: Partial<AppearanceDossier>, family: RaceFamily): string {
+  const wear = clean(dossier.clothing).toLowerCase();
+  const armored = /plate|armou?r|carapace|flak|pauldron|mail|helm|scrap[- ]metal|iron/.test(wear);
+  const heavyBrow = family === "ork" || family === "beast" || family === "goblinoid";
+  return `${heavyBrow ? "the brow ridge" : "the chin"} and inside ${armored ? "armor crevices" : "clothing crevices"}`;
+}
+
+function ageWord(raw?: string): string {
+  const s = (raw ?? "").toLowerCase();
+  if (/child|kid|boy|girl|infant|toddler/.test(s)) return "young";
+  if (/teen|youth|adolescen/.test(s)) return "young";
+  if (/elder|old|senior|ancient|wizened/.test(s)) return "elderly";
+  if (/middle|mature/.test(s)) return "mature";
+  if (/young/.test(s)) return "young";
+  return "adult";
+}
+
+function genderWord(raw?: string): string {
+  const s = (raw ?? "").toLowerCase();
+  if (s.startsWith("f")) return "female";
+  if (s.startsWith("m")) return "male";
+  return "";
+}
+
+function raceLabel(dossier: Partial<AppearanceDossier>, ctx: PortraitPromptContext): string {
   return clean(ctx.race) || clean(dossier.race);
 }
 
-/** Раса = имя вида + видовая анатомия ЭТОГО РОЛЛА (без общего канона). */
-function raceClauses(
+/** Из accessories в кадр попадает ТОЛЬКО то, что надето на голове/ушах. */
+const HEADGEAR_CLAUSE =
+  /\bcap\b|hood|\bhat\b|helmet|\bhelm\b|goggles|bandana|headband|crown|circlet|\bmask\b|earring|ear ring|nose ring|monocle|glasses|visor|turban|head strap|forehead strap|hair ring|ear cuff/i;
+
+function headwearOf(dossier: Partial<AppearanceDossier>): string {
+  for (const p of clausesOf(dossier.accessories)) {
+    if (isNone(p) || !HEADGEAR_CLAUSE.test(p)) continue;
+    const t = stripPropPhrases(p);
+    if (t && !isNone(t)) return t;
+  }
+  return "";
+}
+
+function subjectBlock(
   dossier: Partial<AppearanceDossier>,
   ctx: PortraitPromptContext,
-): string[] {
-  const label = raceLabel(dossier, ctx);
-  const traits = clean(dossier.raceTraits);
-  if (label && traits) return [`${label}, ${traits}`];
-  if (traits) return [traits];
-  if (label) return [label];
-  return [];
+  family: RaceFamily,
+): string {
+  const race = raceLabel(dossier, ctx) || "creature";
+  // Класс/роль в промпт не попадают: только возраст, пол и вид.
+  const identity = [ageWord(ctx.age), genderWord(ctx.gender), race.toLowerCase()].filter(Boolean).join(" ");
+
+  const build = alignBuildToSpecies(clean(dossier.build), family);
+  const faceParts = clausesOf(dossier.face);
+  let traitParts = clausesOf(dossier.raceTraits);
+  if (build) traitParts = traitParts.filter((p) => !SPECIES_MASS_CLAUSE.test(p));
+  const features = dedupeClauses([...faceParts, ...traitParts, ...clausesOf(build)])
+    .map((p) => p.replace(NOISE_TAIL, "").trim())
+    .join(", ");
+  const head = `Subject: ${identity} with ${FACE_DESIGN_REF}${features ? ` — ${features}` : ""}.`;
+
+  const hair = clean(dossier.hair);
+  const wear = stripPropPhrases(clausesOf(dossier.clothing).join(", "));
+  const headwear = headwearOf(dossier);
+  const sentences: string[] = [head];
+  if (hair && !isNone(hair)) sentences.push(`${cap(hair)}.`);
+  if (wear) {
+    const gearTail = headwear ? `, ${headwear}` : "";
+    if (/^a?\s*bare (torso|chest|shoulders?)/i.test(wear)) sentences.push(`${cap(wear)}${gearTail}.`);
+    else sentences.push(`Wearing ${wear}${gearTail}.`);
+  } else if (headwear) {
+    sentences.push(`Wearing ${headwear}.`);
+  }
+  sentences.push(`NOT cute NOT chibi ${isMonsterFamily(family) ? "NOT cartoonish" : "NOT sexualized"}.`);
+  return sentences.join(" ");
+}
+
+/** Обязательный оттенок кожи вида: ролл не может сделать грота румяным. */
+const SPECIES_HUE: Partial<Record<RaceFamily, RegExp>> = {
+  ork: /green|olive|moss|lime|jade|verdant|swamp/i,
+  goblinoid: /green|olive|moss|lime|jade|verdant|swamp|yellow/i,
+  undead: /ashen|ash\b|grey|gray|pallid|cadaver|corpse|violet|desaturat/i,
+  daemon: /red|brick|crimson|maroon|ochre|charcoal|ember/i,
+  construct: /iron|steel|grey|gray|slate|metal|bronze|brass/i,
+};
+
+const HUMAN_TONE_CLAUSE =
+  /ruddy|pink|rosy|\btan\b|tanned|fair\b|pale\b|sallow|complexion|flesh|sun-?burnt|olive-tan|warm .*base|base tone|\bbase\b.*value|value range/i;
+
+function skinBlock(dossier: Partial<AppearanceDossier>, family: RaceFamily): string {
+  const parts = clausesOf(dossier.skin);
+  let text = parts.join(", ");
+  const hue = SPECIES_HUE[family];
+  if (hue && !hue.test(text)) {
+    const base = skinFallbackFor(family).split(",")[0].trim();
+    const kept = parts.filter((p) => !HUMAN_TONE_CLAUSE.test(p));
+    text = dedupeClauses([base, ...kept]).join(", ");
+  }
+  if (!text) text = skinFallbackFor(family);
+  if (!/undertone/i.test(text)) text += `, with ${speciesUndertoneFor(family)}`;
+  return `SKIN TONE: ${text} — ${skinExclusionsFor(family)}.`;
+}
+
+/** Хвост «as bold wide pixel clusters» — снимаем, правило добавим сами. */
+const CLUSTER_TAIL = /\s+(as|in|drawn as|painted as)\s+(?=[^,;]*\b(cluster|dot|block)s?\b)[^,;]*$/i;
+/** 🆕 То же без союза: «…, bold wide pixel cluster» / «…, irregular patches». */
+const CLUSTER_CLAUSE =
+  /[,;]\s*(?:bold\s+|wide\s+|irregular\s+|small\s+|tight\s+|scattered\s+)*(?:pixel\s+)?(?:clusters?|dots?|blocks?|patches)\s*$/i;
+
+/** Метки: только ПРАВАЯ скула/висок, вне глаз, широкими кластерами. */
+function marksText(raw: unknown): string {
+  const kept: string[] = [];
+  for (const p of clausesOf(raw)) {
+    if (isNone(p)) continue;
+    if (/\beye|eyelid|iris|pupil\b/i.test(p)) continue;
+    let t = stripPropPhrases(
+      p.replace(CLUSTER_TAIL, "")
+        .replace(CLUSTER_CLAUSE, "")
+        .replace(/\bleft\b/gi, "right")
+        .replace(/\bbrow\b/gi, "temple")
+        .replace(/\bforehead\b/gi, "temple")
+        .replace(/\bjaw(line)?\b/gi, "cheek")
+        .replace(/\bcheek\b(\s+and\s+\bcheek\b)/gi, "cheek"),
+    );
+    t = t.replace(CLUSTER_CLAUSE, "").replace(/[,;:.\s]+$/, "").trim();
+    if (t.length < 6) continue;
+    kept.push(t.replace(/^(a|an|the)\s+/i, ""));
+    if (kept.length >= 2) break;
+  }
+  return kept.join("; ");
+}
+
+/** DETAILS = только метки. Пропсов в кадре нет вообще. */
+function detailsBlock(dossier: Partial<AppearanceDossier>): string {
+  const marks = marksText(dossier.distinctiveFeatures);
+  return marks
+    ? `DETAILS: ${cap(marks)}${MARKS_RULE}`
+    : "DETAILS: Unmarked skin — no scars, no tattoos, no war paint.";
 }
 
 /**
- * Канонический EN-промпт ОДНОЙ СТРОКОЙ: стиль истории + грид + крупняк +
- * субъект + раса + кожа/волосы/одежда + свет/тона + палитра + фон + clean.
+ * 🆕 Что видно на нижней кромке кадра. Броня/флак важнее лямки: «flak scraps …
+ * frayed straps» — это ворот брони, а не harness.
  */
+function garmentHint(dossier: Partial<AppearanceDossier>): string {
+  const wear = clean(dossier.clothing).toLowerCase();
+  if (/spiked pauldron|spike/.test(wear)) return "spiked pauldron";
+  if (/pauldron|shoulder pad|shoulder plate/.test(wear)) return "pauldron";
+  if (/flak|carapace|plate|armou?r|mail|scrap[- ]metal|iron|steel/.test(wear)) return "armor collar";
+  if (/harness|bandolier|strap|sling/.test(wear)) return "harness strap";
+  if (/bare (torso|chest|shoulders?)|shirtless|naked/.test(wear)) return "bare shoulders";
+  if (/cloak|mantle|cape/.test(wear)) return "cloak edge";
+  if (/robe/.test(wear)) return "robe collar";
+  if (/tunic|jerkin|gambeson|hide/.test(wear)) return "tunic collar";
+  if (/rag|burlap|cloth|canvas/.test(wear)) return "ragged cloth";
+  if (/fur|pelt/.test(wear)) return "fur collar";
+  return "garment collar";
+}
+
+function viewExtra(family: RaceFamily): string {
+  if (family === "ork") return ", tusks clearly readable against the skin";
+  if (family === "goblinoid") return ", oversized pointed ears fully inside the frame";
+  return "";
+}
+
+// ============================================================================
+// Сборка. Фикс-блоки не режутся; переполнение лечится DETAILS → SKIN → Subject.
+// ============================================================================
 export function buildPortraitPrompt(
   dossier: Partial<AppearanceDossier>,
   ctx: PortraitPromptContext = {},
 ): string {
-  const maxChars = Math.max(1200, Math.floor(ctx.maxChars ?? PORTRAIT_PROMPT_MAX_CHARS));
-  const bucket = deriveBucket(ctx);
+  const maxChars = Math.max(2400, Math.floor(ctx.maxChars ?? PORTRAIT_PROMPT_MAX_CHARS));
+  const race = raceLabel(dossier, ctx);
+  const family = raceFamilyOf(race);
+  const exprKey = resolveExpressionKey(dossier.expression, race);
+  const expr = EXPRESSION_LIBRARY[exprKey];
+  const flavor = deriveFlavor(ctx);
 
-  const styleLine = bucket.style.replace(/[.\s]+$/, "");
-  const lightLine = `lit by ${bucket.light}`;
-  const shadingLine = `shaded with ${bucket.shading}`;
+  const anatomy = `${clean(dossier.raceTraits)} ${clean(dossier.face)}`;
+  const tusks = hasPermanentTusks(family, dossier.raceTraits, dossier.face);
+  const heavyBrow = family === "ork" || family === "goblinoid" || family === "beast" ||
+    /heavy brow|thick brow|brow ridge|thick orbital|heavy orbital/i.test(anatomy);
+  const needLight = expr.showsTeeth || tusks || /\bteeth\b/i.test(anatomy);
 
-  const fixedParts = [styleLine, GRID_SPEC, FRAME_SPEC, lightLine, shadingLine, BG_SPEC, CLEAN_SPEC];
-  const fixedLen = fixedParts.reduce((s, p) => s + p.length, 0) + 2 * fixedParts.length + 1;
+  const lighting = `${LIGHTING_HEAD}${shadeSpot(dossier, family)}${LIGHTING_TAIL}`.replace(
+    " to keep volume.",
+    ` to keep volume. ${expr.mood} mood comes from the character's ${expr.moodSource} — NOT from shadow.`,
+  );
 
-  const items: Item[] = [];
-  const add = (label: string, lead: string, clauses: string[], weight: number, floor: number) => {
-    const cl = clauses.filter((c) => !!c && c.trim().length > 0);
-    if (cl.length) items.push({ label, lead, clauses: cl, weight, floor, budget: 0 });
-  };
+  const eyes = `${EYES_HEAD}${eyeSettingInsert(dossier, family, heavyBrow)}${EYES_TAIL}${expr.gaze}.`;
 
-  // Субъект: кто + канон-поза + выражение + лицо + глаза.
-  const subject: string[] = [...clausesOf(dossier.summary)];
-  const expression = clean(dossier.expression);
-  subject.push(expression ? `${POSE_SPEC}, ${expression}` : POSE_SPEC);
-  const faceParts = [...clausesOf(dossier.face)];
-  const eyes = clean(dossier.eyes);
-  if (eyes) faceParts.push(/\b(eye|eyes|iris|irises|gaze)\b/i.test(eyes) ? eyes : `eyes ${eyes}`);
-  if (faceParts.length) subject.push(faceParts.join(", "));
-  add("SUBJECT", "the figure is ", subject, 2.4, 170);
+  const expression = `EXPRESSION — ${expr.name}: ${renderExpressionBlock(exprKey, family, ctx.gender, tusks)}`;
 
-  add("RACE", "species ", raceClauses(dossier, ctx), 1.5, 110);
+  const rendering =
+    `${RENDERING_HEAD}${buildPaletteLine(dossier, flavor, needLight)}${RENDERING_MID}` +
+    `${garmentHint(dossier)}${RENDERING_VIEW}${viewExtra(family)}${RENDERING_TAIL}`;
 
-  // Кожа: тон/значения + метки кластерами.
-  const skin: string[] = [...clausesOf(dossier.skin)];
-  const marks = clean(dossier.distinctiveFeatures);
-  if (marks && !isNone(marks)) {
-    skin.push(/cluster|patch/i.test(marks) ? marks : `${marks}, ${MARKS_HINT}`);
+  const mutable: Array<{ text: string; min: number }> = [
+    { text: detailsBlock(dossier), min: 60 },
+    { text: skinBlock(dossier, family), min: 110 },
+    { text: subjectBlock(dossier, ctx, family), min: 200 },
+  ];
+
+  const compose = (): string =>
+    [OPENING_SPEC, lighting, eyes, expression, mutable[2].text, mutable[1].text, mutable[0].text, rendering]
+      .join("\n\n");
+
+  let prompt = compose();
+  for (let guard = 0; guard < 40 && prompt.length > maxChars; guard++) {
+    const target = mutable.find((m) => m.text.length > m.min);
+    if (!target) break;
+    const room = Math.max(target.min, target.text.length - (prompt.length - maxChars) - 8);
+    const next = cut(target.text, room);
+    if (next.length >= target.text.length) { target.min = target.text.length; continue; }
+    target.text = next;
+    prompt = compose();
   }
-  add("SKIN", "skin ", skin, 1.9, 130);
-
-  add("HAIR", "hair ", clausesOf(dossier.hair), 0.9, 70);
-
-  const wear: string[] = [...clausesOf(dossier.clothing)];
-  const gear = clean(dossier.accessories);
-  if (!isNone(gear)) wear.push(...clausesOf(gear));
-  add("WEAR", "wearing ", wear, 1.2, 80);
-
-  add("PALETTE", "palette limited to ", [buildPaletteLine(dossier, bucket)], 1.0, 999);
-
-  let avail = maxChars - fixedLen - 2 * items.length;
-
-  // 1) гарантированные минимумы
-  for (const it of items) {
-    const need = Math.min(it.floor, it.clauses[0].length) + it.lead.length;
-    if (need <= avail) { it.budget = need; avail -= need; }
-  }
-  // 2) добор по весам с переливом излишка
-  for (let pass = 0; pass < 6; pass++) {
-    const active = items.filter((it) => it.budget < fullLen(it));
-    if (!active.length || avail < 8) break;
-    const wsum = active.reduce((s, it) => s + it.weight, 0) || 1;
-    const pool = avail;
-    for (const it of active) {
-      const take = Math.min(pool * it.weight / wsum, fullLen(it) - it.budget);
-      it.budget += take;
-      avail -= take;
-    }
-  }
-
-  // 3) склейка в одну строку + страховка от перебора
-  const compose = (rendered: string[]): string => {
-    const parts = [styleLine, GRID_SPEC, FRAME_SPEC, ...rendered, lightLine, shadingLine, BG_SPEC, CLEAN_SPEC];
-    return `${parts.filter(Boolean).join("; ")}.`.replace(/\s+/g, " ").trim();
-  };
-
-  let rendered = items.map(renderItem).filter(Boolean);
-  let prompt = compose(rendered);
-
-  while (prompt.length > maxChars && items.length > 1) {
-    let idx = -1;
-    let worst = Infinity;
-    items.forEach((it, i) => {
-      if (it.label !== "PALETTE" && it.weight < worst) { worst = it.weight; idx = i; }
-    });
-    if (idx < 0) break;
-    items.splice(idx, 1);
-    rendered = items.map(renderItem).filter(Boolean);
-    prompt = compose(rendered);
-  }
-
   return prompt;
 }
 
@@ -517,7 +761,14 @@ export function normalizeAppearanceDossier(
   tone?: string,
   worldName?: string,
   worldDescription?: string,
-  opts?: { gameNid?: string; race?: string; raceDossier?: unknown; maxChars?: number },
+  opts?: {
+    gameNid?: string;
+    race?: string;
+    raceDossier?: unknown;
+    maxChars?: number;
+    age?: string;
+    gender?: string;
+  },
 ): AppearanceDossier {
   return {
     ...dossier,
@@ -527,35 +778,52 @@ export function normalizeAppearanceDossier(
       worldDescription,
       race: opts?.race,
       maxChars: opts?.maxChars,
+      age: opts?.age,
+      gender: opts?.gender,
     }),
+  };
+}
+
+/** Единый контекст сборки для роутов/пайплайна (возраст и пол из лора). */
+export function promptContextForCharacter(
+  character?: { characterIdea?: { age?: string; gender?: string } },
+  game?: { tone?: string; worldSummary?: { worldName?: string; description?: string } },
+): PortraitPromptContext {
+  return {
+    tone: game?.tone,
+    worldName: game?.worldSummary?.worldName,
+    worldDescription: game?.worldSummary?.description,
+    age: character?.characterIdea?.age,
+    gender: character?.characterIdea?.gender,
   };
 }
 
 /**
  * Нормализует досье всех персонажей игры (встраивается в чтение БД).
- * Чисто и синхронно: никаких кэшей расы, никакого LLM — промпт при чтении
- * совпадает с промптом при генерации (promptHash стабилен между роллами).
+ * Чисто и синхронно: без кэшей расы и без LLM → promptHash стабилен.
  */
 export function normalizeGameDossiers<
   T extends {
     nid?: string;
     tone?: string;
     worldSummary?: { worldName?: string; description?: string };
-    characters?: Array<{ appearanceDossier?: AppearanceDossier }>;
+    characters?: Array<{
+      appearanceDossier?: AppearanceDossier;
+      characterIdea?: { age?: string; gender?: string };
+    }>;
   },
 >(game: T): T {
   const worldName = game.worldSummary?.worldName;
   const worldDescription = game.worldSummary?.description;
   for (const c of game.characters ?? []) {
-    if (c.appearanceDossier) {
-      c.appearanceDossier = normalizeAppearanceDossier(
-        c.appearanceDossier,
-        game.tone,
-        worldName,
-        worldDescription,
-        { gameNid: game.nid },
-      );
-    }
+    if (!c.appearanceDossier) continue;
+    c.appearanceDossier = normalizeAppearanceDossier(
+      c.appearanceDossier,
+      game.tone,
+      worldName,
+      worldDescription,
+      { gameNid: game.nid, age: c.characterIdea?.age, gender: c.characterIdea?.gender },
+    );
   }
   return game;
 }

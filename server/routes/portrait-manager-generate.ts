@@ -6,14 +6,17 @@
 // описание мира, без доверия клиенту) → локальный прокси :5000
 // /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
 //
-// 🆕 Волна 13: индивидуальная внешность — случайный ролл, видовая анатомия —
-// общий канон расы. Перед сборкой промпта refreshDossierSnapshot дозаливает
-// имя расы из лора, выравнивает raceTraits по канону расы (без LLM) и
-// пересобирает промпт. reroll:true = сначала НОВЫЙ случайный ролл внешности
-// (имя расы берётся из снапшота — sticky), потом картинка по нему.
+// 🆕 v20.3: промпт БЛОЧНЫЙ (LIGHTING / EYES / EXPRESSION / Subject / SKIN TONE /
+// DETAILS / RENDERING), кадр = tight head-and-shoulders 4:3 1K, бюст без
+// предметов. Перед сборкой refreshDossierSnapshot дозаливает расу из лора,
+// выравнивает raceTraits по канону расы (без LLM) и пересобирает промпт.
+// reroll:true = сначала НОВЫЙ случайный ролл внешности (раса sticky).
 //
-// 🆕 АСПЕКТ: прокси (src/image_gen.py) поле size ИГНОРИРУЕТ — 6:5 и
-// «1536x1280, спрайт 96x80, блок 16×16» заданы В САМОМ ПРОМПТЕ (одной строкой).
+// 🆕 UNIVERSE CANON: вселенная игры пробрасывается в ролл — биология вида,
+// материалы и головное снаряжение обязаны быть франшизными.
+//
+// 🆕 АСПЕКТ: прокси (src/image_gen.py) поле size ИГНОРИРУЕТ — 4:3 и 1K заданы
+// В САМОМ ПРОМПТЕ; REQUEST_SIZE = 1024x768 держим согласованным с каноном.
 //
 // КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash; новый ролл → новый
 // промпт → старое превью штатно становится stale.
@@ -24,15 +27,17 @@ import { Image, decode } from "imagescript";
 import { ensureDir } from "@std/fs";
 import { join } from "@std/path";
 import { getGameByNid, insertGame } from "@/db/games.ts";
-import { buildPortraitPrompt } from "@/ai/build-portrait-prompt.ts";
+import { buildPortraitPrompt, promptContextForCharacter } from "@/ai/build-portrait-prompt.ts";
 import genAppearanceDossier, { refreshDossierSnapshot } from "@/ai/gen-appearance-dossier.ts";
 import { getPathWithinServer } from "@/file-io/get-path-within-server.ts";
+import { resolveUniverse, universeLabel } from "@/ai/universe-canon.ts";
 
 const PROXY_URL = Deno.env.get("IMAGE_PROXY_URL") ?? "http://127.0.0.1:5000/v1/images/generations";
 const FETCH_TIMEOUT_MS = 320_000;
 const CACHE_DIR = getPathWithinServer("data/generated-portraits");
-// 6:5 (1536 / 1280 = 1.2) — совпадает с GRID-каноном промпта.
-const REQUEST_SIZE = "1536x1280";
+
+// 🆕 4:3 (1024 / 768 = 1.333) — совпадает с каноном промпта v20.3.
+const REQUEST_SIZE = "1024x768";
 
 interface Job {
   status: "running" | "done" | "error";
@@ -43,11 +48,13 @@ interface Job {
   promptHash?: string;
   error?: string;
 }
+
 const jobs = new Map<string, Job>();
 
 function keyOf(g: string, u: string): string {
   return `${g}::${u}`;
 }
+
 function safeFile(g: string, u: string): string {
   return `${g}__${u}`.replace(/[^a-zA-Z0-9_-]/g, "_");
 }
@@ -63,12 +70,14 @@ function isPng(b: Uint8Array): boolean {
   return b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 &&
     b[4] === 0x0d && b[5] === 0x0a && b[6] === 0x1a && b[7] === 0x0a;
 }
+
 function pngSize(b: Uint8Array): { width: number; height: number } | null {
   if (b.length < 24 || !isPng(b)) return null;
   const w = ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0;
   const h = ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0;
   return w && h ? { width: w, height: h } : null;
 }
+
 function bytesToBase64(buf: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
@@ -93,11 +102,7 @@ function currentPrompt(gameNid: string, unitNid: string): string | null {
       (c) => (c.unitData?.nid || c.characterIdea?.firstName) === unitNid,
     );
     if (!character?.appearanceDossier) return null;
-    return buildPortraitPrompt(character.appearanceDossier, {
-      tone: game.tone,
-      worldName: game.worldSummary?.worldName,
-      worldDescription: game.worldSummary?.description,
-    });
+    return buildPortraitPrompt(character.appearanceDossier, promptContextForCharacter(character, game));
   } catch {
     return null;
   }
@@ -152,8 +157,8 @@ export async function handlePortraitManagerGenerateResult(req: Request): Promise
 
   const prompt = currentPrompt(g, u);
   const hash = prompt ? await hashPrompt(prompt) : "";
-
   const job = jobs.get(keyOf(g, u));
+
   if (job) {
     if (job.status === "running") return json({ success: true, status: "running" });
     if (job.status === "error") return json({ success: true, status: "error", error: job.error });
@@ -177,6 +182,7 @@ export async function handlePortraitManagerGenerateResult(req: Request): Promise
       height: cached.height,
     });
   }
+
   return json({ success: true, status: "idle" });
 }
 
@@ -199,6 +205,7 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
 
   const game = getGameByNid(gameNid);
   if (!game) return json({ success: false, error: "Game not found" }, 404);
+
   const character = game.characters.find(
     (c) => (c.unitData?.nid || c.characterIdea?.firstName) === unitNid,
   );
@@ -210,8 +217,16 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
   const worldName = game.worldSummary?.worldName;
   const worldDescription = game.worldSummary?.description;
 
-  // 🎲 reroll: новый случайный ролл внешности перед картинкой. Имя расы берётся
-  // из снапшота (sticky), видовая анатомия — из общего канона расы.
+  // 🆕 Канон вселенной игры (явное поле → детект по лору/миру/тону).
+  const universe = resolveUniverse(
+    game.worldSummary?.universe,
+    game.narrativeOverview,
+    worldName,
+    worldDescription,
+    game.tone,
+  );
+
+  // 🎲 reroll: новый случайный ролл внешности перед картинкой.
   if (wantReroll) {
     try {
       const rolled = await genAppearanceDossier({
@@ -223,12 +238,15 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
         targetLanguage: character.appearanceDossier_lang ?? character.characterIdea_translated_lang,
         gameNid,
         knownRace: character.appearanceDossier?.race,
+        universe: universe?.label,
       });
       character.appearanceDossier = rolled.dossier;
       character.appearanceDossier_translated = rolled.dossierTranslated;
       character.appearanceDossier_lang = rolled.lang;
       insertGame(game);
-      console.log(`[portrait-generate] ${unitNid}: rerolled look (seed=${rolled.seed}) before image generation`);
+      console.log(
+        `[portrait-generate] ${unitNid}: rerolled look (seed=${rolled.seed}, universe=${universeLabel(universe)}) before image generation`,
+      );
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return json({ success: false, error: `Appearance reroll failed: ${msg}` }, 502);
@@ -265,13 +283,8 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     );
   }
 
-  const prompt = buildPortraitPrompt(dossier, {
-    tone: game.tone,
-    worldName,
-    worldDescription,
-  });
+  const prompt = buildPortraitPrompt(dossier, promptContextForCharacter(character, game));
   const promptHash = await hashPrompt(prompt);
-
   const job: Job = { status: "running", startedAt: Date.now(), promptHash };
   jobs.set(k, job);
 
@@ -282,7 +295,8 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt: `Generate an image.\n\n${prompt}`,
+          prompt: `Generate an image.
+${prompt}`,
           model: "qwen-image",
           n: 1,
           size: REQUEST_SIZE,
@@ -297,6 +311,7 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     // deno-lint-ignore no-explicit-any
     let payload: any = null;
     try { payload = await res.json(); } catch { /* ignore */ }
+
     if (!res.ok) {
       const msg = payload?.message || payload?.error?.message || (typeof payload?.error === "string" ? payload.error : "") || `HTTP ${res.status}`;
       const hint = res.status === 409 ? " (proxy GUI: model=qwen, auto-mode ON, no other generation running)" : res.status === 503 ? " (proxy GUI: browser connected & logged into chat.qwen.ai)" : "";
@@ -334,7 +349,8 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
     await saveCache(gameNid, unitNid, bytes, width, height, promptHash);
 
     const ratio = width && height ? (width / height).toFixed(3) : "?";
-    console.log(`[portrait-generate] ${unitNid}: ${width}x${height} (aspect ${ratio}, want 1.200), ${(bytes.length / 1024).toFixed(0)} KB, prompt ${prompt.length} chars (cached)`);
+    console.log(`[portrait-generate] ${unitNid}: ${width}x${height} (aspect ${ratio}, want 1.333), ${(bytes.length / 1024).toFixed(0)} KB, prompt ${prompt.length} chars (cached)`);
+
     return json({ success: true, imageBase64, width, height });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

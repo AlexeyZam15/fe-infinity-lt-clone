@@ -20,6 +20,7 @@ import { DeadCharacterRecord } from "@/types/dead-character-record.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
 import replaceBadCharacters from "@/lib/formatting/replace-bad-characters.ts";
 import generateStructuredData from "./lib/generate-structured-data.ts";
+import { resolveUniverse, universeCanonBlock, universeLabel } from "@/ai/universe-canon.ts";
 
 const MAX_DRAFT_ATTEMPTS = 3;
 
@@ -138,6 +139,18 @@ export default async function genChapterIdea({
   // Источник требований для чек-листа: свой концепт главы, иначе — этап кампании.
   const conceptSource = hasConcept ? conceptText : targetStageText;
   const hasRequirements = conceptSource.length > 0;
+
+  // 🆕 КАНОН ВСЕЛЕННОЙ: фракции, ранги, вера, валюта, материалы и лут-флавор
+  // обязаны быть франшизными. Классы/предметы движка остаются ванильными FE8.
+  const universeCanon = resolveUniverse(
+    worldSummary?.universe,
+    campaignConcept,
+    conceptText,
+    worldSummary?.worldName,
+    worldSummary?.description,
+    tone,
+  );
+  const universeBlock = universeCanonBlock(universeCanon, "chapter");
 
   const playerDeadCharacters = allDeadCharacters.filter((c) => c.role !== "boss");
   const bossDeadCharacters = allDeadCharacters.filter((c) => c.role === "boss");
@@ -329,7 +342,7 @@ CRITICAL REQUIREMENTS:
 - Must not reuse a previous boss
 - CRITICAL: the intro MUST establish the context for the battle (signs of an attack, preparations,
   escalating tensions…). The connection intro→battle must be logical and compelling.
-${newlyDeadPlayers.length > 0 ? `- MUST introduce at least ${newlyDeadPlayers.length} new playable unit(s) to replace those lost, as a mix of player units / allied NPCs / recruitable enemies, with compelling reasons to join` : ''}${campaignBlueprintBlock}${chapterPromptDirective}${conceptFidelityBlock}${castAllegianceBlock}${feedbackDirective}- Must produce a ChapterIdea strictly matching the schema
+${newlyDeadPlayers.length > 0 ? `- MUST introduce at least ${newlyDeadPlayers.length} new playable unit(s) to replace those lost, as a mix of player units / allied NPCs / recruitable enemies, with compelling reasons to join` : ''}${universeBlock}${campaignBlueprintBlock}${chapterPromptDirective}${conceptFidelityBlock}${castAllegianceBlock}${feedbackDirective}- Must produce a ChapterIdea strictly matching the schema
 - Return only JSON without commentary
 ${choiceIntegrationBlock}
 'intro' and 'outro' must each be a single full paragraph summarizing all events, dialogue and interactions of those scenes.
@@ -398,7 +411,8 @@ canonical English fields remain the source of truth; absent canonical field → 
   const generatorSystemMessage = (isPrologue ? prologueSpecific : regularChapterSpecific) + translationDirective;
 
   const basePrompt = isPrologue
-    ? `World Summary: ${JSON.stringify(worldSummary, null, 2)}
+    ? `Universe / setting: ${universeLabel(universeCanon)}
+World Summary: ${JSON.stringify(worldSummary, null, 2)}
 Initial Game Idea: ${JSON.stringify(initialGameIdea, null, 2)}
 Tone: ${tone}
 ${campaignConcept ? `
@@ -412,6 +426,7 @@ ${feedback ? `
 User Feedback on Previous Draft:
 ${feedback}` : ''}`
     : JSON.stringify({
+        universe: universeCanon?.label,
         worldSummary,
         previousChapterIdeas,
         chapterNumber,

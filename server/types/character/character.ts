@@ -7,11 +7,13 @@ export type Character = {
   characterIdea: CharacterIdea;
   unitData: UnitData;
   portraitMetadata: PortraitMetadata;
-  // 🆕 Display-only перевод лора (канон characterIdea остаётся английским).
+  // 🆕 Глава, в которой персонаж впервые появился. Пишется mergeCharacters
+  // (create-next-chapter) и лежит в БД; клиентский тип его всегда имел.
+  introducedInChapter?: number;
+  // Display-only перевод лора (канон characterIdea остаётся английским).
   characterIdea_translated?: Partial<CharacterIdea>;
-  // 🆕 Язык, на котором сделан characterIdea_translated.
   characterIdea_translated_lang?: string;
-  // 🆕 Подробное AI-досье внешности для генерации портрета (канон EN).
+  // AI-досье внешности (канон EN) + display-only перевод.
   appearanceDossier?: AppearanceDossier;
   appearanceDossier_translated?: Partial<AppearanceDossier>;
   appearanceDossier_lang?: string;

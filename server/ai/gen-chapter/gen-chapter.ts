@@ -139,8 +139,15 @@ export default async function genChapter(
       changes: reconciled.changes,
     });
   }
+  // 🆕 Начальной идеи может не быть (incomplete-игра): spread undefined терял
+  // обязательные поля InitialGameIdea. Пустая база = каст целиком из ChapterIdea.
+  const baseInitialGameIdea: InitialGameIdea = initialGameIdea ?? {
+    backstory: "",
+    characterIdeas: [],
+    plotDirections: [],
+  };
   const effectiveInitialGameIdea: InitialGameIdea = {
-    ...initialGameIdea,
+    ...baseInitialGameIdea,
     characterIdeas: reconciled.roster,
   };
 

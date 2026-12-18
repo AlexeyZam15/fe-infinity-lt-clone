@@ -62,6 +62,12 @@ export async function genAndCheck<T>({
   const logger = getCurrentLogger();
   const startTime = Date.now();
 
+  // 🆕 zod 4: проверка `generatorSchema instanceof ZodObject` СУЖАЕТ тип
+  // до ZodObject<$ZodLooseShape> и теряет дженерик T (Record<string, unknown>
+  // не присваивается T). Алиас с объявленным типом ZodSchema<T>, созданный ДО
+  // проверки, сужению не подвергается — все вызовы ниже идут через него.
+  const schemaForCalls: ZodSchema<T> = generatorSchema;
+
   checkerSystemMessage += `\nIf the candidate is valid, return exactly the JSON:
 {
   "passesCheck": true,
@@ -97,7 +103,7 @@ No additional commentary or text outside these JSON objects.`;
 
         const generatedCandidate = await generateStructuredData({
           fnName: `${fnBaseName}_generator_${attempt}`,
-          schema: generatorSchema,
+          schema: schemaForCalls,
           systemMessage: generatorSystemMessage,
           prompt: generationPrompt,
           temperature: generatorTemperature,
@@ -260,7 +266,7 @@ No additional commentary or text outside these JSON objects.`;
             const lastChanceFixedCandidate = await fixCandidate({
               candidate,
               fixCheck,
-              generatorSchema,
+              generatorSchema: schemaForCalls,
               fnBaseName,
               attemptNumber: attempt,
               generatorModel,
@@ -302,7 +308,7 @@ No additional commentary or text outside these JSON objects.`;
         const fixedCandidate = await fixCandidate({
           candidate,
           fixCheck,
-          generatorSchema,
+          generatorSchema: schemaForCalls,
           fnBaseName,
           attemptNumber: attempt,
           generatorModel,
@@ -344,7 +350,7 @@ No additional commentary or text outside these JSON objects.`;
                   verifyFixCheck.fixText ?? "No fix instructions provided",
                 fixObject: (verifyFixCheck.fixObject as Partial<T>) ?? {},
               },
-              generatorSchema,
+              generatorSchema: schemaForCalls,
               fnBaseName,
               attemptNumber: attempt + 0.5,
               generatorModel,
