@@ -15,8 +15,9 @@
 ├── createUnitDatas-<sha256>.json
 ├── chooseMapAndMusic-<sha256>.json
 ├── batchGenerateNarrativeEvents-<sha256>.json
-├── 🆕 genAppearanceDossier-<sha256>.json   (14 визуальных полей; промпт собирается поверх кэша)
-├── 🆕 genRaceDossier-<sha256>.json         (общая анатомия расы: race + anatomy)
+├── 🆕 genAppearanceDossier-<sha256>.json      (14 визуальных полей; промпт собирается поверх кэша)
+├── 🆕 genRaceDossier-<sha256>.json            (общая анатомия расы: race + anatomy)
+├── 🆕 pickCharacterExpression-<sha256>.json   (точечный выбор выражения: expression + reason)
 └── ...
 interface LlmCacheContext {
 gameNid: string;
@@ -28,9 +29,16 @@ promptKey: string;   // включает линейность главы
 🆕 **Внешность и кэш (волна 13):** в промпт `genAppearanceDossier` подставляется случайный `ROLL SEED`, поэтому
 ключ кэша каждый раз новый — **прошлый ролл не может быть воспроизведён из кэша**, каждый реролл реально новый.
 Это осознанное исключение из логики «идентичный вызов = кэш»: внешность больше не канон.
+🆕 **Выбор выражения (волна 15) кэшируется обычным образом:** `pickCharacterExpression` **не** кладёт nonce в
+промпт, поэтому повторный `pickExpression` для того же персонажа с неизменным характером — идентичный вызов
+(кэш / in-flight dedup) и вернёт тот же блок. Это осознанно: операция должна быть повторяемой, а не рулеткой.
 Канон расы (`genRaceDossier`), наоборот, кэшируется обычным образом и дополнительно защищён дисковым каноном
-`data/race-dossiers/<gameNid>.json` + in-flight dedup в `ensureRaceDossier`: **один вызов на (игра, раса)**,
-пять орков главы = один LLM-вызов на расу.
+`data/race-dossiers/<gameNid>.json` + in-flight dedup в `ensureRaceDossier`: 🆕 **один вызов на
+(игра, раса, вселенная, ревизия канона)**, пять орков главы = один LLM-вызов на расу.
+🆕 **Дисковый канон расы стал вселенной-осознанным:** запись несёт `universe` (label; `null` = франшиза не
+определена) и `canonRev`; файл помнит текущую вселенную игры (`noteGameUniverse`). Legacy-запись без штампа или
+запись другой вселенной/ревизии **не отдаётся** `getCachedRaceEntry` → `ensureRaceDossier` перегенерирует её сам.
+Ключ in-flight dedup включает вселенную, поэтому смена сеттинга не склеивается со старым вызовом.
 **Ключевые API:**
 | Функция | Назначение |
 |---------|------------|
@@ -93,7 +101,8 @@ TTL = 24 часа. Если blueprint не менялся — gen-chapter исп
    сразу `16` («Resuming saved chapter — writing to game engine»).
 3. Иначе `runWithLlmCacheContext(cacheContext, () => genChapter(...))` — каждый внутренний LLM-вызов пишется на диск.
 4. 🆕 `attachAppearanceDossiers` — 🎲 случайный ролл внешности новых персонажей (параллельно, нефатально);
-   общая анатомия расы берётся/создаётся один раз на расу (`ensureRaceDossier`, in-flight dedup).
+   общая анатомия расы берётся/создаётся один раз на (расу, вселенную, ревизию) (`ensureRaceDossier`, in-flight dedup);
+   🆕 выражение выбирается под характер каждого персонажа.
 5. Результат сохраняется на диск **после** досье, **до** перевода и записи в движок.
 6. Перевод событий (`translateStrings` + `applyTranslationsToEvents`) и 🆕 перевод лора (`translateCharacterLore`).
 7. Запись (`writeChapter`/`writeStubChapter`).
@@ -183,6 +192,8 @@ Zod `.optional()` принимает undefined/отсутствие ключа, 
    🆕 **Исключение — ролл внешности:** `genAppearanceDossier` намеренно кладёт в промпт случайный `ROLL SEED`,
    поэтому его вызовы никогда не считаются идентичными. Несколько запросов этого типа в прокси — **не дубли**,
    а разные персонажи/разные роллы. Канон расы (`genRaceDossier`) при этом дедупится нормально.
+   🆕 `pickCharacterExpression` тоже дедупится нормально (без nonce): повторный Re-pick expression для того же
+   персонажа — идентичный вызов, а не новый запрос в прокси.
 
 ---
 

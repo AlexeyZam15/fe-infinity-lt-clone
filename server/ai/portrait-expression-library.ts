@@ -1,13 +1,25 @@
 // ============================================================================
-// 🆕 v20.3: БИБЛИОТЕКА EXPRESSION-блоков + видовая биология для промпта.
-// Блок выражения — замок результата, поэтому его НЕ сочиняет LLM:
-// ролл выбирает ключ, поле expression = "ИМЯ — read", сборщик подставляет
-// полный текст блока + gaze + mood. Модуль чистый: без Deno-IO и без LLM.
+// 🆕 v20.3 / волна 15: БИБЛИОТЕКА EXPRESSION-блоков + видовая биология.
 //
-// 🆕 mouthOpen: клыки — постоянная анатомия, но формулировка зависит от того,
-// открыт рот в этом блоке или закрыт (иначе «open snarl» спорит с «closed lips»).
-// Декларация клыков вставляется ПЕРЕД STRICTLY FORBIDDEN — список запретов
-// обязан замыкать блок.
+// Блок выражения — замок результата: текст блока НЕ сочиняется моделью.
+// КЛЮЧ выбирает LLM по характеру/роли/лору персонажа (единственное место, где
+// личность влияет на облик). Ролл и hash — только fallback.
+// Поле expression = "ИМЯ — read", сборщик подставляет полный блок + gaze + mood.
+//
+// 🆕 ВОЛНА 15.1:
+//   • expressionFieldFor(key, hasTusks) — ВИДОВОЙ короткий read: у человека
+//     FEROCIOUS BATTLE GRIN читается как «bared teeth», а не «tusks»;
+//   • hash-fallback берётся из ВЗВЕШЕННОГО видового пула, а не из всех восьми;
+//   • у нечеловеческих-но-безклыких видов формулировка зубов нейтральная.
+//
+// 🆕 ВОЛНА 15.2 — БЛОК НЕ ВЛАДЕЕТ АНАТОМИЕЙ НОСА:
+//  _expression описывает ТОЛЬКО брови, рот, челюсть, щёки, шею. Форму носа
+//   задаёт видовая анатомия (raceTraits/face). Раньше CUNNING диктовал
+//   «pointed nose» (спорил с гротом «bulbous hooked nose»), а FEROCIOUS —
+//   «broad flat nose» (спорил с человеком «prominent nose»). Обе привязки
+//   убраны: «Wrinkled nose» / «Flared wide nostrils».
+//
+// Модуль чистый: без Deno-IO и без LLM.
 // ============================================================================
 
 export type ExpressionKey =
@@ -16,7 +28,9 @@ export type ExpressionKey =
   | "SORROWFUL_COLD_RESOLVE"
   | "CONTENTED_SATISFACTION"
   | "FEROCIOUS_BATTLE_GRIN"
-  | "CUNNING_GREEDY_SMIRK";
+  | "CUNNING_GREEDY_SMIRK"
+  | "PROUD_CONTEMPT"
+  | "NERVOUS_FEAR";
 
 export type RaceFamily =
   | "human" | "ork" | "goblinoid" | "undead" | "daemon" | "construct" | "beast" | "other";
@@ -25,13 +39,17 @@ export interface ExpressionBlock {
   key: ExpressionKey;
   name: string;
   short: string;
+  /** 🆕 Короткий read для видов БЕЗ клыков (иначе человек «с бивнями»). */
+  shortNoTusks?: string;
   block: string;
   gaze: string;
   mood: string;
   moodSource: string;
   showsTeeth: boolean;
-  /** 🆕 Рот открыт в этом блоке (влияет на формулировку клыков). */
+  /** Рот открыт в этом блоке (влияет на формулировку клыков). */
   mouthOpen: boolean;
+  /** Подсказка модели: каким персонажам этот блок подходит. */
+  bestFor: string;
 }
 
 export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
@@ -49,6 +67,7 @@ export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
     moodSource: "burning fury expression and colors",
     showsTeeth: true,
     mouthOpen: true,
+    bestFor: "enraged berserkers, zealots, haters, anyone whose defining trait is fury or vengeance",
   },
   DEAD_EMPTINESS: {
     key: "DEAD_EMPTINESS",
@@ -65,6 +84,7 @@ export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
     moodSource: "expressionless slack face and cold drained colors",
     showsTeeth: false,
     mouthOpen: false,
+    bestFor: "hollowed-out veterans, the numb, soulless killers, constructs, the emotionally dead",
   },
   SORROWFUL_COLD_RESOLVE: {
     key: "SORROWFUL_COLD_RESOLVE",
@@ -82,6 +102,7 @@ export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
     moodSource: "sorrowful resolved expression and muted colors",
     showsTeeth: false,
     mouthOpen: false,
+    bestFor: "duty-bound survivors, medics, mourners, grim stoics who carry losses and keep going",
   },
   CONTENTED_SATISFACTION: {
     key: "CONTENTED_SATISFACTION",
@@ -99,18 +120,20 @@ export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
     moodSource: "relaxed happy expression",
     showsTeeth: false,
     mouthOpen: false,
+    bestFor: "good-natured, well-fed, cheerful or paternal characters; anyone at peace or pleased with life",
   },
   FEROCIOUS_BATTLE_GRIN: {
     key: "FEROCIOUS_BATTLE_GRIN",
     name: "FEROCIOUS BATTLE GRIN",
     short: "wide savage leer, tusks past the upper lip, brows crushed down",
+    shortNoTusks: "wide savage leer, bared teeth past the lip, brows crushed down",
     block:
       "Wide savage grin — mouth stretched horizontally in a broad menacing leer, lips pulled back exposing " +
       "two large lower-jaw TUSKS rising past the upper lip as bold ivory-white pixel blocks " +
       "(tusks are permanent orc anatomy, always visible, NOT an expression). " +
       "Mouth otherwise CLOSED — no open roaring maw, no tongue, no throat visible. " +
       "Brows crushed down in a deep aggressive V-shaped furrow with heavy crease lines. " +
-      "Flared wide nostrils on a broad flat nose. " +
+      "Flared wide nostrils. " +
       "The face of a berserker who enjoys the fight too much — ferocious, hungry, alive with bloodlust. " +
       "STRICTLY FORBIDDEN: open mouth, roaring, calm expression, neutral mouth, relaxed face, sad expression.",
     gaze: "burn with flat predatory menace",
@@ -118,6 +141,7 @@ export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
     moodSource: "ferocious expression and colors",
     showsTeeth: true,
     mouthOpen: false,
+    bestFor: "brutes who love fighting, boisterous warbosses, bloodthirsty predators, gleeful bullies",
   },
   CUNNING_GREEDY_SMIRK: {
     key: "CUNNING_GREEDY_SMIRK",
@@ -127,7 +151,7 @@ export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
       "One-sided sly smirk — mouth CLOSED, corners pulled sharply to one side and slightly up in an asymmetric " +
       "knowing leer, one corner higher than the other, lips thin and stretched. NO teeth showing, NO open mouth. " +
       "One brow raised high in mock innocence while the other sits low and angled — the classic schemer's asymmetric brow. " +
-      "Wrinkled pointed nose, chin tilted slightly down so the gaze cuts upward. " +
+      "Wrinkled nose, chin tilted slightly down so the gaze cuts upward. " +
       "The face of a scavenger who just spotted something valuable and is already planning how to steal it — sly, greedy, amused. " +
       "STRICTLY FORBIDDEN: symmetric smile, open mouth, teeth baring, snarling, angry brows, blank expression, sad expression.",
     gaze: "dart sideways with sly opportunistic cunning",
@@ -135,11 +159,54 @@ export const EXPRESSION_LIBRARY: Record<ExpressionKey, ExpressionBlock> = {
     moodSource: "cunning expression and colors",
     showsTeeth: false,
     mouthOpen: false,
+    bestFor: "thieves, scavengers, schemers, grots and tricksters, greedy opportunists, sly politicians",
+  },
+  PROUD_CONTEMPT: {
+    key: "PROUD_CONTEMPT",
+    name: "PROUD CONTEMPT",
+    short: "cold closed-mouth sneer, one brow arched high, chin lifted",
+    block:
+      "One corner of the closed mouth pulled down in a cold sneer, lips thin and pressed, the other corner flat. " +
+      "NO teeth showing, NO open mouth. One brow arched high while the other stays low and heavy, a deep crease " +
+      "above the nose. Chin lifted so the gaze looks down at the viewer. Cheeks hollow, nostrils slightly flared. " +
+      "The face of a high-born commander who has already decided you are beneath him — proud, disdainful, unimpressed. " +
+      "STRICTLY FORBIDDEN: warm smile, open mouth, teeth baring, snarling, symmetric raised brows, fearful expression, blank face.",
+    gaze: "look down with cold, unhurried disdain",
+    mood: "Haughty",
+    moodSource: "contemptuous sneer and cold colors",
+    showsTeeth: false,
+    mouthOpen: false,
+    bestFor: "arrogant nobz and officers, nobles, snobs, coldly superior veterans, disciplinarians",
+  },
+  NERVOUS_FEAR: {
+    key: "NERVOUS_FEAR",
+    name: "NERVOUS FEAR",
+    short: "tight stretched mouth, inner brows pinched up, tense jaw",
+    block:
+      "Mouth closed and stretched tight in a thin wavering line, corners pulled back and slightly down, lips pressed thin. " +
+      "NO teeth showing, NO open mouth. Inner brow corners raised and pinched together in alarm while the outer ends " +
+      "drop — a worried peaked brow, NOT an angry V. Jaw tense, tendons standing out on the thin neck, cheeks sucked in. " +
+      "The face of a small runt who has just realised the fight is coming his way — jumpy, cowardly, already calculating an escape. " +
+      "STRICTLY FORBIDDEN: calm face, smiling, snarling, angry V brows, teeth baring, open shouting mouth, blank expressionless face.",
+    gaze: "dart toward the nearest exit with jumpy, cornered alarm",
+    mood: "Jumpy",
+    moodSource: "fearful pinched expression and cold drained colors",
+    showsTeeth: false,
+    mouthOpen: false,
+    bestFor: "cowards, grots and runts, pressed conscripts, thieves caught in the act, the perpetually terrified",
   },
 };
 
 export const EXPRESSION_KEYS = Object.keys(EXPRESSION_LIBRARY) as ExpressionKey[];
 export const EXPRESSION_NAMES = EXPRESSION_KEYS.map((k) => EXPRESSION_LIBRARY[k].name).join(" | ");
+
+/** Меню выбора для промпта: имя + read + кому подходит. */
+export function expressionMenu(): string {
+  return EXPRESSION_KEYS.map((k) => {
+    const b = EXPRESSION_LIBRARY[k];
+    return `- ${b.name} — ${b.short}. Best for: ${b.bestFor}.`;
+  }).join("\n");
+}
 
 // ============================================================================
 // Видовая биология. Локальная эвристика (НЕ raceKeyOf из race-dossier-store):
@@ -148,7 +215,7 @@ export const EXPRESSION_NAMES = EXPRESSION_KEYS.map((k) => EXPRESSION_LIBRARY[k]
 export function raceFamilyOf(race?: string): RaceFamily {
   const r = (race ?? "").toLowerCase();
   if (!r) return "other";
-  if (/goblin|grot|snotling|hobgoblin|gremlin|kobold|imp\b/.test(r)) return "goblinoid";
+  if (/goblin|grot|gretchin|snotling|hobgoblin|gremlin|kobold|imp\b/.test(r)) return "goblinoid";
   if (/\borc|\bork|orruk|uruk|ogryn|ogre|troll/.test(r)) return "ork";
   if (/undead|skelet|zombie|lich|vampir|wight|ghoul|revenant|corpse/.test(r)) return "undead";
   if (/daemon|demon|devil|fiend|hellspawn/.test(r)) return "daemon";
@@ -188,7 +255,7 @@ export function skinFallbackFor(family: RaceFamily): string {
     case "ork":
       return "deep moss-green skin with olive-grey undertones, weathered and battle-scarred, muted earthy green";
     case "goblinoid":
-      return "sickly yellowish-olive skin with greenish undertones, warty and grimy, muted swampy tones";
+      return "muted olive-green skin with greenish-yellow undertones, warty and grimy, swampy tones";
     case "undead":
       return "ashen desaturated skin with cold violet undertones, dry and cracked";
     case "daemon":
@@ -235,34 +302,57 @@ export function eyeSettingFallbackFor(family: RaceFamily): string {
   }
 }
 
-export function expressionPoolFor(family: RaceFamily): ExpressionKey[] {
+/**
+ * Валидный набор = ВСЕ блоки для любой расы. Видовые гейты убраны: довольный
+ * орк и хитрый человек возможны. Правдоподобие зубов обеспечивает
+ * renderExpressionBlock, а не запрет эмоции.
+ */
+export function expressionPoolFor(_family: RaceFamily): ExpressionKey[] {
+  return [...EXPRESSION_KEYS];
+}
+
+/** Взвешенный пул для случайного FALLBACK (когда модель не выбрала сама). */
+export function preferredExpressionPoolFor(family: RaceFamily): ExpressionKey[] {
   switch (family) {
     case "ork":
-      return ["FEROCIOUS_BATTLE_GRIN", "BURNING_FURY", "DEAD_EMPTINESS"];
+      return [
+        "FEROCIOUS_BATTLE_GRIN", "FEROCIOUS_BATTLE_GRIN", "BURNING_FURY", "BURNING_FURY",
+        "PROUD_CONTEMPT", "CONTENTED_SATISFACTION", "DEAD_EMPTINESS",
+      ];
     case "goblinoid":
-      return ["CUNNING_GREEDY_SMIRK", "BURNING_FURY", "DEAD_EMPTINESS"];
+      return [
+        "CUNNING_GREEDY_SMIRK", "CUNNING_GREEDY_SMIRK", "NERVOUS_FEAR", "NERVOUS_FEAR",
+        "BURNING_FURY", "DEAD_EMPTINESS",
+      ];
     case "undead":
-      return ["DEAD_EMPTINESS", "SORROWFUL_COLD_RESOLVE", "BURNING_FURY"];
+      return ["DEAD_EMPTINESS", "DEAD_EMPTINESS", "SORROWFUL_COLD_RESOLVE", "SORROWFUL_COLD_RESOLVE", "BURNING_FURY"];
     case "daemon":
-      return ["BURNING_FURY", "CUNNING_GREEDY_SMIRK", "DEAD_EMPTINESS"];
+      return ["BURNING_FURY", "BURNING_FURY", "FEROCIOUS_BATTLE_GRIN", "CUNNING_GREEDY_SMIRK", "PROUD_CONTEMPT"];
     case "construct":
-      return ["DEAD_EMPTINESS", "BURNING_FURY", "SORROWFUL_COLD_RESOLVE"];
+      return ["DEAD_EMPTINESS", "DEAD_EMPTINESS", "DEAD_EMPTINESS", "BURNING_FURY", "SORROWFUL_COLD_RESOLVE"];
     case "beast":
-      return ["FEROCIOUS_BATTLE_GRIN", "BURNING_FURY", "DEAD_EMPTINESS"];
+      return ["FEROCIOUS_BATTLE_GRIN", "FEROCIOUS_BATTLE_GRIN", "BURNING_FURY", "BURNING_FURY", "NERVOUS_FEAR"];
     default:
-      return ["BURNING_FURY", "DEAD_EMPTINESS", "SORROWFUL_COLD_RESOLVE", "CONTENTED_SATISFACTION"];
+      return [
+        "SORROWFUL_COLD_RESOLVE", "PROUD_CONTEMPT", "BURNING_FURY", "DEAD_EMPTINESS",
+        "CONTENTED_SATISFACTION", "CUNNING_GREEDY_SMIRK", "NERVOUS_FEAR", "FEROCIOUS_BATTLE_GRIN",
+      ];
   }
 }
 
 /**
- * Клыки — ПОСТОЯННАЯ анатомия (правило 7 документа), а не выражение.
- * Закрытый рот их не запрещает: сборщик добавит декларацию.
+ * Клыки-бивни — ПОСТОЯННАЯ анатомия орка, а не выражение.
+ * Гоблиноид НЕ получает их по умолчанию (гретчин = игольчатые зубы),
+ * отрицания в анатомии («no tusks», «toothless») читаются корректно.
  */
+const TUSK_NEGATION =
+  /\bno\s+(?:visible\s+|lower\s+|upper\s+|big\s+)?tusks?\b|\btuskless\b|\bwithout\s+(?:any\s+)?tusks?\b|\bno\s+teeth\b|\btoothless\b|\bmissing\s+teeth\b|\btooth\s+gaps\s+only\b/i;
+
 export function hasPermanentTusks(family: RaceFamily, ...texts: (string | undefined)[]): boolean {
   const t = texts.filter(Boolean).join(" ").toLowerCase();
-  if (/toothless|no teeth|missing teeth|tooth gaps only/.test(t)) return false;
+  if (TUSK_NEGATION.test(t)) return false;
   if (/\btusks?\b|\bfangs?\b/.test(t)) return true;
-  return family === "ork" || family === "goblinoid";
+  return family === "ork";
 }
 
 /** Мелкий народец не может получить шею быка: биология вида побеждает ролл. */
@@ -280,7 +370,7 @@ export function alignBuildToSpecies(build: string, family: RaceFamily): string {
 
 // ============================================================================
 // Резолв ключа: имя → ключ, свободный текст старого досье → ближайшее по
-// смыслу, несовместимое с расой → детерминированный выбор из пула.
+// смыслу, иначе детерминированный выбор из ВЗВЕШЕННОГО видового пула.
 // ============================================================================
 const KEYWORD_HINTS: Array<[RegExp, ExpressionKey]> = [
   [/fury|furious|angry|anger|rage|raging|shout|snarl|snarling|scowl|bared|teeth-baring/i, "BURNING_FURY"],
@@ -289,6 +379,8 @@ const KEYWORD_HINTS: Array<[RegExp, ExpressionKey]> = [
   [/content|smile|smiling|happy|warm|pleased|calm|gentle|satisfied|ease/i, "CONTENTED_SATISFACTION"],
   [/ferocious|savage|battle grin|grin|tusk|berserk|bloodlust|predatory|leer/i, "FEROCIOUS_BATTLE_GRIN"],
   [/smirk|sly|cunning|scheming|greedy|scaveng|opportunistic|knowing/i, "CUNNING_GREEDY_SMIRK"],
+  [/contempt|disdain|sneer|haughty|proud|arrogant|superior|snob|scorn|dismissive/i, "PROUD_CONTEMPT"],
+  [/nervous|fear|fearful|afraid|coward|terrified|panic|jumpy|anxious|timid|alarm|wary/i, "NERVOUS_FEAR"],
 ];
 
 function hashOf(text: string): number {
@@ -318,7 +410,8 @@ export function resolveExpressionKey(
   seed?: string,
   fallbackKey?: ExpressionKey,
 ): ExpressionKey {
-  const pool = expressionPoolFor(raceFamilyOf(race));
+  const family = raceFamilyOf(race);
+  const pool = expressionPoolFor(family);
   const matched = matchExpressionKey(raw);
   if (matched && pool.includes(matched)) return matched;
   if (fallbackKey && pool.includes(fallbackKey)) return fallbackKey;
@@ -330,31 +423,42 @@ export function resolveExpressionKey(
       SORROWFUL_COLD_RESOLVE: "DEAD_EMPTINESS",
       BURNING_FURY: "BURNING_FURY",
       DEAD_EMPTINESS: "DEAD_EMPTINESS",
+      PROUD_CONTEMPT: "PROUD_CONTEMPT",
+      NERVOUS_FEAR: "NERVOUS_FEAR",
     };
     const mapped = analog[matched];
     if (pool.includes(mapped)) return mapped;
   }
+  // 🆕 Fallback — из взвешенного видового пула, а не из всех восьми подряд.
+  const fallbackPool = preferredExpressionPoolFor(family);
   const basis = `${seed ?? ""}|${race ?? ""}|${raw ?? ""}`;
-  return pool[hashOf(basis) % pool.length];
+  return fallbackPool[hashOf(basis) % fallbackPool.length];
 }
 
-export function expressionFieldFor(key: ExpressionKey): string {
+/**
+ * 🆕 Поле досье: "ИМЯ — read". Read ВИДОВОЙ: безклыкий вид не читает «tusks».
+ * Ключ резолвится по имени, поэтому смена read ничего не ломает.
+ */
+export function expressionFieldFor(key: ExpressionKey, hasTusks = true): string {
   const b = EXPRESSION_LIBRARY[key];
-  return `${b.name} — ${b.short}`;
+  const short = !hasTusks && b.shortNoTusks ? b.shortNoTusks : b.short;
+  return `${b.name} — ${short}`;
 }
 
 const ORK_TUSK_PHRASE =
   /two large lower-jaw TUSKS rising past the upper lip as bold ivory-white pixel blocks \(tusks are permanent orc anatomy, always visible, NOT an expression\)/;
-
 const FORBIDDEN_MARKER = "STRICTLY FORBIDDEN:";
 
 /**
  * Полный текст блока с адаптациями:
  *   • клыки — у орочьего семейства; у прочих клыкастых видов своя формулировка;
- *   • «pointed nose» сморка — только у гоблиноидов;
+ *   • у гуманоидов зубы описываются нейтрально, без «species dentition»;
  *   • «a man who» → «a woman who» для женских персонажей;
- *   • 🆕 при постоянных клыках декларация вставляется ПЕРЕД списком запретов и
+ *   • при постоянных клыках декларация вставляется ПЕРЕД списком запретов и
  *     учитывает, открыт рот в этом блоке или закрыт (без самопротиворечий).
+ *
+ * 🆕 Форму носа блок больше НЕ диктует нигде — её задаёт видовая анатомия,
+ * поэтому видовая заплатка «pointed nose → nose» не нужна.
  */
 export function renderExpressionBlock(
   key: ExpressionKey,
@@ -366,16 +470,17 @@ export function renderExpressionBlock(
   let text = entry.block;
 
   if (key === "FEROCIOUS_BATTLE_GRIN" && family !== "ork") {
+    const plainTeeth = "upper and lower teeth as a single bold ivory-white pixel row";
     text = text.replace(
       ORK_TUSK_PHRASE,
       hasTusks
         ? "two lower-jaw TUSKS rising past the upper lip as bold ivory-white pixel blocks (permanent species anatomy, always visible, NOT an expression)"
-        : "upper and lower teeth as a single bold ivory-white pixel row (permanent species dentition, NOT an expression)",
+        : isMonsterFamily(family)
+        ? `${plainTeeth} (permanent species dentition, NOT an expression)`
+        : plainTeeth,
     );
   }
-  if (key === "CUNNING_GREEDY_SMIRK" && family !== "goblinoid") {
-    text = text.replace("Wrinkled pointed nose", "Wrinkled nose");
-  }
+
   if ((gender ?? "").toLowerCase().startsWith("f")) {
     text = text.replace("of a man who feels nothing", "of a woman who feels nothing");
   }
@@ -383,12 +488,10 @@ export function renderExpressionBlock(
   if (hasTusks && !/TUSKS/.test(text)) {
     let tuskLine: string;
     if (entry.mouthOpen) {
-      // Рот открыт: клыки обрамляют крик, зубы обнажены — это НЕ противоречие.
       tuskLine =
         "Two lower TUSKS are permanent species anatomy — bold ivory-white pixel blocks rising past the " +
         "upper lip and framing the open snarl; they are anatomy, not part of the expression.";
     } else {
-      // Рот закрыт: клыки видны past the closed lips и не считаются «bared teeth».
       text = text
         .replace(/NO teeth showing/gi, "NO teeth bared")
         .replace(/\bno teeth\b/gi, "no teeth bared")

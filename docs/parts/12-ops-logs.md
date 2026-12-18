@@ -21,8 +21,8 @@ Creation** |
 
 - `res.game.chapters.length > 0` (старый flow);
 - `!!initialGameIdea && !!worldSummary && chapters.length === 0` (Вариант B).
+  После этого — `navigate(/games/:nid, { replace: true })` + `window.location.reload()`.
 
-После этого — `navigate(/games/:nid, { replace: true })` + `window.location.reload()`.
 ---
 
 ## 👥 Characters Panel Grouping
@@ -39,7 +39,6 @@ Creation** |
 
 **5-level fallback для Protagonist:** `level.party` → первый `ally` в `chapters[0].newCharacters` → первый `ally`
 среди всех → первый из `initialGameIdea.characterIdeas` → первый персонаж в списке.
-
 Дополнительно:
 
 - Персонажи **дедуплицируются по nid** (сервер иногда возвращал дубли между главами — 🆕 исправлено в `mergeCharacters`).
@@ -55,6 +54,10 @@ Creation** |
 - 🆕 **Внешность — случайный ролл, а не канон**: кнопка **Re-roll look** в карточке перерождает лицо/волосы/одежду/
   палитру; характер и лор не меняются. Раса **sticky** (лор → прошлый снапшот), а видовая анатомия (`raceTraits`)
   **одинакова у всех персонажей одной расы** — дословная копия общего канона `data/race-dossiers/<gameNid>.json`.
+- 🆕 **Выражение — под характер, а не кубик** (волна 15): кнопка **Re-pick expression** (иконка `Smile`) шлёт
+  `POST /appearance-dossier { pickExpression:true }` — LLM выбирает один из 8 залоченных блоков по
+  personality/role/backstory и возвращает `expressionReason`; меняются **только** `expression` и `portraitPrompt`,
+  остальные 13 полей байт-в-байт. Превью при этом штатно становится `stale`.
 - 🆕 Открытие карточки **не шлёт запросов** на досье (ленивая дозаливка расы удалена): раса и промпт освежаются
   на сервере при чтении БД и при нажатии кнопок.
 
@@ -104,10 +107,14 @@ bake статиков |
 | `deno run --allow-all portrait-processing/repair-portrait-refs.ts [--dry-run] [project.ltproj]` | 🆕 Починка ссылок:
 PNG+manifest в проектах, валидность PNG по содержимому, регистрация PNG-сирот; не зависит от читаемости units.json |
 | 🆕
-`deno check ai/universe-canon.ts ai/portrait-expression-library.ts ai/build-portrait-prompt.ts ai/gen-appearance-dossier.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts` |
-Проверка типов конвейера внешности и канона вселенной после правок |
-🆕 **Миграция старых досье к общей анатомии рас** — не deno-task, а три фазы поверх HTTP API
-(A: `force:false` каждому без расы → B: один `forceRace:true` на расу → C: проверка `distinctTraits=1`).
+`deno check ai/universe-canon.ts ai/portrait-expression-library.ts ai/types/appearance-dossier.ts ai/types/race-dossier.ts ai/race-dossier-store.ts ai/build-portrait-prompt.ts ai/gen-appearance-dossier.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts` |
+Проверка типов конвейера внешности, выражений и канона вселенной после правок (🆕 запускать **из `server/`**) |
+🆕 **Миграция старых досье** — не deno-task, а вызовы поверх HTTP API. С волны 15 канон расы **лечится сам**
+(устаревший/legacy перегенерируется при первом касании `/appearance-dossier`), поэтому обязательны только два шага:
+A: любой `POST /appearance-dossier` со снапшотом (освежение расы/анатомии/expression/summary) →
+B: `POST /appearance-dossier { pickExpression:true }` на каждого персонажа (выражение под характер) →
+C: проверка `distinctTraits=1` и «имя блока в досье == EXPRESSION — NAME: в промпте».
+`forceRace:true` остаётся для **принудительной** перегенерации канона расы.
 Полный PowerShell-скрипт и разобранный пример — в «🪖 Ростер всех юнитов» → «Миграция старых досье».
 
 ### Терминал 2 — Frontend (Vite)
@@ -145,7 +152,6 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
 `approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`,
 🆕 `appearance-dossier`, 🆕 `race-dossier`, 🆕 `portrait-generate`, 🆕 `universe`
-
 Полезные сообщения пайплайна:
 
 - `Checkpoint saved: …`, `Resuming: skipping …`
@@ -191,16 +197,26 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - 🆕 `[unit-coords] Recruitable nid "X" is not in the provided list — skipped`
 - 🆕 `[unit-coords] No valid tile for recruitable/ally "X" — skipped`
 - 🆕 `[unit-coords] No valid tile found for the boss on this map`
-
-**🆕 Канон вселенной (волна 14):**
-
+  **🆕 Канон вселенной (волна 14):**
 - `Universe canon resolved for game creation { gameNid, universe, explicit }` — при `POST /create-game`
 - `Universe canon backfilled for game { gameNid, universe }` — lazy-бэкфилл в `create-next-chapter.ts`
 - `Universe canon backfilled for game { gameNid, universe }` — lazy-бэкфилл в `/appearance-dossier`
 - `Game Created (Incomplete — awaiting prologue) { gameNid, duration, universe }`
-
-**🆕 Внешность: блочный промпт v20.3 + канон вселенной (волна 14):**
+  **🆕 Выражение под характер + само-лечение канона расы (волна 15):**
+- `[appearance-dossier] expression re-picked for <name>: <KEY> — <reason>` — точечный выбор выражения
+  (`pickExpression:true`); `reason` — чем этот блок подходит персонажу
 -
+`[appearance-dossier] species canon "<Race>" refreshed (stale/legacy cache) → applied to N character(s) of <gameNid> (universe=<label>)` —
+канон расы был устаревшим/legacy и перегенерировался **сам**, без ручного `forceRace`
+-
+`[race-dossier] Shared species anatomy "<Race>" ready for <gameNid> (universe=<label>, rev=2, replaced stale/legacy canon)` —
+хвост `replaced stale/legacy canon` появляется только когда старая запись была заменена
+- в логе ролла: `expression=<KEY>(character-fit)` — блок выбрала модель под характер;
+  `expression=<KEY>(fallback)` — сработал fallback из ролла
+- в итоговом логе роута: `expression=<NAME> [picked]` — это был точечный `pickExpression`
+  **🆕 Внешность: блочный промпт v20.3 + канон вселенной (волна 14):**
+-
+
 `[appearance-dossier] rolled a new look for <name> (seed=<hex8>, race=<Race>, universe=<label>, expression=<KEY>, species canon=shared|own, lore constraints=N, game=<gameNid>)`
 — новый ролл; `seed` = nonce ролла (в БД не хранится), `universe` = канон франшизы, `expression` = ключ блока
 библиотеки, `lore constraints` — сколько явных указаний внешности взято из лора
@@ -208,8 +224,10 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[appearance-dossier] <unit>: rerolled|snapshot|rolled (lang=…, race=…, universe=…, seed=…)` — итог
   `POST /appearance-dossier`
 -
+
 `[appearance-dossier] species canon "<Race>" regenerated → applied to N character(s) of <gameNid> (universe=<label>)` —
 bulk `forceRace`
+
 - `[appearance-dossier] Attached N/M random-look dossier(s) during chapter generation (universe=<label>)` — этап главы
 - `[appearance-dossier] Appearance dossier translation failed — keeping English` / `… keeping previous display copy`
 - `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid> (universe=<label>)` — первый (и единственный)
@@ -221,12 +239,11 @@ bulk `forceRace`
 - `[portrait-generate] dossier refresh unavailable for <unit>: …` — освежение снапшота не удалось (нефатально)
 - `[portrait-generate] <unit>: WxH (aspect …, want 1.333), N KB, prompt N chars (cached)` — генерация через прокси
   завершилась и закэширована; `prompt N chars` — длина **блочного** промпта (лимит 6400)
-
-⚠️ Несколько вызовов `genAppearanceDossier` в прокси — **не дубли**: у каждого свой `ROLL SEED`, поэтому
-per-call кэш и in-flight dedup их намеренно не склеивают. `genRaceDossier`, наоборот, дедупится: один вызов на расу.
-
-**🆕 Runtime-библиотека портретов (`portrait-library-store.ts`):**
-
+  ⚠️ Несколько вызовов `genAppearanceDossier` в прокси — **не дубли**: у каждого свой `ROLL SEED`, поэтому
+  per-call кэш и in-flight dedup их намеренно не склеивают. `genRaceDossier`, наоборот, дедупится: один вызов на расу.
+  🆕 `pickCharacterExpression` тоже дедупится нормально (без nonce) — повторный Re-pick expression для того же
+  персонажа не шлёт второй запрос в прокси.
+  **🆕 Runtime-библиотека портретов (`portrait-library-store.ts`):**
 - `[portrait-library] overlay applied: N upsert(s), M deletion(s)` — при старте, когда оверлей из
   `data/portrait-library.json` накатывается на in-memory массив
 - `[portrait-library] auto-exported all-portrait-options.ts (N portraits)` — после мутации (add/update/delete) через
@@ -234,9 +251,7 @@ per-call кэш и in-flight dedup их намеренно не склеиваю
 - `[portrait-library] all-portrait-options.ts refreshed (N portraits)` — ручной `deno task portraits:export-ts`
 - `[portrait-library] all-portrait-options.ts already up to date` — ручной экспорт, изменений не было
 - `[portrait-library] N portraits (K upsert(s), L deletion(s) pending export)` — статистика store
-
-**🆕 Статичные портреты / оптимизация / rename / repair:**
-
+  **🆕 Статичные портреты / оптимизация / rename / repair:**
 - `[portrait-manager] added "<name>" WxH, N KB (static|atlas)` — итог добавления
 - 🆕 `[portrait-optimize] <name>: …, protected N px` — пиксели персонажа сдвинуты от KEY (защита от дыр)
 - 🆕 `[portrait-optimize] <name>: dropped redundant original (atlas is lossless as-is)` — legacy-оригинал атласа снят
@@ -255,21 +270,18 @@ per-call кэш и in-flight dedup их намеренно не склеиваю
 
 - `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
   `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
-
-**🆕 Прокси генерации изображений (консоль mantella_deepseek):**
-
+  **🆕 Прокси генерации изображений (консоль mantella_deepseek):**
 - `image_gen: картинка готова за Nс, скачиваю оригинал` / `image_gen: скачано N байт`
 - `image_gen: транзиентная ошибка evaluate (навигация?): …` — Qwen перезагрузил страницу, опрос переживает
 - `POST /v1/images/generations` с `{bytes, elapsed}` — итог HTTP-генерации
+  **Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
+  `[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
+  `[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
+  `[portrait-picker] pick canceled`, `[portrait-picker] pick failed: …`, `[portrait-picker] powershell exited, code: …`,
+  `[portrait-picker][powershell] <stderr>` — ошибки самого PowerShell.
+  Диагностика шрифтов движка — отдельно: `LT_FONT_DEBUG=1` → строки калибровки `FONT …` в stdout движка +
+  дампы глифов в `font_debug/` (см. «🔤 Кириллица и TTF-фоллбэк»).
 
-**Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
-`[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
-`[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
-`[portrait-picker] pick canceled`, `[portrait-picker] pick failed: …`, `[portrait-picker] powershell exited, code: …`,
-`[portrait-picker][powershell] <stderr>` — ошибки самого PowerShell.
-
-Диагностика шрифтов движка — отдельно: `LT_FONT_DEBUG=1` → строки калибровки `FONT …` в stdout движка +
-дампы глифов в `font_debug/` (см. «🔤 Кириллица и TTF-фоллбэк»).
 ---
 
 ## ⚙️ Конфигурация embedding

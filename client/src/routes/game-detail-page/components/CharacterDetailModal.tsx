@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   X, User, Sparkles, Sword, Shield, Heart, Skull, Target, Crown, Users, BookOpen,
   Quote, Activity, ScrollText, RefreshCw, Palette, Wand2, Copy, Check, Loader2,
-  ImagePlus, Save, Dices,
+  ImagePlus, Save, Dices, Smile,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import apiCall from "@/lib/api-call";
@@ -31,9 +31,15 @@ interface CharacterDetailModalProps {
   appearanceDossierTranslated?: Partial<AppearanceDossier>;
   /** force = новый случайный ролл внешности (характер/лор не меняются). */
   onGenerateAppearance?: (force?: boolean) => Promise<void>;
+  /**
+   * 🆕 Волна 15: точечный выбор выражения под характер (LLM меняет ТОЛЬКО
+   * expression). Возвращает reason модели — чем этот блок подходит персонажу.
+   */
+  onRepickExpression?: () => Promise<string | undefined>;
 }
 
 type GeneratedImage = { base64: string; width: number; height: number };
+
 type GenResult = {
   success: boolean;
   status?: "idle" | "running" | "done" | "error";
@@ -83,7 +89,7 @@ export default function CharacterDetailModal({
   character, deadRecord, isProtagonist, classInfo, onClose, getPortraitUrl,
   gameNid, directory, onPortraitChanged, factionName, factionDesc,
   appearanceDossier, appearanceDossierTranslated,
-  onGenerateAppearance,
+  onGenerateAppearance, onRepickExpression,
 }: CharacterDetailModalProps) {
   const { characterIdea, unitData, portraitMetadata } = character;
   const ideaT = character.characterIdea_translated;
@@ -109,6 +115,11 @@ export default function CharacterDetailModal({
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
+
+  // 🆕 Точечный выбор выражения: отдельный спиннер + reason от модели.
+  const [expressionBusy, setExpressionBusy] = useState(false);
+  const [expressionReason, setExpressionReason] = useState<string | null>(null);
+
   const [genBusy, setGenBusy] = useState(false);
   const [genSaving, setGenSaving] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -120,9 +131,26 @@ export default function CharacterDetailModal({
     if (!onGenerateAppearance) return;
     setAppearanceBusy(true);
     setAppearanceError(null);
+    setExpressionReason(null);
     try { await onGenerateAppearance(force); }
     catch (e) { setAppearanceError(e instanceof Error ? e.message : String(e)); }
     finally { setAppearanceBusy(false); }
+  };
+
+  /** 🆕 Меняется ТОЛЬКО выражение: лицо/волосы/одежда/палитра остаются как есть. */
+  const runRepickExpression = async () => {
+    if (!onRepickExpression || expressionBusy) return;
+    setExpressionBusy(true);
+    setAppearanceError(null);
+    setExpressionReason(null);
+    try {
+      const reason = await onRepickExpression();
+      setExpressionReason(reason?.trim() || "Expression re-picked to fit this character.");
+    } catch (e) {
+      setAppearanceError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExpressionBusy(false);
+    }
   };
 
   const copyPortraitPrompt = async () => {
@@ -134,7 +162,7 @@ export default function CharacterDetailModal({
     } catch { /* clipboard недоступен */ }
   };
 
-  // Новый ролл = новый промпт: старое превью больше не соответствует лицу.
+  // Новый ролл ИЛИ новое выражение = новый промпт: старое превью уже не то лицо.
   const promptKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const key = appearanceDossier?.portraitPrompt ?? "";
@@ -150,6 +178,7 @@ export default function CharacterDetailModal({
   // Восстановление после закрытия карточки: при открытии читаем статус/результат.
   useEffect(() => {
     let stop = false;
+    setExpressionReason(null);
     (async () => {
       try {
         const r = await apiCall<GenResult>(
@@ -397,14 +426,17 @@ export default function CharacterDetailModal({
                       Snapshot of the last <b className="font-medium text-foreground/80">random look roll</b> under the
                       <b className="font-medium text-foreground/80"> v20.3 portrait canon</b>: bust only (head, neck, shoulders),
                       locked plain dark round eyes, emotion carried by brows and mouth from a fixed expression library.
-                      Personality and lore stay canonical; only explicit appearance facts from the lore are binding —
-                      everything else is re-rolled by <b className="font-medium text-foreground/80">Re-roll look</b>.
+                      The <b className="font-medium text-foreground/80">EXPRESSION block is cast to fit this character</b> —
+                      personality, role and lore decide it, not the dice.
+                      <b className="font-medium text-foreground/80"> Re-pick expression</b> re-casts that block alone;
+                      <b className="font-medium text-foreground/80"> Re-roll look</b> re-rolls the whole face.
+                      Only explicit appearance facts from the lore are binding.
                     </p>
                     <DossierRow label="Summary" translated={dT?.summary} original={appearanceDossier.summary} />
                     <DossierRow label="Race" translated={dT?.race} original={appearanceDossier.race} />
                     <DossierRow label="Species anatomy" translated={dT?.raceTraits} original={appearanceDossier.raceTraits} />
                     <DossierRow label="Face" translated={dT?.face} original={appearanceDossier.face} />
-                    <DossierRow label="Expression (library block)" translated={dT?.expression} original={appearanceDossier.expression} />
+                    <DossierRow label="Expression (character-fit block)" translated={dT?.expression} original={appearanceDossier.expression} />
                     <DossierRow label="Build" translated={dT?.build} original={appearanceDossier.build} />
                     <DossierRow label="Skin" translated={dT?.skin} original={appearanceDossier.skin} />
                     <DossierRow label="Hair" translated={dT?.hair} original={appearanceDossier.hair} />
@@ -429,18 +461,31 @@ export default function CharacterDetailModal({
                         title="Copy the English portrait prompt: v20.3 blocks (flat frontal light, locked dark round eyes, library EXPRESSION block with STRICTLY FORBIDDEN list, bust-only 4:3 1K frame, strictly 14 muted CRT colors, flat RGB(128,160,128) sage background)">
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
                       </Button>
-                      <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy}
+                      <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy || expressionBusy}
                         title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this look snapshot and the story's tone/world. Closing the card no longer loses the result.">
                         {genBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<ImagePlus className="h-3.5 w-3.5 mr-1" />)}
                         {genImage ? "Regenerate image" : "Generate portrait"}
                       </Button>
-                      <Button size="sm" variant="outline" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}
+                      <Button size="sm" variant="outline" disabled={expressionBusy || appearanceBusy || !onRepickExpression}
+                        onClick={runRepickExpression}
+                        title="Ask the model to cast the ONE expression block that best fits this character's personality, role and lore. Only the expression changes — face, hair, eye setting, skin, clothing, headwear, marks and palette stay exactly as they are. The portrait preview becomes stale, because the EXPRESSION block inside the prompt changed.">
+                        {expressionBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Smile className="h-3.5 w-3.5 mr-1" />)}
+                        Re-pick expression
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={appearanceBusy || expressionBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}
                         title="Roll a brand-new random appearance (hair, eye setting, skin, face, build, expression block, clothing, marks, palette). Character, personality and lore are untouched; only explicit appearance facts written in the lore are kept. No weapons or props are ever rolled — the frame is bust-only.">
                         {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Dices className="h-3.5 w-3.5 mr-1" />)}
                         Re-roll look
                       </Button>
                       {appearanceError && (<span className="text-xs text-red-500">{appearanceError}</span>)}
                     </div>
+
+                    {expressionReason && (
+                      <p className="text-[11px] leading-relaxed text-emerald-600 dark:text-emerald-400">
+                        <b className="font-semibold">Expression cast for this character:</b> {expressionReason}
+                        {" "}Everything except the expression is unchanged — press <b className="font-semibold">Generate portrait</b> to render it.
+                      </p>
+                    )}
 
                     {genError && <p className="text-xs text-red-500 whitespace-pre-line">{genError}</p>}
                     {genSavedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{genSavedMsg}</p>}
@@ -449,8 +494,8 @@ export default function CharacterDetailModal({
                       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
                         <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                          An earlier image exists for this character, but it was made for a previous look roll or an older
-                          prompt canon. Press <b className="font-semibold">Generate portrait</b> to render the current one
+                          An earlier image exists for this character, but it was made for a previous look roll, a different
+                          expression block or an older prompt canon. Press <b className="font-semibold">Generate portrait</b> to render the current one
                           (v20.3: bust-only 4:3 1K, strictly 14 muted colors, locked dark round eyes).
                         </span>
                       </div>
@@ -492,9 +537,9 @@ export default function CharacterDetailModal({
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
                       Roll a random appearance for this character: race and species anatomy, face, an EXPRESSION block from
-                      the fixed library, skin with undertones, eye setting, hair, clothing, headwear, right-cheek marks and a
-                      muted 14-color palette — plus the deterministic v20.3 block prompt (bust only, 4:3 1K, flat sage background).
-                      Only explicit appearance facts from the lore are kept — the rest is random.
+                      the fixed library cast to fit the character, skin with undertones, eye setting, hair, clothing, headwear,
+                      right-cheek marks and a muted 14-color palette — plus the deterministic v20.3 block prompt (bust only,
+                      4:3 1K, flat sage background). Only explicit appearance facts from the lore are kept — the rest is random.
                     </p>
                     <Button size="sm" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(false)}>
                       {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Wand2 className="h-3.5 w-3.5 mr-1" />)}

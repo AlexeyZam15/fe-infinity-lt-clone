@@ -35,7 +35,9 @@ TEXT-колонка `narrative_overview`.
 его отдельным параметром либо резолвят детектом.
 🆕 **Lazy-бэкфилл старых игр:** `create-next-chapter.ts` и `/appearance-dossier` дозаливают пустой
 `worldSummary.universe` при первом касании (`insertGame`, без LLM и без реролла лица). Чип вселенной появляется
-в World & Lore; видовая анатомия становится франшизной со следующего `forceRace`/реролла.
+в World & Lore. 🆕 **Волна 15:** устаревший канон расы (legacy без штампа `universe`/`canonRev`, другая вселенная
+или старая ревизия) перегенерируется **автоматически** при первом касании `/appearance-dossier` и применяется
+ко всей расе — ручной `forceRace` больше не обязателен.
 **`nid` vs `title`:** `nid`/`directory` строятся из `originalTitle` через `sluggify()`; `title` — на языке пользователя.
 **Checkpoint'ы фазы 1** пишутся в БД сразу после каждого шага (`worldSummary`, `previousChapterMusic`,
 `initialGameIdea`) — это и есть основа для Resume.
@@ -62,8 +64,12 @@ TEXT-колонка `narrative_overview`.
   не попадают ни в UI, ни в генерацию изображений. Формат — 🆕 **блочный канон v20.3** (opening / LIGHTING /
   EYES / EXPRESSION / Subject / SKIN TONE / DETAILS / RENDERING, блоки через пустую строку).
   🆕 **Поля досье** (см. «🪖 Ростер всех юнитов»): кламп применяется при ролле, старые досье на чтении не режутся;
-  `expression` хранит **имя блока библиотеки + короткий read**, `eyes` — **только посадку**, `accessories` —
-  **только головной убор**, `palette` — **6–8** именованных muted-тонов.
+  `expression` хранит **имя блока библиотеки + короткий read** (🆕 блок выбирается LLM под характер, ролл/hash —
+  fallback; read видовой — безклыкий вид не читает «tusks»), `eyes` — **только посадку**, `accessories` —
+  **только головной убор**, `palette` — **6–8** именованных muted-тонов, `raceTraits` — ≤240 симв.
+  🆕 **`summary` санитайзер** (`sanitizeDossierSummary`, волна 15): на освежении/ролле приводит legacy-строки к
+  канону v20.3 — «glowing/amber eyes» → «dark eyes», предметы вырезаются, размерный эпитет снимается при конфликте
+  с биологией вида, осиротевшая запятая перед точкой убирается. Идемпотентно, без LLM; `promptHash` не меняется.
   🆕 Seed ролла в БД **не хранится** — только в логе и в ответе API (`seed`).
   **`/portrait-manager/assign` обновляет БД сам** (portrait_nid + portraitMetadata + usedPortraits).
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
@@ -273,15 +279,16 @@ affinity: Affinity | null;
 portrait_nid: string;
 stat_cap_modifiers?: Record<string, number>;
 }
-// 🆕 server/ai/types/appearance-dossier.ts (v20.3)
+// 🆕 server/ai/types/appearance-dossier.ts (v20.3 + волна 15)
 // LLM-схема = 14 визуальных полей (без portraitPrompt); полный тип добавляет промпт.
 // Досье = СНАПШОТ последнего случайного ролла; race — sticky, raceTraits — общий канон расы.
+// 🆕 expression выбирается LLM под характер (ролл/hash — fallback); read видовой.
 interface AppearanceDossier {
 summary: string;
 race?: string;                      // имя вида: лор → прошлый снапшот → LLM один раз
-raceTraits?: string;                // ДОСЛОВНАЯ копия RaceDossier.anatomy (общая для всей расы)
+raceTraits?: string;                // ДОСЛОВНАЯ копия RaceDossier.anatomy (общая для всей расы, ≤240 симв.)
 face: string;
-expression?: string;                // 🆕 "ИМЯ БЛОКА — read" из библиотеки (BURNING FURY — …)
+expression?: string;                // 🆕 "ИМЯ БЛОКА — read"; блок выбран под характер (8 блоков библиотеки)
 build: string; skin: string; hair: string;
 eyes: string;                       // 🆕 ТОЛЬКО посадка (setting): глаза залочены — тёмный круг без бликов
 clothing: string;
@@ -291,40 +298,56 @@ palette: string;                    // 🆕 6–8 записей "#RRGGBB name" 
 vibe: string;
 portraitPrompt: string;             // 🆕 детерминированный БЛОЧНЫЙ EN-канон v20.3
 }
-// 🆕 server/ai/portrait-expression-library.ts — библиотека EXPRESSION-блоков v20.3
+// 🆕 server/ai/portrait-expression-library.ts — библиотека EXPRESSION-блоков v20.3 + волна 15
 type ExpressionKey =
 | "BURNING_FURY" | "DEAD_EMPTINESS" | "SORROWFUL_COLD_RESOLVE"
-| "CONTENTED_SATISFACTION" | "FEROCIOUS_BATTLE_GRIN" | "CUNNING_GREEDY_SMIRK";
+| "CONTENTED_SATISFACTION" | "FEROCIOUS_BATTLE_GRIN" | "CUNNING_GREEDY_SMIRK"
+| "PROUD_CONTEMPT" | "NERVOUS_FEAR";                    // 🆕 +2 архетипа (надменные / трусливые)
 type RaceFamily = "human" | "ork" | "goblinoid" | "undead" | "daemon" | "construct" | "beast" | "other";
 interface ExpressionBlock {
 key: ExpressionKey;
 name: string;                       // попадает в "EXPRESSION — NAME:"
 short: string;                      // ≤12 слов для поля досье и карточки
-block: string;                      // brows + mouth + jaw + narrative + STRICTLY FORBIDDEN
+shortNoTusks?: string;              // 🆕 видовой read для безклыких видов (человек не «с бивнями»)
+block: string;                      // brows + mouth + jaw + narrative + STRICTLY FORBIDDEN (форму носа НЕ диктует)
 gaze: string;                       // финальная gaze-фраза блока EYES (форму глаз НЕ меняет)
 mood: string; moodSource: string;   // настроение для LIGHTING (всегда из выражения/цвета)
 showsTeeth: boolean;
 mouthOpen: boolean;                 // 🆕 формулировка клыков зависит от того, открыт рот
+bestFor: string;                    // 🆕 подсказка модели: каким персонажам блок подходит
 }
-resolveExpressionKey(raw, race, seed?, fallbackKey?): ExpressionKey
-renderExpressionBlock(key, family, gender?, hasTusks?): string  // клыки ПЕРЕД списком запретов
-expressionFieldFor(key): string;    expressionPoolFor(family): ExpressionKey[]
+resolveExpressionKey(raw, race, seed?, fallbackKey?): ExpressionKey   // fallback из взвешенного видового пула
+renderExpressionBlock(key, family, gender?, hasTusks?): string        // клыки ПЕРЕД списком запретов
+expressionFieldFor(key, hasTusks?): string;                           // 🆕 видовой read
+expressionPoolFor(family): ExpressionKey[];                           // 🆕 все 8 блоков доступны всем расам
+preferredExpressionPoolFor(family): ExpressionKey[];                  // 🆕 взвешенный fallback-пул
+expressionMenu(): string;                                             // 🆕 меню выбора для промпта
 raceFamilyOf(race?): RaceFamily;    isMonsterFamily(family): boolean
-hasPermanentTusks(family, ...texts): boolean                    // клыки = анатомия, не выражение
+hasPermanentTusks(family, ...texts): boolean                    // 🆕 гоблиноид НЕ наследует бивни; понимает «no tusks»
 alignBuildToSpecies(build, family): string                      // грот не получает шею быка
 skinExclusionsFor / skinFallbackFor / speciesUndertoneFor / eyeSettingFallbackFor (family): string
-// 🆕 server/ai/types/race-dossier.ts — общий канон расы (только анатомия)
+// 🆕 server/ai/types/race-dossier.ts — общий канон расы (только анатомия) + штамп вселенной
+const RACE_CANON_REV = 2;             // 🆕 ревизия правил/промпта; ниже = запись устарела
 interface RaceDossier {
 race: string;                       // каноническое имя вида, 1-3 слова
-anatomy: string;                    // одна строка ≤~28 слов: череп/челюсть/бровь/уши/нос/зубы/шея/плечи + шкура вида
+anatomy: string;                    // одна строка ≤~30 слов / 240 симв.: череп/челюсть/бровь/уши/нос/зубы/шея/плечи + шкура вида
 }
 interface RaceDossierEntry {
-race: string; key: string;          // key = raceKeyOf(race): 'Ork (Warboss)' → 'ork'
+race: string; key: string;          // key = raceKeyOf(race): 'Ork (Warboss)' → 'ork', 'Gretchin' → 'grot'
 dossier: RaceDossier;
 translated?: Partial<RaceDossier>;
 lang?: string;
 updatedAt: number;
+universe?: string | null;           // 🆕 штамп вселенной (label; null = франшиза не определена; undefined = legacy)
+canonRev?: number;                  // 🆕 RACE_CANON_REV на момент записи
 }
+// 🆕 server/ai/race-dossier-store.ts — вселенной-осознанный кэш
+raceKeyOf(race?): string                                   // + алиасы gretchin/gretchen → grot, ork-boy/ork-nob → ork
+getCachedRaceEntry(gameNid?, race?, universe?): RaceDossierEntry | undefined   // только свежая запись
+getStoredRaceEntry(gameNid?, race?): RaceDossierEntry | undefined              // 🆕 сырая запись (фоллбэк)
+getCachedRaceDossier(gameNid?, race?, universe?): RaceDossier | undefined
+noteGameUniverse(gameNid, universe: string|null): void     // 🆕 фиксирует вселенную игры в файле кэша
+putRaceEntry(gameNid, race, entry): void                   // атомарная запись (tmp+rename)
 // 🆕 server/ai/build-portrait-prompt.ts — публичные константы и API (v20.3)
 PORTRAIT_PROMPT_MAX_CHARS = 6400;                 // блочный канон длиннее однострочного (3200)
 GENERATION_KEY_HEX = "#80A080";                   // точный COLORKEY движка
@@ -348,17 +371,22 @@ characterIdea, unitDesc?, worldName?, worldDescription?, tone?, targetLanguage?,
 knownRace?,                         // имя расы из прошлого снапшота (sticky)
 universe?,                          // 🆕 канон вселенной (иначе детект по миру/описанию/тону)
 }): Promise<{ dossier; dossierTranslated?; lang?; seed? }>
-refreshDossierSnapshot({ dossier, characterIdea?, unitDesc?, gameNid?, worldName?, worldDescription?, tone?, targetLanguage? })
-: Promise<{ dossier; changed; translatedPatch? }>   // без LLM
+refreshDossierSnapshot({ dossier, characterIdea?, unitDesc?, gameNid?, worldName?, worldDescription?, tone?, targetLanguage?, universe? })
+: Promise<{ dossier; changed; translatedPatch? }>   // без LLM; 🆕 нормализует expression/summary, universe-фильтр кэша
 translateDossierFields(dossier, lang?): Promise<Partial<AppearanceDossier> | undefined>
-rollAppearance(race?, universeKey?): { seed; directives; expressionKey }   // 🆕 видовые/вселенские пулы
+rollAppearance(race?, universeKey?): { seed; directives; expressionKey }   // 🆕 expressionKey = fallback
 collectAppearanceConstraints(characterIdea?, unitDesc?): string[]    // только явные факты внешности
-speciesTraitsFromCanon(canon?): string                               // кламп anatomy под raceTraits
+speciesTraitsFromCanon(canon?): string                               // кламп anatomy под raceTraits (≤240)
+sanitizeDossierSummary(raw, race?, raceTraits?): string              // 🆕 legacy-summary → канон v20.3 (без LLM)
+pickExpressionForCharacter({ characterIdea, unitDesc?, race?, raceTraits?, face?, current?, universe? })
+: Promise<{ key; field; reason }>                                    // 🆕 LLM выбирает только выражение
+repickExpression({ dossier, characterIdea, unitDesc?, worldName?, worldDescription?, tone?, targetLanguage?, universe? })
+: Promise<{ dossier; changed; key; reason; translatedPatch? }>       // 🆕 меняет ТОЛЬКО expression
 attachAppearanceDossiers(characters, ctx /* + universe? */): Promise<number>
 // 🆕 server/ai/gen-race-dossier.ts
 genRaceDossier({ race, worldName?, worldDescription?, tone?, universe? }): Promise<RaceDossier>
 ensureRaceDossier({ gameNid, race, worldName?, worldDescription?, tone?, targetLanguage?, force?, universe? })
-: Promise<RaceDossierEntry | null>
+: Promise<RaceDossierEntry | null>   // 🆕 кэш свежий только при совпадении universe+canonRev; устаревший перегенерируется сам
 // Character (финальный)
 interface Character {
 characterIdea: CharacterIdea;

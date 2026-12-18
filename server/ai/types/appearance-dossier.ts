@@ -1,6 +1,7 @@
 import { z } from "zod";
+
 // ============================================================================
-// 🆕 v20.3: ВИЗУАЛЬНОЕ ДОСЬЕ = СЛУЧАЙНЫЙ РОЛЛ под Master Prompt System v20.3.
+// 🆕 v20.3 / волна 15: ВИЗУАЛЬНОЕ ДОСЬЕ = СЛУЧАЙНЫЙ РОЛЛ под Master Prompt v20.3.
 //
 // Канон персонажа — характер/лор (characterIdea). Внешность рождается заново
 // при каждой генерации: жёстко соблюдаются ТОЛЬКО явные указания внешности из
@@ -8,12 +9,13 @@ import { z } from "zod";
 //
 //   race        — имя вида из лора (детерминированно, без LLM);
 //   raceTraits  — видовая анатомия (дословная копия общего канона расы);
-//   expression  — ИМЯ блока из фиксированной библиотеки + короткий read;
+//   expression  — 🆕 ИМЯ блока библиотеки, ВЫБРАННОЕ ПОД ХАРАКТЕР персонажа
+//                 (единственное место, где личность влияет на облик) + read;
 //   eyes        — ТОЛЬКО посадка глаз (цвет/форма залочены фикс-блоком EYES);
-//   accessories — 🆕 ТОЛЬКО головной убор / украшение на голове и ушах;
+//   accessories — ТОЛЬКО головной убор / украшение на голове и ушах;
 //   palette     — 6–8 записей "#RRGGBB name", muted CRT (всего 14 цветов в кадре).
 //
-// 🆕 КАДР = ТОЛЬКО БЮСТ: голова, шея, плечи, ворот одежды. Никакого оружия,
+// КАДР = ТОЛЬКО БЮСТ: голова, шея, плечи, ворот одежды. Никакого оружия,
 // инструментов, сумок, кружек, знамён, рук и предметов в углах кадра.
 //
 // portraitPrompt НЕ генерируется LLM — он собирается детерминированно
@@ -21,6 +23,7 @@ import { z } from "zod";
 //
 // ⚠️ Набор полей менять нельзя: досье лежит в БД на персонаже как снапшот.
 // ============================================================================
+
 export const AppearanceDossierSchema = z.object({
   summary: z.string().describe(
     "ONE sentence, max ~22 words: race + status + the single most striking visual trait OF THIS ROLL (face, skin, hair or garment — never a held object)",
@@ -29,16 +32,16 @@ export const AppearanceDossierSchema = z.object({
     "Species/race name ONLY, 1-4 words (e.g. 'Ork', 'Grot', 'Human', 'Squig', 'Elf'). Must match the species given in the prompt. No clan, no job, no personality",
   ),
   raceTraits: z.string().describe(
-    "Max ~24 words: species-level anatomy for THIS roll — skull, jaw, brow, ears, nose, teeth/tusks, neck/shoulder mass. Species biology only, not this individual's quirks. Teeth/tusks are PERMANENT ANATOMY, never an expression",
+    "The SPECIES CANON line copied VERBATIM (max ~30 words / 240 characters): species-level anatomy — skull, jaw, brow, ears, nose, teeth/tusks, neck/shoulder mass, typical size, species hide. Species biology only, not this individual's quirks. Teeth/tusks are PERMANENT ANATOMY, never an expression. Never give a runt the tusks or bull neck of a bigger species",
   ),
   face: z.string().describe(
     "Max ~26 words, comma-separated: jaw, brow, nose, cheeks, ears, teeth/tusks, face shape. NO eye color, NO eye emotion (no 'crinkled/smiling/narrowed eyes') — expression lives in brows and mouth only",
   ),
   expression: z.string().describe(
-    'Copy the EXPRESSION NAME given in the prompt VERBATIM (one of: BURNING FURY | DEAD EMPTINESS | SORROWFUL COLD RESOLVE | CONTENTED SATISFACTION | FEROCIOUS BATTLE GRIN | CUNNING GREEDY SMIRK), then " — " and a max ~12-word read of brows + mouth. Example: "BURNING FURY — mid-shout snarl, brows slashed into a deep V". Do NOT describe camera angle, head turn or eye shape',
+    'Choose the ONE expression block that BEST FITS this character\'s personality, role and lore, then copy its NAME VERBATIM (one of: BURNING FURY | DEAD EMPTINESS | SORROWFUL COLD RESOLVE | CONTENTED SATISFACTION | FEROCIOUS BATTLE GRIN | CUNNING GREEDY SMIRK | PROUD CONTEMPT | NERVOUS FEAR), then " — " and a max ~12-word read of brows + mouth. Example: "CUNNING GREEDY SMIRK — one-sided sly smirk, asymmetric schemer\'s brow". This is the ONLY field where personality may shape the look. Do NOT describe camera angle, head turn or eye shape',
   ),
   build: z.string().describe(
-    "Max ~14 words: neck and shoulder mass as seen in a tight head-and-shoulders crop. Follow the rolled build directive",
+    "Max ~14 words: neck and shoulder mass as seen in a tight head-and-shoulders crop. Follow the rolled build directive and stay inside the species' size class",
   ),
   skin: z.string().describe(
     "Max ~30 words: base color + undertones + condition/texture (weathered, warty, cracked, oily). Keep the species' own skin hue. Muted CRT-era values only. NO lighting words, NO glow/luminescence, NO shadow-zone talk — lighting is fixed and flat",

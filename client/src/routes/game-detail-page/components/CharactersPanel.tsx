@@ -70,12 +70,15 @@ function createGetPortraitUrl(sessionVersion: number, projectDirectory: string) 
       character.portraitMetadata?.originalName ||
       character.unitData?.nid ||
       "Unknown";
+
     const isFileProtocol =
       typeof window !== "undefined" && window.location.protocol === "file:";
     const base = isFileProtocol ? "http://localhost:8000" : "";
+
     const encodedName = encodeURIComponent(portraitName);
     const encodedUnitNid = encodeURIComponent(unitNid);
     const encodedProject = encodeURIComponent(projectDirectory);
+
     return `${base}/portraits/${encodedName}.png?unitNid=${encodedUnitNid}&project=${encodedProject}&v=${sessionVersion}`;
   };
 }
@@ -92,7 +95,7 @@ function getDeadNid(d: DeadCharacterRecord): string | undefined {
 
 /**
  * Дедупликация: убираем дубликаты персонажей по nid.
- * Сервер иногда возвращает дубли (баг в агрегации между главами).
+ * Сервер иногда возвращал дубли (баг в агрегации между главами).
  * Берём первое вхождение.
  */
 function deduplicateCharacters(characters: Character[]): Character[] {
@@ -119,13 +122,16 @@ function detectProtagonistNid(
   game: Game
 ): string | null {
   if (characters.length === 0) return null;
+
   const characterNids = new Set(characters.map(getUnitNid));
+
   if (chapters.length > 0) {
     const lastChapter = chapters[chapters.length - 1];
     const partyNid = lastChapter?.level?.party;
     if (partyNid && characterNids.has(partyNid)) {
       return partyNid;
     }
+
     const firstChapter = chapters[0];
     const firstAlly = firstChapter?.newCharacters?.find(
       (c) => c.characterIdea?.firstSeenAs === "ally"
@@ -135,15 +141,18 @@ function detectProtagonistNid(
       if (characterNids.has(nid)) return nid;
     }
   }
+
   const firstAllyAnywhere = characters.find(
     (c) => c.characterIdea?.firstSeenAs === "ally"
   );
   if (firstAllyAnywhere) return getUnitNid(firstAllyAnywhere);
+
   const initialIdea = game.initialGameIdea;
   if (initialIdea?.characterIdeas?.[0]?.firstName) {
     const nid = initialIdea.characterIdeas[0].firstName;
     if (characterNids.has(nid)) return nid;
   }
+
   return getUnitNid(characters[0]);
 }
 
@@ -155,6 +164,7 @@ function getRoleGroup(
   const nid = getUnitNid(c);
   if (deadNids.has(nid)) return "fallen";
   if (protagonistNid && nid === protagonistNid) return "protagonist";
+
   const role = c.characterIdea?.firstSeenAs;
   if (role === "ally") return "ally";
   if (role === "allied NPC" || role === "non-playable character") return "npc";
@@ -286,6 +296,7 @@ export default function CharactersPanel({
         method: "POST",
         body: { gameNid: game.nid, unitNid, force },
       });
+
       if (res.success && res.dossier) {
         setAppearanceByNid((m) => ({
           ...m,
@@ -297,6 +308,41 @@ export default function CharactersPanel({
       } else if (!res.success) {
         throw new Error(res.error || "Failed to generate appearance");
       }
+    },
+    [game.nid]
+  );
+
+  // 🆕 Волна 15: точечный выбор выражения под характер (pickExpression).
+  // Сервер меняет ТОЛЬКО поле expression + пересобирает промпт; лицо, волосы,
+  // кожа, одежда, метки и палитра остаются байт-в-байт. Возвращаем reason модели,
+  // чтобы карточка показала, чем этот блок подходит персонажу.
+  const handleRepickExpression = useCallback(
+    async (unitNid: string): Promise<string | undefined> => {
+      const res = await apiCall<{
+        success: boolean;
+        dossier?: AppearanceDossier;
+        dossierTranslated?: Partial<AppearanceDossier>;
+        expressionKey?: string;
+        expressionReason?: string;
+        error?: string;
+      }>("appearance-dossier", {
+        method: "POST",
+        body: { gameNid: game.nid, unitNid, pickExpression: true },
+      });
+
+      if (!res.success || !res.dossier) {
+        throw new Error(res.error || "Failed to re-pick the expression");
+      }
+
+      setAppearanceByNid((m) => ({
+        ...m,
+        [unitNid]: {
+          dossier: res.dossier!,
+          translated: res.dossierTranslated,
+        },
+      }));
+
+      return res.expressionReason;
     },
     [game.nid]
   );
@@ -376,11 +422,13 @@ export default function CharactersPanel({
       enemy: [],
       fallen: [],
     };
+
     for (const c of hydratedCharacters) {
       const matchesGender =
         genderFilter === "all" ||
         c.portraitMetadata?.gender === genderFilter ||
         c.characterIdea?.gender === genderFilter;
+
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -391,10 +439,13 @@ export default function CharactersPanel({
         c.unitData?.klass?.toLowerCase().includes(q) ||
         c.unitData?.faction?.toLowerCase().includes(q) ||
         c.characterIdea?.firstSeenAs?.toLowerCase().includes(q);
+
       if (!matchesGender || !matchesSearch) continue;
+
       const group = getRoleGroup(c, protagonistNid, deadNids);
       result[group].push(c);
     }
+
     return result;
   }, [hydratedCharacters, genderFilter, searchQuery, protagonistNid, deadNids]);
 
@@ -503,9 +554,9 @@ export default function CharactersPanel({
     return getUnitNid(selectedCharacterLive) === protagonistNid;
   }, [selectedCharacterLive, protagonistNid]);
 
-  // 🆕 Досье выбранного персонажа: свежий ролл поверх БД-снапшота.
+  // 🆕 Досье выбранного персонажа: свежий ролл/выбор выражения поверх БД-снапшота.
   // Ленивая дозаливка при открытии карточки больше не нужна: раса выводится
-  // сервером на чтении, видового канона расы нет, промпт пересобирается в БД.
+  // сервером на чтении, промпт пересобирается в normalizeGameDossiers.
   const selectedAppearance = useMemo(() => {
     if (!selectedCharacterLive) return undefined;
     const nid = getUnitNid(selectedCharacterLive);
@@ -571,6 +622,7 @@ export default function CharactersPanel({
               )
             </span>
           </h3>
+
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative">
               <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -786,6 +838,9 @@ export default function CharactersPanel({
           onGenerateAppearance={(force) =>
             handleGenerateAppearance(getUnitNid(selectedCharacterLive), force)
           }
+          onRepickExpression={() =>
+            handleRepickExpression(getUnitNid(selectedCharacterLive))
+          }
           onClose={() => setSelectedCharacter(null)}
           getPortraitUrl={getPortraitUrl}
           gameNid={game.nid}
@@ -893,6 +948,7 @@ function CharacterCard({
   const gender =
     character.portraitMetadata?.gender || character.characterIdea?.gender;
   const isProtagonist = variant === "protagonist";
+
   const borderColors: Record<CardVariant, string> = {
     protagonist: "ring-yellow-500/60 hover:ring-yellow-500",
     ally: "ring-blue-500/30 hover:ring-blue-500/60",
@@ -900,7 +956,9 @@ function CharacterCard({
     enemy: "ring-red-500/30 hover:ring-red-500/60",
     fallen: "ring-gray-500/30 hover:ring-gray-500/60",
   };
+
   const portraitUrl = getPortraitUrl(character);
+
   return (
     <button
       onClick={onClick}
@@ -984,6 +1042,7 @@ function GenericUnitCard({
       : group.team === "other"
       ? "bg-green-500"
       : "bg-red-500";
+
   return (
     <button
       onClick={onClick}
@@ -1041,6 +1100,7 @@ function ExtraUnitCard({
 }) {
   const name = unit.unitData?.name ?? unit.nid;
   const klass = unit.unitData?.klass;
+
   return (
     <button
       onClick={onClick}

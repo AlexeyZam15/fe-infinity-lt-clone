@@ -54,8 +54,11 @@ Concept Coverage / End of Chapter Choice
 ├─ 🆕 attachAppearanceDossiers(ctx.universe) — 🎲 СЛУЧАЙНЫЙ РОЛЛ внешности каждого нового персонажа
 │   (жёстко только явные указания внешности из лора; ROLL SEED = nonce против per-call кэша;
 │   🆕 race sticky из лора, raceTraits = ДОСЛОВНАЯ копия общего канона расы — один LLM-вызов
-│   на (игра, раса) через ensureRaceDossier, канон франшизный;
-│   🆕 expression = блок из фиксированной библиотеки, eyes = только посадка, accessories = headwear;
+│   на (игра, раса, вселенная, ревизия) через ensureRaceDossier, канон франшизный;
+│   🆕 expression = блок библиотеки (8 шт.), ВЫБРАННЫЙ LLM ПОД ХАРАКТЕР персонажа
+│   (меню + personality/role/backstory в промпте; ролл — только fallback),
+│   eyes = только посадка, accessories = headwear;
+│   🆕 summary прогоняется санитайзером (глаза → dark eyes, предметы вырезаются, размер по виду);
 │   🆕 portraitPrompt собирается детерминированно БЛОКАМИ v20.3 (бюст 4:3 1K, 14 цветов),
 │   без LLM и без спеки атласа)
 ├─ savePendingChapter
@@ -82,14 +85,14 @@ Concept Coverage / End of Chapter Choice
 
 ```text
 UNIVERSE_CANONS[]  — 14 сеттингов: warhammer40k · warhammerFantasy · ageOfSigmar · fireEmblem ·
-                     fallout · starWars · starTrek · tolkien · cyberpunk · dnd · warcraft ·
-                     souls · massEffect · halo   (+ custom / generic)
-  каждый: { key, label, test (маркеры детекта), species, cast, gear, palette, forbidden }
+fallout · starWars · starTrek · tolkien · cyberpunk · dnd · warcraft ·
+souls · massEffect · halo   (+ custom / generic)
+каждый: { key, label, test (маркеры детекта), species, cast, gear, palette, forbidden }
 detectUniverse(...texts)              → первое совпадение по маркерам (специфичное раньше общего);
-                                        «warhammer» без уточнения → 40k
+«warhammer» без уточнения → 40k
 resolveUniverse(explicit, ...texts)   → явное имя → детект → custom-канон → null
 universeCanonBlock(canon, scope)      → компактный BINDING-блок; "" если вселенная не определена
-                                        scope: world | cast | species | appearance | chapter
+scope: world | cast | species | appearance | chapter
 ```
 
 - **Приоритет в промптах:** `UNIVERSE CANON > LORE CONSTRAINTS > SPECIES CANON > RANDOM ROLL > фантазия модели`.
@@ -103,7 +106,9 @@ universeCanonBlock(canon, scope)      → компактный BINDING-блок;
   параметром; если вызывающий его не передал — резолвят детектом из `worldName`/`worldDescription`/`tone`.
 - **Lazy-бэкфилл старых игр:** `create-next-chapter.ts` и `/appearance-dossier` дозаливают
   `worldSummary.universe` при первом же касании (без LLM, без реролла лица) → чип вселенной появляется
-  в World & Lore, а видовая анатомия становится франшизной со следующего `forceRace`/реролла.
+  в World & Lore. 🆕 **Волна 15:** видовая анатомия становится франшизной **автоматически** — кэш расы несёт
+  штамп `universe` + `canonRev`, legacy/чужая вселенная считается устаревшей и перегенерируется при первом
+  касании `/appearance-dossier` (ручной `forceRace` остаётся только для принудительной перегенерации).
 
 ---
 
@@ -155,8 +160,8 @@ universeCanonBlock(canon, scope)      → компактный BINDING-блок;
 │ Шаг 4: Generate → resolveChapterBlueprint() → POST               │
 │         /generate-next-chapter или /regenerate-current-chapter   │
 │   → genChapter() → 🆕 reconciliation → 🆕 battleBeats →          │
-│     🆕 🎲 ролл внешности (v20.3, канон вселенной) → перевод →    │
-│     запись                                                      │
+│     🆕 🎲 ролл внешности (v20.3, канон вселенной, выражение      │
+│     под характер) → перевод → запись                            │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -216,7 +221,8 @@ universeCanonBlock(canon, scope)      → компактный BINDING-блок;
 `appearanceDossier_lang`; переводятся **14 визуальных полей** — `portraitPrompt` НЕ переводится (детерминированный
 EN-канон, 🆕 **блочный формат v20.3**). 🆕 `raceTraits` берётся из перевода **общего канона расы**
 (`entry.translated.anatomy`), чтобы строка была идентична у всех персонажей вида. 🆕 Смена языка = только перевод
-снапшота, **без нового ролла** |
+снапшота, **без нового ролла**. 🆕 При `pickExpression` переводится **одно поле** `expression` (одна строка),
+остальные переводы не трогаются |
 `shouldTranslate` = `targetLanguage` задан, не пустой, не `"none"`, не `"en"`.
 Правила `displayTranslation`:
 

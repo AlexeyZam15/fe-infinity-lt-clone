@@ -1,3 +1,4 @@
+import { z } from "zod";
 import generateStructuredData from "@/ai/lib/generate-structured-data.ts";
 import { translateStrings } from "@/ai/translate-strings.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
@@ -11,8 +12,10 @@ import { buildPortraitPrompt, sanitizeEyeSetting, stripPropPhrases } from "@/ai/
 import {
   EXPRESSION_NAMES,
   expressionFieldFor,
-  expressionPoolFor,
+  expressionMenu,
   eyeSettingFallbackFor,
+  hasPermanentTusks,
+  preferredExpressionPoolFor,
   raceFamilyOf,
   resolveExpressionKey,
   type ExpressionKey,
@@ -20,7 +23,7 @@ import {
 } from "@/ai/portrait-expression-library.ts";
 import { inferRaceForCharacter } from "@/ai/infer-race.ts";
 import { ensureRaceDossier } from "@/ai/gen-race-dossier.ts";
-import { getCachedRaceEntry } from "@/ai/race-dossier-store.ts";
+import { getCachedRaceEntry, noteGameUniverse } from "@/ai/race-dossier-store.ts";
 import type { RaceDossier, RaceDossierEntry } from "@/ai/types/race-dossier.ts";
 import type { CharacterIdea } from "@/ai/types/character-idea.ts";
 import type { Character } from "@/types/character/character.ts";
@@ -30,19 +33,33 @@ import {
   universeLabel,
   type UniverseCanon,
 } from "@/ai/universe-canon.ts";
+
 // ============================================================================
-// v20.3: внешность — СЛУЧАЙНЫЙ РОЛЛ, раса — ОБЩИЙ КАНОН, выражение — БЛОК
-// ИЗ БИБЛИОТЕКИ. Канон персонажа = характер/лор; ROLL SEED = nonce против кэша.
+// v20.3 / волна 15: внешность — СЛУЧАЙНЫЙ РОЛЛ, раса — ОБЩИЙ КАНОН, выражение —
+// БЛОК БИБЛИОТЕКИ, ВЫБРАННЫЙ ПОД ХАРАКТЕР. ROLL SEED = nonce против кэша.
 //
-// КАДР = ТОЛЬКО БЮСТ: оружие/инструменты/сумки не генерируются, accessories =
-// только головной убор и украшения на голове/ушах.
+// 🆕 ВОЛНА 15.1 — ТОЧЕЧНЫЙ ВЫБОР ВЫРАЖЕНИЯ (`pickExpressionForCharacter` /
+// `repickExpression`): один маленький LLM-вызов меняет ТОЛЬКО expression у
+// уже существующего снапшота. Лицо, волосы, кожа, одежда, метки и палитра
+// остаются байт-в-байт.
 //
-// 🆕 UNIVERSE CANON: вселенная приходит отдельным параметром (worldSummary.
-// universe) либо выводится детерминированно из мира/описания — и идёт в промпт
-// ОТДЕЛЬНЫМ БЛОКОМ, а не выживает в первых 1200 символах пересказа сюжета.
-// Канон вселенной также пробрасывается в ensureRaceDossier, чтобы видовая
-// анатомия была франшизной. Индустриальные сеттинги получают свой пул одежды.
+// 🆕 ВОЛНА 15.2 — САНИТАЙЗЕР SUMMARY (`sanitizeDossierSummary`): legacy-строки
+// волны 12 врали в карточке — «glowing eyes» (глаза залочены), «wielding a crude
+// club» (кадр бюст-онли), «diminutive ork» при видовой строке «large stature».
+// Теперь: глаза нормализуются в «dark eyes», предметы вырезаются, размерный
+// эпитет снимается при конфликте с классом размера вида. Без LLM, идемпотентно,
+// применяется и при ролле, и при освежении снапшота.
+//
+// 🆕 ВОЛНА 15.3 — ГИГИЕНА ПУНКТУАЦИИ: `stripPropPhrases` после вырезания
+// предмета может оставить хвост «…, .» (запятая перед точкой). Правила
+// `[,;]+\s*(?=[.!?])` и `([.!?])\s*[,;]+` убирают осиротевшую запятую/точку-с-
+// запятой ПЕРЕД концом предложения и после него. Идемпотентно: лечит и уже
+// сохранённые битые summary при следующем refresh.
+//
+// КАДР = ТОЛЬКО БЮСТ. UNIVERSE CANON: кэш расы читается только с фильтром
+// вселенной/ревизии.
 // ============================================================================
+
 export interface AppearanceDossierResult {
   dossier: AppearanceDossier;
   dossierTranslated?: Partial<AppearanceDossier>;
@@ -61,7 +78,7 @@ function clean(v: unknown): string {
 const FIELD_CHAR_LIMITS: Record<(typeof APPEARANCE_DOSSIER_FIELDS)[number], number> = {
   summary: 190,
   race: 48,
-  raceTraits: 200,
+  raceTraits: 240,
   face: 210,
   expression: 150,
   build: 120,
@@ -127,34 +144,106 @@ export function speciesTraitsFromCanon(canon?: RaceDossier | null): string {
   return anatomy ? compactField(anatomy, FIELD_CHAR_LIMITS.raceTraits) : "";
 }
 
+/** 🆕 Есть ли у вида клыки — от этого зависит короткий read выражения. */
+function tusksOf(dossier: Partial<AppearanceDossier>, race?: string): boolean {
+  return hasPermanentTusks(raceFamilyOf(race ?? dossier.race), dossier.raceTraits, dossier.face);
+}
+
+// ============================================================================
+// 🆕 САНИТАЙЗЕР SUMMARY (волна 15.2 + 15.3). Без LLM, идемпотентно.
+//
+//   • «glowing/amber/narrowed eyes» → «dark eyes» (глаза залочены);
+//   • «wielding a crude club», «adorned with battle trophies» → вырезаются;
+//   • «diminutive ork» при видовой строке «large stature» → эпитет снимается
+//     (и наоборот: «towering grot» у мелкого вида);
+//   • 🆕 осиротевшая запятая/точка-с-запятой перед концом предложения («…, .»)
+//     и после него убирается — фикс хвоста, который оставляет stripPropPhrases.
+// ============================================================================
+const EYE_DESC =
+  /\b(?:glowing|luminous|radiant|shining|gleaming|glinting|sparkling|burning|fiery|flaming|narrowed|narrow|squinting|smiling|crinkled|crinkling|wide|almond|slit|slitted|amber|golden|gold|violet|blue|green|red|grey|gray|cyan|milky|white|pale)\s+eyes?\b/gi;
+const EYE_VERB =
+  /\beyes?\s+(?:glow(?:ing)?|burn(?:ing)?|shin(?:e|ing)|sparkl(?:e|ing)|narrow(?:ed)?|slit(?:ted)?)\b/gi;
+
+const SIZE_SMALL_BARE = /\b(?:diminutive|tiny|puny|undersized|stunted|runtish)\b[,;]?\s*/gi;
+const SIZE_SMALL_BEFORE_NOUN =
+  /\b(?:small|little|short)\s+(?=(?:ork|orc|grot|goblin|human|creature|figure|frame|body|stature|nob|warboss)\b)/gi;
+const SIZE_BIG_BEFORE_NOUN =
+  /\b(?:towering|colossal|huge|massive|giant|gigantic|enormous|immense|monstrous|looming)\s+(?=(?:ork|orc|grot|goblin|human|creature|figure|frame|body|stature|nob|warboss)\b)/gi;
+const SIZE_BIG_BARE = /\b(?:colossal|gigantic|immense)\b[,;]?\s*/gi;
+
+const SPECIES_SMALL = /diminutive|tiny|knee-high|waist-high|short stature|small stature|wiry thin neck|narrow bony shoulders/i;
+const SPECIES_BIG = /large stature|huge|massive|towering|colossal|bull-thick neck|slab shoulders|broad shoulders/i;
+
+export function sanitizeDossierSummary(
+  raw: unknown,
+  race?: string,
+  raceTraits?: string,
+): string {
+  let s = clean(raw);
+  if (!s) return "";
+
+  // 1. Предметы: кадр бюст-онли, ничего в руках/за плечом.
+  s = stripPropPhrases(s) || s;
+
+  // 2. Глаза залочены: любой цвет/свечение/эмоция → «dark eyes».
+  s = s.replace(EYE_DESC, "dark eyes").replace(EYE_VERB, "dark eyes");
+
+  // 3. Размерный эпитет не спорит с биологией вида.
+  const family = raceFamilyOf(race);
+  const traits = clean(raceTraits);
+  const canonSmall = family === "goblinoid" || SPECIES_SMALL.test(traits);
+  const canonBig = !canonSmall &&
+    (family === "ork" || family === "beast" || SPECIES_BIG.test(traits));
+  if (canonBig) s = s.replace(SIZE_SMALL_BARE, "").replace(SIZE_SMALL_BEFORE_NOUN, "");
+  if (canonSmall) s = s.replace(SIZE_BIG_BEFORE_NOUN, "").replace(SIZE_BIG_BARE, "");
+
+  // 4. Гигиена пунктуации после вырезаний.
+  s = s
+    .replace(/\bwith\s+and\b/gi, "and")
+    .replace(/\b(?:and|with|of|in|clad in|adorned with)\s*(?=[,;.]|$)/gi, "")
+    .replace(/[,;]+\s*(?=[.!?])/g, "")
+    .replace(/([.!?])\s*[,;]+/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,;.])/g, "$1")
+    .replace(/([,;])\s*([,;])+/g, "$1")
+    .replace(/,\s*,/g, ",")
+    .replace(/^[,;:\s]+/, "")
+    .replace(/[,;:\s]+$/, "")
+    .trim();
+
+  if (s.length < 6) return "";
+  s = s.charAt(0).toUpperCase() + s.slice(1);
+  if (!/[.!?]$/.test(s)) s += ".";
+  return compactField(s, FIELD_CHAR_LIMITS.summary);
+}
+
 // ============================================================================
 // ЖЁСТКИЕ ОГРАНИЧЕНИЯ ИЗ ЛОРА — только конкретные визуальные факты.
-// Фразы о предметах вырезаются: в кадре только бюст.
 // ============================================================================
 const VISUAL_MARKER = new RegExp(
   "\\b(" +
-  "hair|haired|bald|shaven|shaved|beard|bearded|moustache|mustache|stubble|braids?|dreadlocks|topknot|ponytail|mane|bristles|" +
-  "eyes?|eyed|iris|scars?|scarred|burns?|burnt|burned|tattoo\\w*|warpaint|freckles?|freckled|wrinkled?|pockmarked|birthmark|" +
-  "missing (?:a|an|his|her) (?:eye|arm|hand|ear|leg|finger)|one-eyed|eyepatch|eye patch|prosthetic|" +
-  "hunched|hunchback|towering|squat|stocky|slender|gaunt|muscular|barrel-chested|skinny|obese|" +
-  "tusks?|fangs?|horns?|scales|scaly|feathers?|fur|thick hide|green hide|" +
-  "green-skinned|greenskin|pale|swarthy|tanned|skin|complexion|" +
-  "helmet|hood|cap|cloak|robe|armou?r|mask|goggles|glasses|monocle|earring|bandages?|" +
-  "golden tooth|filed teeth|rotten teeth|gap-toothed|broken nose|crooked nose|" +
-  "jaw|cheekbones?|brow|chin|nose|lips?|ears?" +
-  ")\\b",
+    "hair|haired|bald|shaven|shaved|beard|bearded|moustache|mustache|stubble|braids?|dreadlocks|topknot|ponytail|mane|bristles|" +
+    "eyes?|eyed|iris|scars?|scarred|burns?|burnt|burned|tattoo\\w*|warpaint|freckles?|freckled|wrinkled?|pockmarked|birthmark|" +
+    "missing (?:a|an|his|her) (?:eye|arm|hand|ear|leg|finger)|one-eyed|eyepatch|eye patch|prosthetic|" +
+    "hunched|hunchback|towering|squat|stocky|slender|gaunt|muscular|barrel-chested|skinny|obese|" +
+    "tusks?|fangs?|horns?|scales|scaly|feathers?|fur|thick hide|green hide|" +
+    "green-skinned|greenskin|pale|swarthy|tanned|skin|complexion|" +
+    "helmet|hood|cap|cloak|robe|armou?r|mask|goggles|glasses|monocle|earring|bandages?|" +
+    "golden tooth|filed teeth|rotten teeth|gap-toothed|broken nose|crooked nose|" +
+    "jaw|cheekbones?|brow|chin|nose|lips?|ears?" +
+    ")\\b",
   "i",
 );
 
 const HARD_BODY_MARKER = new RegExp(
   "\\b(" +
-  "scars?|scarred|burns?|burnt|burned|tattoo\\w*|warpaint|birthmark|freckles|" +
-  "missing (?:a|an|his|her) (?:eye|arm|hand|ear|leg|finger)|one-eyed|eyepatch|eye patch|prosthetic|" +
-  "bald|shaven head|shaved head|shaven skull|shaved skull|beard|bearded|moustache|mustache|" +
-  "braided|braids|dreadlocks|topknot|ponytail|long hair|short hair|white hair|grey hair|gray hair|red hair|black hair|blond|blonde|" +
-  "green skin|green-skinned|pale skin|tanned|swarthy|hunchback|hunched|towering|" +
-  "golden tooth|broken nose|crooked nose|gap-toothed" +
-  ")\\b",
+    "scars?|scarred|burns?|burnt|burned|tattoo\\w*|warpaint|birthmark|freckles|" +
+    "missing (?:a|an|his|her) (?:eye|arm|hand|ear|leg|finger)|one-eyed|eyepatch|eye patch|prosthetic|" +
+    "bald|shaven head|shaved head|shaven skull|shaved skull|beard|bearded|moustache|mustache|" +
+    "braided|braids|dreadlocks|topknot|ponytail|long hair|short hair|white hair|grey hair|gray hair|red hair|black hair|blond|blonde|" +
+    "green skin|green-skinned|pale skin|tanned|swarthy|hunchback|hunched|towering|" +
+    "golden tooth|broken nose|crooked nose|gap-toothed" +
+    ")\\b",
   "i",
 );
 
@@ -178,8 +267,10 @@ export function collectAppearanceConstraints(
     seen.add(k);
     out.push(v);
   };
+
   const physical = clean(characterIdea?.physicalDescription);
   if (physical) push(physical.length > 700 ? physical.slice(0, 700) : physical);
+
   for (const src of [characterIdea?.inGameDescription, unitDesc]) {
     for (const s of splitSentences(src)) if (VISUAL_MARKER.test(s)) push(s);
   }
@@ -191,6 +282,7 @@ export function collectAppearanceConstraints(
 
 // ============================================================================
 // RANDOM ROLL. build/eyeSet — по семейству вида, одежда — по вселенной.
+// expression в ролле — только FALLBACK: выбирает модель под характер.
 // ============================================================================
 const ROLL_TABLES = {
   hairColor: [
@@ -250,7 +342,6 @@ const ROLL_TABLES = {
     "quilted gambeson with a frayed collar", "a bare torso with one harness strap",
     "stiff hide jerkin with iron studs", "layered scavenged cloth and a fur collar",
   ],
-  /** 🆕 Индустриальные сеттинги (40k / Fallout / cyberpunk): скрап, а не гамбезон. */
   wearIndustrial: [
     "rusted scrap plate riveted over fungal leather",
     "welded iron plates bolted unevenly over oilcloth rags",
@@ -277,7 +368,6 @@ const ROLL_TABLES = {
     "a frayed cloth headband", "a single bone earring", "an iron nose ring",
     "a fur-lined cap with ear flaps",
   ],
-  /** 🆕 Головное снаряжение индустриальных сеттингов. */
   headwearIndustrial: [
     "none", "none", "none",
     "a dented iron helm with crude rivets",
@@ -297,6 +387,7 @@ const ROLL_TABLES = {
 export interface AppearanceRoll {
   seed: string;
   directives: string[];
+  /** FALLBACK-ключ, если модель не выбрала выражение сама. */
   expressionKey: ExpressionKey;
 }
 
@@ -322,7 +413,6 @@ function eyeSetPoolFor(family: RaceFamily): readonly string[] {
     : ROLL_TABLES.eyeSetAny;
 }
 
-/** 🆕 Индустриальные вселенные не носят гамбезоны и плащи. */
 function isIndustrialUniverse(key?: string): boolean {
   return key === "warhammer40k" || key === "fallout" || key === "cyberpunk" || key === "halo";
 }
@@ -333,25 +423,178 @@ export function rollAppearance(race?: string, universeKey?: string): AppearanceR
   const seedNum = buf[0] >>> 0;
   const rnd = makeRng(seedNum);
   const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(rnd() * arr.length) % arr.length];
+
   const family = raceFamilyOf(race);
-  const pool = expressionPoolFor(family);
-  const expressionKey = pick(pool);
+  const expressionKey = pick(preferredExpressionPoolFor(family));
   const industrial = isIndustrialUniverse(universeKey);
   const wearPool = industrial ? ROLL_TABLES.wearIndustrial : ROLL_TABLES.wear;
   const headPool = industrial ? ROLL_TABLES.headwearIndustrial : ROLL_TABLES.headwear;
+
   const directives = [
     `hair: ${pick(ROLL_TABLES.hairColor)}, ${pick(ROLL_TABLES.hairShape)}`,
     `eye setting (NOT color, NOT shape): ${pick(eyeSetPoolFor(family))}`,
     `skin: ${pick(ROLL_TABLES.skinTone)}, ${pick(ROLL_TABLES.skinTexture)} — keep the species' own hue and add undertones`,
     `face: ${pick(ROLL_TABLES.faceShape)}`,
     `build: ${pick(buildPoolFor(family))} — must stay plausible for the species' size`,
-    `expression: ${expressionKey} — copy this NAME verbatim into the expression field`,
+    `expression FALLBACK (use ONLY if no block in the menu clearly fits the character): ${expressionKey}`,
     `wardrobe: ${pick(wearPool)} — adapt cut and coverage to gender and age; collar/shoulders only`,
     `marks: ${pick(ROLL_TABLES.marks)}`,
     `headwear (worn on the head/ears ONLY, no props): ${pick(headPool)}`,
     `palette accent: ${pick(ROLL_TABLES.accent)} — one of the 6-8 palette tones, this character's unique accent`,
   ];
+
   return { seed: seedNum.toString(16).padStart(8, "0"), directives, expressionKey };
+}
+
+// ============================================================================
+// 🆕 ТОЧЕЧНЫЙ ВЫБОР ВЫРАЖЕНИЯ ПОД ХАРАКТЕР (без смены лица).
+// ============================================================================
+const ExpressionPickSchema = z.object({
+  expression: z.string().describe(
+    "The NAME of the ONE chosen expression block, copied VERBATIM from the menu (e.g. 'PROUD CONTEMPT'). Nothing else on this field",
+  ),
+  reason: z.string().describe(
+    "Max ~14 words: which trait of this character's personality/role/lore makes this block the best fit",
+  ),
+});
+
+export interface ExpressionPick {
+  key: ExpressionKey;
+  field: string;
+  reason: string;
+}
+
+export async function pickExpressionForCharacter({
+  characterIdea,
+  unitDesc,
+  race,
+  raceTraits,
+  face,
+  current,
+  universe,
+}: {
+  characterIdea: CharacterIdea;
+  unitDesc?: string;
+  race?: string;
+  raceTraits?: string;
+  face?: string;
+  current?: string;
+  universe?: string;
+}): Promise<ExpressionPick> {
+  const family = raceFamilyOf(race);
+  const tusks = hasPermanentTusks(family, raceTraits, face);
+
+  const systemMessage = `You are casting the FACIAL EXPRESSION of an existing character portrait for a 16-bit tactical RPG.
+You change NOTHING about the character's face, hair, skin, clothing or palette — you only pick which expression block is drawn.
+Choose the ONE block from the menu that best expresses THIS character's personality, narrative role and backstory: who they are, not what species they are.
+Rules:
+- Expression lives ONLY in brows and mouth. The eyes are locked plain dark round masses and never change shape.
+- Copy the chosen NAME verbatim into the expression field. Allowed names: ${EXPRESSION_NAMES}.
+- Prefer the block that a reader who knows this character would call "their face". A brutal enforcer is not a warm smiler; a jittery coward is not a serene stoic.
+- ${tusks
+      ? "This species has permanent tusks — they are anatomy and stay visible in every block."
+      : "This species has NO tusks. Never choose or justify a block by tusks; teeth only."}
+- Do not invent names, do not describe camera, head turn, lighting or eye shape.
+Return only the two fields.`;
+
+  const prompt = `Character: ${characterIdea.firstName}${characterIdea.fullName ? ` (${characterIdea.fullName})` : ""}
+Gender: ${characterIdea.gender}
+Age: ${characterIdea.age ?? "n/a"}
+Species: ${race ?? "n/a"}
+Universe / setting: ${universe ?? "n/a"}
+Narrative role: ${clean(characterIdea.role) || clean(characterIdea.firstSeenAs) || "n/a"}
+Class direction: ${clean(characterIdea.classDirection) || "n/a"}
+Personality: ${clean(characterIdea.personality).slice(0, 700) || "n/a"}
+Backstory: ${clean(characterIdea.backstory).slice(0, 800) || "n/a"}
+In-game description: ${clean(characterIdea.inGameDescription || unitDesc).slice(0, 500) || "n/a"}
+Current expression (assigned by a random fallback, NOT by character — reconsider from scratch): ${clean(current) || "none"}
+
+EXPRESSION MENU (choose exactly ONE):
+${expressionMenu()}`;
+
+  const out = await generateStructuredData({
+    fnName: "pickCharacterExpression",
+    schema: ExpressionPickSchema,
+    systemMessage,
+    prompt,
+    temperature: 0.4,
+    model: "strong",
+  });
+
+  const key = resolveExpressionKey(out.expression, race);
+  return { key, field: expressionFieldFor(key, tusks), reason: clean(out.reason) };
+}
+
+export interface ExpressionRepickResult {
+  dossier: AppearanceDossier;
+  changed: boolean;
+  key: ExpressionKey;
+  reason: string;
+  translatedPatch?: Partial<AppearanceDossier>;
+}
+
+/**
+ * 🆕 Меняет ТОЛЬКО expression у готового снапшота (+ пересборка промпта).
+ * Все остальные поля остаются байт-в-байт — лицо не перерождается.
+ */
+export async function repickExpression({
+  dossier,
+  characterIdea,
+  unitDesc,
+  worldName,
+  worldDescription,
+  tone,
+  targetLanguage,
+  universe,
+}: {
+  dossier: AppearanceDossier;
+  characterIdea: CharacterIdea;
+  unitDesc?: string;
+  worldName?: string;
+  worldDescription?: string;
+  tone?: string;
+  targetLanguage?: string;
+  universe?: string;
+}): Promise<ExpressionRepickResult> {
+  const logger = getCurrentLogger();
+  const pick = await pickExpressionForCharacter({
+    characterIdea,
+    unitDesc,
+    race: dossier.race,
+    raceTraits: dossier.raceTraits,
+    face: dossier.face,
+    current: dossier.expression,
+    universe,
+  });
+
+  const next: AppearanceDossier = { ...dossier, expression: pick.field };
+  next.portraitPrompt = buildPortraitPrompt(next, {
+    tone,
+    worldName,
+    worldDescription,
+    race: next.race,
+    age: characterIdea.age,
+    gender: characterIdea.gender,
+  });
+
+  const changed = next.expression !== clean(dossier.expression) ||
+    next.portraitPrompt !== dossier.portraitPrompt;
+
+  let translatedPatch: Partial<AppearanceDossier> | undefined;
+  const lang = shouldTranslate(targetLanguage) ? targetLanguage : undefined;
+  if (lang && changed) {
+    try {
+      const [t] = await translateStrings([next.expression], lang as string);
+      if (t && t !== next.expression) translatedPatch = { expression: t };
+    } catch {
+      // перевод одного поля не критичен
+    }
+  }
+
+  logger.info(
+    `[appearance-dossier] expression re-picked for ${characterIdea.firstName}: ${pick.key} — ${pick.reason}`,
+  );
+  return { dossier: next, changed, key: pick.key, reason: pick.reason, translatedPatch };
 }
 
 // ============================================================================
@@ -376,7 +619,6 @@ export default async function genAppearanceDossier({
   targetLanguage?: string;
   gameNid?: string;
   knownRace?: string;
-  /** 🆕 Канон вселенной (worldSummary.universe); иначе детект по миру. */
   universe?: string;
 }): Promise<AppearanceDossierResult> {
   const logger = getCurrentLogger();
@@ -384,12 +626,15 @@ export default async function genAppearanceDossier({
   const raceHint = loreRace || clean(knownRace);
   const constraints = collectAppearanceConstraints(characterIdea, unitDesc);
 
-  // 🆕 Вселенная резолвится ДО ролла: от неё зависят пулы одежды/головного убора.
   const canon: UniverseCanon | null = resolveUniverse(universe, worldName, worldDescription, tone);
   const universeBlock = universeCanonBlock(canon, "appearance");
   const roll = rollAppearance(raceHint, canon?.key);
 
-  let canonEntry: RaceDossierEntry | null = raceHint ? (getCachedRaceEntry(gameNid, raceHint) ?? null) : null;
+  noteGameUniverse(gameNid, canon?.label ?? null);
+  let canonEntry: RaceDossierEntry | null = raceHint
+    ? (getCachedRaceEntry(gameNid, raceHint, canon?.label ?? null) ?? null)
+    : null;
+
   if (!canonEntry && gameNid && raceHint) {
     canonEntry = await ensureRaceDossier({
       gameNid,
@@ -404,21 +649,21 @@ export default async function genAppearanceDossier({
   const canonTraits = speciesTraitsFromCanon(canonEntry?.dossier);
 
   const systemMessage = `You are a character concept artist rolling a BRAND-NEW RANDOM look for an EXISTING character in a 16-bit SNES-era tactical RPG dialogue portrait (Master Prompt System v20.3).
-The character's personality, job and backstory are already fixed and are NOT appearance instructions. NEVER derive looks from personality.
+The character's personality, job and backstory are already fixed and are NOT appearance instructions. NEVER derive looks from personality — the ONLY exception is the EXPRESSION choice, where you must pick the block that best expresses who this character is.
 Binding inputs, in priority order:
 1. UNIVERSE CANON — the setting is fixed; species biology, materials and craftsmanship must be native to it.
 2. LORE APPEARANCE CONSTRAINTS — explicit visual facts from the character's own description. They win over the roll.
 3. SPECIES CANON — the shared anatomy of this race. Copy it VERBATIM into raceTraits; every character of this race must show the identical species anatomy line.
-4. RANDOM ROLL — server-drawn directives. Follow them literally for every trait they cover.
+4. RANDOM ROLL — server-drawn directives. Follow them literally for every trait they cover (the expression directive is only a fallback).
 5. Everything else is yours to invent, but must stay plausible for the universe, species, gender, age and world.
-SPECIES BIOLOGY IS ABSOLUTE: a grot/goblin is a small runt — never give it a bull neck, slab shoulders or a broad frame; an ork is huge and tusked. Rolled build and skin values shift INSIDE the species, they never turn the character into another species or another size class.
+SPECIES BIOLOGY IS ABSOLUTE: a grot/goblin is a small runt — never give it a bull neck, slab shoulders, a broad frame or the tusks of a bigger species; an ork is huge and tusked. Rolled build and skin values shift INSIDE the species, they never turn the character into another species or another size class.
 THE FRAME CONTAINS ONLY THE BUST — head, neck, shoulders and the top of the garment:
 - NO weapons, blades, staves, clubs, tools, bags, pouches, cups, bottles, banners, shields, books, amulets or necklaces; nothing held, nothing resting over a shoulder, nothing poking in at the frame corners; NO hands or fingers in frame.
 - accessories = ONLY headwear or ear/nose jewellery actually worn on the head (cap, hood, helm, goggles on the forehead, headband, earring, nose ring). Otherwise write "none".
 - clothing describes only collar, shoulders and upper chest as the tight crop shows them.
 FIXED SERVER CANON — never describe it, never contradict it:
 - EYES ARE LOCKED: one solid dark round mass per eye, no highlights, no sclera, no iris/pupil, moderate size, neutral round shape. The eyes field carries ONLY the SETTING (how deep-set under the brow, spacing). If a lore constraint says "squinting" or "glowing" eyes, keep only the fact that they are deep-set — ignore the shape. The setting must agree with the species brow (heavy brow ridge → deep-set, never "flat brow").
-- EXPRESSION comes ONLY from brows and mouth. The expression field must start with the EXPRESSION NAME given in the roll, verbatim, then " — " and a max ~12-word read. Allowed names: ${EXPRESSION_NAMES}.
+- EXPRESSION comes ONLY from brows and mouth. YOU choose the ONE block from the EXPRESSION MENU that best fits this character's personality, role and lore — this is the only place where personality shapes the look. Write the chosen NAME verbatim, then " — " and a max ~12-word read. Allowed names: ${EXPRESSION_NAMES}. Never invent a name outside the menu.
 - Teeth/tusks are PERMANENT ANATOMY (declare them in raceTraits/face), never an expression; the mouth stays closed around them unless the chosen block says otherwise.
 - LIGHTING is flat even frontal — no chiaroscuro, no shadow zones, no rim light, no glow.
 - BACKGROUND is flat sage-green RGB(128,160,128) / #80A080. Never describe background or scenery.
@@ -428,7 +673,7 @@ FIXED SERVER CANON — never describe it, never contradict it:
 Never fall back to a "default" face: no generic grim warrior, no automatic scars, no automatic hood. If the roll says "no marks at all", write "none"; if headwear is "none", write "none".
 ${universeBlock}
 Field budgets (HARD):
-- summary: ONE sentence, max ~22 words — race + status + the most striking visual trait of THIS roll (never a held object).
+- summary: ONE sentence, max ~22 words — race + status + the most striking visual trait of THIS roll (never a held object, never eye colour or glow, never a size that contradicts the species).
 - race: species name ONLY (1-4 words). raceTraits: the SPECIES CANON line, verbatim.
 - face (~26 words), expression (NAME + ~12), build (~14), eyes (~12, SETTING ONLY), hair (~22), accessories (~14, headwear only).
 - skin (~30 words): base color + UNDERTONES + condition/texture, muted values, species hue kept, no lighting talk.
@@ -445,8 +690,7 @@ Keep proper names as-is. No markdown.`;
     : "- none: the lore says nothing concrete about looks, everything is free";
 
   const speciesBlock = canonTraits
-    ? `SPECIES CANON (shared by every ${raceHint} in this world — copy VERBATIM into raceTraits, no rephrasing, no individual quirks):
-${canonTraits}`
+    ? `SPECIES CANON (shared by every ${raceHint} in this world — copy VERBATIM into raceTraits, no rephrasing, no individual quirks):\n${canonTraits}`
     : `SPECIES CANON (not established yet): describe the species-level anatomy in raceTraits — skull, jaw, brow, ears, nose, teeth, neck mass, typical size, species hide/skin base. No individual quirks: this line will become the shared canon of the race.`;
 
   const prompt = `ROLL SEED: ${roll.seed} — this is a fresh random appearance; ignore any look this character may have had before.
@@ -460,11 +704,24 @@ Species: ${raceHint || "unknown — pick one native to the universe and keep it 
 World: ${worldName ?? "n/a"}
 World description (art direction only, NOT facial features): ${clean(worldDescription).slice(0, 1200) || "n/a"}
 Tone: ${tone ?? "n/a"}
+
+WHO THIS CHARACTER IS (for the EXPRESSION choice ONLY — never a face/body template):
+Personality: ${clean(characterIdea.personality).slice(0, 600) || "n/a"}
+Narrative role: ${clean(characterIdea.role) || clean(characterIdea.firstSeenAs) || "n/a"}
+Backstory: ${clean(characterIdea.backstory).slice(0, 700) || "n/a"}
+
 LORE APPEARANCE CONSTRAINTS (HARD — these override the roll; objects/weapons already stripped, the frame is bust-only):
 ${constraintBlock}
+
 ${speciesBlock}
+
 RANDOM ROLL (mandatory unless the universe canon or a lore constraint contradicts it):
 ${roll.directives.map((d) => `- ${d}`).join("\n")}
+
+EXPRESSION MENU (choose exactly ONE — the closest fit to the personality/role/backstory above):
+${expressionMenu()}
+Rolled fallback (use ONLY if no block clearly fits): ${roll.expressionKey}
+
 Return the dossier for THIS roll only.`;
 
   const fields = await generateStructuredData({
@@ -477,7 +734,6 @@ Return the dossier for THIS roll only.`;
   });
 
   const compact = compactDossierFields(fields);
-
   const finalRace = raceHint || clean(compact.race) ||
     clean(inferRaceForCharacter(characterIdea, compact, unitDesc));
   if (finalRace) compact.race = finalRace;
@@ -493,20 +749,19 @@ Return the dossier for THIS roll only.`;
       universe: canon?.label,
     });
   }
-
   const sharedTraits = speciesTraitsFromCanon(canonEntry?.dossier);
   if (sharedTraits) compact.raceTraits = sharedTraits;
 
-  const exprKey = resolveExpressionKey(compact.expression, finalRace, roll.seed, roll.expressionKey);
-  compact.expression = expressionFieldFor(exprKey);
-
   const family = raceFamilyOf(finalRace);
+  const exprKey = resolveExpressionKey(compact.expression, finalRace, roll.seed, roll.expressionKey);
+  compact.expression = expressionFieldFor(exprKey, tusksOf(compact, finalRace));
+
   compact.eyes = sanitizeEyeSetting(compact.eyes) || eyeSettingFallbackFor(family) ||
     "set evenly under a flat brow";
-
   compact.clothing = stripPropPhrases(compact.clothing) || "a plain coarse collar";
-  compact.summary = stripPropPhrases(compact.summary) || compact.summary;
   compact.distinctiveFeatures = stripPropPhrases(compact.distinctiveFeatures) || "none";
+  compact.summary = sanitizeDossierSummary(compact.summary, finalRace, compact.raceTraits) ||
+    compactField(compact.summary, FIELD_CHAR_LIMITS.summary);
 
   const dossier: AppearanceDossier = {
     ...compact,
@@ -531,13 +786,12 @@ Return the dossier for THIS roll only.`;
       });
     }
   }
-
   if (lang && canonEntry?.lang === lang && canonEntry.translated?.anatomy) {
     dossierTranslated = { ...(dossierTranslated ?? {}), raceTraits: canonEntry.translated.anatomy };
   }
 
   logger.info(
-    `[appearance-dossier] rolled a new look for ${characterIdea.firstName} (seed=${roll.seed}, race=${compact.race || "—"}, universe=${universeLabel(canon)}, expression=${exprKey}, species canon=${sharedTraits ? "shared" : "own"}, lore constraints=${constraints.length}${gameNid ? `, game=${gameNid}` : ""})`,
+    `[appearance-dossier] rolled a new look for ${characterIdea.firstName} (seed=${roll.seed}, race=${compact.race || "—"}, universe=${universeLabel(canon)}, expression=${exprKey}${exprKey === roll.expressionKey ? "(fallback)" : "(character-fit)"}, species canon=${sharedTraits ? "shared" : "own"}, lore constraints=${constraints.length}${gameNid ? `, game=${gameNid}` : ""})`,
   );
 
   return { dossier, dossierTranslated, lang, seed: roll.seed };
@@ -568,7 +822,8 @@ export async function translateDossierFields(
 }
 
 // ============================================================================
-// ОСВЕЖЕНИЕ СНАПШОТА (без LLM): раса из лора, raceTraits по канону, промпт.
+// ОСВЕЖЕНИЕ СНАПШОТА (без LLM): раса из лора, raceTraits по СВЕЖЕМУ канону,
+// expression тем же резолвом/видовым read, что в сборщике, 🆕 summary санитайзером.
 // ============================================================================
 export interface DossierRefreshResult {
   dossier: AppearanceDossier;
@@ -585,6 +840,7 @@ export async function refreshDossierSnapshot({
   worldDescription,
   tone,
   targetLanguage,
+  universe,
 }: {
   dossier: AppearanceDossier;
   characterIdea?: CharacterIdea;
@@ -594,6 +850,7 @@ export async function refreshDossierSnapshot({
   worldDescription?: string;
   tone?: string;
   targetLanguage?: string;
+  universe?: string | null;
 }): Promise<DossierRefreshResult> {
   const next: AppearanceDossier = { ...dossier };
   const filled: string[] = [];
@@ -608,11 +865,27 @@ export async function refreshDossierSnapshot({
     }
   }
 
-  const canonEntry = getCachedRaceEntry(gameNid, next.race);
+  const canonEntry = getCachedRaceEntry(gameNid, next.race, universe);
   const sharedTraits = speciesTraitsFromCanon(canonEntry?.dossier);
   if (sharedTraits && sharedTraits !== clean(next.raceTraits)) {
     next.raceTraits = sharedTraits;
     filled.push("raceTraits");
+    changed = true;
+  }
+
+  const exprKey = resolveExpressionKey(next.expression, next.race);
+  const exprField = expressionFieldFor(exprKey, tusksOf(next, next.race));
+  if (exprField !== clean(next.expression)) {
+    next.expression = exprField;
+    filled.push("expression");
+    changed = true;
+  }
+
+  // 🆕 Legacy-summary: глаза/предметы/размер/пунктуация приводятся к канону.
+  const cleanSummary = sanitizeDossierSummary(next.summary, next.race, next.raceTraits);
+  if (cleanSummary && cleanSummary !== clean(next.summary)) {
+    next.summary = cleanSummary;
+    filled.push("summary");
     changed = true;
   }
 
@@ -651,8 +924,6 @@ export async function refreshDossierSnapshot({
 
 // ============================================================================
 // Массовая генерация досье для новых персонажей главы.
-// 🆕 universe принимается в ctx; если вызывающий его не передал — вселенная
-// выводится детерминированно из мира/описания (старый пайплайн продолжает работать).
 // ============================================================================
 export async function attachAppearanceDossiers(
   characters: Character[],
@@ -671,6 +942,7 @@ export async function attachAppearanceDossiers(
   if (targets.length === 0) return 0;
 
   const canon = resolveUniverse(ctx.universe, ctx.worldName, ctx.worldDescription, ctx.tone);
+  noteGameUniverse(ctx.gameNid, canon?.label ?? null);
 
   const results = await Promise.allSettled(
     targets.map((c) =>
