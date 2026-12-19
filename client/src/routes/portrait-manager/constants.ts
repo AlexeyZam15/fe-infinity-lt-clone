@@ -43,6 +43,7 @@ export const EMPTY_FORM: FormState = {
   species: "",
   skinColor: "",
   hairColor: "",
+  hairstyle: "",
   eyeColor: "",
   facialExpression: "",
   vibe: "",

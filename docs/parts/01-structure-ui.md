@@ -1,3 +1,5 @@
+### C:\fe-infinity-lt-clone\fe-infinity-lt\docs\parts\01-structure-ui.md
+
 # Project Structure Documentation
 
 Документ описывает **текущее состояние** системы. История изменений не ведётся.
@@ -22,20 +24,19 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 ### Документация: `docs/parts/`
 
 Правки вносятся в части, склейка **перезаписывает `PROJECT_STRUCTURE.md`** (второго полного файла нет).
-
 | Часть | Содержание |
 |-------|------------|
-| `01-structure-ui.md` | Деревья репо/client/server, World & Lore |
+| `01-structure-ui.md` | Деревья репо/client/server, World & Lore, спойлеры страницы |
 | `02-fidelity-i18n.md` | Верность концепту, переводы, валидация классов |
 | `03-engine-fonts-dialogs.md` | Кириллица/TTF, меню, диалоги, шрифтовая тулза |
-| `04-portraits-conveyors.md` | Конвейеры портретов, class icons, статики |
-| `05-roster-dossier.md` | Ростер юнитов, AI-досье внешности |
+| `04-portraits-conveyors.md` | Конвейеры портретов, class icons, статики, hairstyle |
+| `05-roster-dossier.md` | Ростер юнитов, AI-досье внешности, карточка/спойлеры |
 | `06-portrait-manager.md` | Менеджер, живое обновление, нативный пикер |
 | `07-desktop-ltmaker.md` | Electron, Landing, LT Maker Fork |
 | `08-api-portraits.md` | API Endpoints, GET /portraits |
 | `09-ai-pipeline-chapter.md` | AI Pipeline, генерация главы, канон вселенной |
 | `10-cache-reliability-progress.md` | Кэши, structured-output, прогресс |
-| `11-db-types.md` | БД и серверные типы |
+| `11-db-types.md` | БД и серверные типы (hairstyle) |
 | `12-ops-logs.md` | Incomplete games, группировка, запуск, логи |
 | `13-summary.md` | Сводка возможностей |
 
@@ -60,11 +61,11 @@ client/src/
 │   ├── portrait-manager-page.tsx        # обёртка /#/portraits + реэкспорт { PortraitManager }
 │   ├── portrait-manager/
 │   │   ├── portrait-manager.tsx         # оркестратор: CRUD, фильтры, selection, rename
-│   │   ├── types.ts / constants.ts / helpers.ts
+│   │   ├── types.ts / constants.ts / helpers.ts   # helpers: splitHairDescription, speciesKey
 │   │   ├── optimize-portrait-png.ts     # passthrough: IHDR, лимит 24 МБ, исходные байты
 │   │   └── components/                  # portrait-card / portrait-dossier / atlas-map / rows
 │   └── game-detail-page/
-│       ├── GameDetailPage.tsx           # Header → Story Overview → World & Lore → Actions + Characters
+│       ├── GameDetailPage.tsx           # Header → Story Overview (спойлер) → World & Lore → Actions + Characters
 │       ├── useGameDetail.ts             # состояние, фазы chapter prompt, retry, polling
 │       ├── types.ts
 │       └── components/                  # GameDetailHeader / GameDetailActions / ConfirmDialogs /
@@ -80,18 +81,24 @@ client/src/
 │   ├── use-generation-progress.ts       # polling 1 с
 │   ├── unit-display.ts                  # ранги E–S, inferRace, classPortraitUrl, isObstacleKlass
 │   └── asset-path.ts / game-ideas.ts / use-portrait-frame.ts (legacy)
-├── types/game.ts                        # клиентские зеркала серверных типов
+├── types/game.ts                        # клиентские зеркала серверных типов (PortraitMetadata.hairstyle)
 └── App.tsx / main.tsx                   # хеш-роутер (+ /portraits)
 ```
 
 Поведение компонентов описано в профильных частях: панель персонажей и карточка — «🪖 Ростер всех юнитов»;
 менеджер и пикер — «🎨 Portrait Manager»; фазы концепта — «✏️ Генерация главы»; retry — «💾 Уровни кэша»;
 incomplete-состояния — «🎮 Incomplete Games».
-
 Специфика рендера:
 
 - **`portrait-image.tsx`** — `<img>` с fallback `<User/>`, `?v=sessionVersion` + DOM-bump шины;
   `object-contain` для кадров ≠ 96×80 / 80×72, `object-cover` для стандартных.
+  🆕 Опциональный `onMissing` срабатывает при ошибке загрузки ИЛИ когда сервер отдал прозрачный 1×1
+  (PNG не найден) — потребитель показывает явное «портрета нет»; прежнее поведение (скрытие битой картинки /
+  `onError`) не меняется.
+- **Спойлеры страницы игры** — сворачиваемые блоки: `Story Overview` (раскрыт до пролога, свёрнут после),
+  панель `Characters` целиком и каждая роль-группа внутри, секции `World & Lore`, секции карточек персонажа/юнита.
+  Паттерн один: кнопка-шапка с иконкой + заголовок + шеврон `ChevronDown` (`rotate-180` когда раскрыто),
+  `aria-expanded`, содержимое рендерится только при `open`. По умолчанию секции раскрыты.
 - **`chapter-generator-loader.tsx`** — `mode="game"` 8 шагов, `mode="chapter"` 17; индекс клампится.
 
 ---
@@ -111,6 +118,7 @@ World & Lore  [Universe: <label>]  [Pre-prologue badge]
 ```
 
 - Раскрыта, пока `chapters.length === 0`; после пролога свёрнута. Нет данных → `null`.
+- 🆕 Каждая секция внутри (`LoreSection`) — отдельный спойлер, раскрыта по умолчанию; клик по шапке сворачивает.
 - Имя вселенной не переводится. `LoreText` / `LoreList`: `*_translated` основным текстом, английский
   в спойлере «Original (English)»; списки сопоставляются **по индексу** с fallback на оригинал.
 - Прерванное создание (нет `initialGameIdea`) — подсказка «resume creation to continue».
@@ -144,7 +152,7 @@ server/
 │   ├── build-portrait-prompt.ts         # детерминированный промпт v20.3
 │   ├── gen-appearance-dossier.ts        # ролл, refreshDossierSnapshot, repickExpression
 │   ├── gen-race-dossier.ts / race-dossier-store.ts / infer-race.ts
-│   ├── gen-portrait-metadata-from-image.ts   # vision Fill JSON
+│   ├── gen-portrait-metadata-from-image.ts   # vision Fill JSON (hairstyle — обязательный ключ)
 │   ├── translate-strings.ts / translate-locale.ts / engine-ui-strings.ts / translate-character-lore.ts
 │   ├── gen-villager-dialogue.ts / gen-villager-dialogues-batch.ts
 │   ├── create-unit-data/                # дизайн юнитов, batch-вызовы, resolve-klass
@@ -162,7 +170,7 @@ server/
 │   ├── write-all-portrait-options.ts / sync-portrait-to-projects.ts
 │   ├── library-portrait-image.ts        # кэш сырых PNG; crop=1 только для атласа
 │   ├── optimize-portrait-png.ts         # bake 96×80 / lossless + CLI
-│   ├── auto-frame-portrait.ts / canonical-species.ts / backfill-portrait-metadata.ts
+│   ├── auto-frame-portrait.ts / canonical-species.ts / backfill-portrait-metadata.ts  # v4 + гигиена hairstyle
 │   ├── rename-portrait.ts / repair-portrait-refs.ts
 │   ├── build-portrait-embedding-text.ts / save-vectors-for-all-portraits.ts
 │   └── process-all-portraits.ts / gen-portrait-metadata.ts / manage-portrait-checkpoints.ts
@@ -187,5 +195,4 @@ server/
 ```
 
 ⚠️ Кириллического TTF в `server/assets` нет — единственный источник шрифта: `*.ltproj/resources/fonts/`.
-
 ---

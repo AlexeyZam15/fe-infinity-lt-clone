@@ -23,5 +23,8 @@ export default function buildPortraitEmbeddingText(m: PortraitMetadata): string 
   if (m.skinColor) lines.push(`Skin Color: ${m.skinColor}`);
   if (m.distinctiveFeatures) lines.push(`Distinctive Features: ${m.distinctiveFeatures}`);
   if (m.facialExpression) lines.push(`Facial Expression: ${m.facialExpression}`);
+  // 🆕 Стрижка отдельной строкой в самом конце: текст меняется только у записей,
+  // которым реально проставили hairstyle — остальные векторы не инвалидируются.
+  if (m.hairstyle) lines.push(`Hairstyle: ${m.hairstyle}`);
   return lines.join("\n");
 }

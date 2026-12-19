@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   X, User, Sparkles, Sword, Shield, Heart, Skull, Target, Crown, Users, BookOpen,
   Quote, Activity, ScrollText, RefreshCw, Palette, Wand2, Copy, Check, Loader2,
-  ImagePlus, Save, Dices, Smile,
+  ImagePlus, Save, Dices, Smile, ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import apiCall from "@/lib/api-call";
@@ -14,6 +14,7 @@ import PortraitPickerDialog from "./PortraitPickerDialog";
 import {
   STAT_KEYS, getUsableWeaponRanks, prettifyNid, inferRace, tierLabel, chapterLabel,
 } from "@/lib/unit-display";
+import { splitHairDescription } from "@/routes/portrait-manager/helpers";
 
 interface CharacterDetailModalProps {
   character: Character;
@@ -39,7 +40,6 @@ interface CharacterDetailModalProps {
 }
 
 type GeneratedImage = { base64: string; width: number; height: number };
-
 type GenResult = {
   success: boolean;
   status?: "idle" | "running" | "done" | "error";
@@ -96,7 +96,6 @@ export default function CharacterDetailModal({
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
   const portraitUrl = getPortraitUrl(character);
-
   // Канон расы из досье приоритетнее эвристики по лору (inferRace — fallback).
   const loreRace = inferRace(character);
   const race = appearanceDossier?.race?.trim() || loreRace;
@@ -107,19 +106,20 @@ export default function CharacterDetailModal({
   const inGameDescOriginal = unitData?.desc || characterIdea?.inGameDescription;
   const showInGameDesc = !!(ideaT?.inGameDescription || inGameDescOriginal);
   const allSkills = [...(unitData?.starting_skills ?? []), ...(unitData?.learned_skills ?? [])];
-
   const [pickerOpen, setPickerOpen] = useState(false);
+  // 🆕 Портрет может отсутствовать: сервер отдаёт прозрачный 1×1 (PNG не найден)
+  // или картинка не грузится. Показываем явный плейсхолдер; кнопка
+  // «Assign portrait» при этом доступна ВСЕГДА — независимо от наличия портрета.
+  const [portraitMissing, setPortraitMissing] = useState(false);
+  useEffect(() => { setPortraitMissing(false); }, [portraitUrl]);
   const unitNid = unitData?.nid || characterIdea?.firstName || "";
   const currentPortraitNid = portraitMetadata?.originalName || unitData?.portrait_nid;
-
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
-
   // 🆕 Точечный выбор выражения: отдельный спиннер + reason от модели.
   const [expressionBusy, setExpressionBusy] = useState(false);
   const [expressionReason, setExpressionReason] = useState<string | null>(null);
-
   const [genBusy, setGenBusy] = useState(false);
   const [genSaving, setGenSaving] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
@@ -252,10 +252,15 @@ export default function CharacterDetailModal({
     try {
       const d = appearanceDossier;
       const raceVal = race && race.toLowerCase() !== "human" ? race : undefined;
+      // 🆕 Причёска ОТДЕЛЬНО от цвета: dossier.hair формата RANDOM ROLL
+      // («jet black, greasy shoulder-length mane») сплитится на цвет + стрижку.
+      // hairColor больше не хранит всю строку — hairstyle получает стилевую часть.
+      const hair = splitHairDescription(d.hair);
       const baseMeta = {
         gender: (characterIdea?.gender === "female" ? "female" : "male") as "male" | "female",
         age: mapAge(characterIdea?.age),
-        hairColor: d.hair?.trim() || "unspecified",
+        hairColor: hair.color || "unspecified",
+        hairstyle: hair.style || undefined,
         // 🆕 v20.3: глаза залочены — сплошной тёмный круг, цвета радужки нет.
         eyeColor: "dark",
         vibe: d.vibe?.trim() || "unspecified",
@@ -299,11 +304,22 @@ export default function CharacterDetailModal({
           <Button variant="ghost" size="icon" className="absolute top-3 right-3 h-8 w-8 z-10 bg-background/80 hover:bg-background" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
-
           <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-6 p-6">
             <div className="flex flex-col items-center">
               <div className={`group relative w-full max-w-[280px] rounded-lg overflow-hidden border-2 shadow-lg bg-muted ${isDead ? "grayscale" : ""} ${isProtagonist ? "border-yellow-500 ring-4 ring-yellow-500/30" : ""}`}>
-                <PortraitImage url={portraitUrl} alt={name} containerClassName="w-full" className="w-full" />
+                <PortraitImage
+                  url={portraitUrl}
+                  alt={name}
+                  containerClassName="w-full"
+                  className="w-full"
+                  onMissing={() => setPortraitMissing(true)}
+                />
+                {portraitMissing && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 text-muted-foreground">
+                    <User className="h-16 w-16 opacity-40" />
+                    <span className="text-[11px] font-medium">No portrait</span>
+                  </div>
+                )}
                 {isProtagonist && !isDead && (
                   <div className="absolute top-2 left-2 bg-yellow-500 text-white rounded-full p-1.5 shadow-lg"><Crown className="h-5 w-5" /></div>
                 )}
@@ -315,14 +331,25 @@ export default function CharacterDetailModal({
                     </div>
                   </div>
                 )}
-                <button type="button" onClick={() => setPickerOpen(true)} title="Replace portrait"
-                  className="absolute inset-0 z-20 flex items-end justify-center bg-gradient-to-t from-black/60 via-black/10 to-transparent opacity-0 transition-opacity duration-150 hover:opacity-100 focus-visible:opacity-100 cursor-pointer">
-                  <span className="mb-2 inline-flex items-center gap-1.5 rounded-full bg-background/90 px-3 py-1.5 text-xs font-medium text-foreground shadow-lg">
-                    <RefreshCw className="h-3.5 w-3.5" /> Replace portrait
-                  </span>
-                </button>
               </div>
-
+              {/* 🆕 Отдельная кнопка назначения портрета — вместо hover-оверлея
+                  «Replace» на картинке. Видима и работает ВСЕГДА, в том числе
+                  когда портрета у персонажа нет. */}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-2 w-full max-w-[280px]"
+                onClick={() => setPickerOpen(true)}
+                title="Pick a portrait from the library for this character. Always available — including when the character has no portrait yet."
+              >
+                <ImagePlus className="h-3.5 w-3.5 mr-1" /> Assign portrait
+              </Button>
+              {portraitMissing && (
+                <p className="mt-1 max-w-[280px] text-center text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+                  No portrait found for this character — assign one from the library.
+                </p>
+              )}
               <div className="mt-4 text-center w-full">
                 {isProtagonist && (
                   <div className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-500/15 text-yellow-600 dark:text-yellow-400 rounded text-xs font-semibold mb-2">
@@ -352,7 +379,6 @@ export default function CharacterDetailModal({
                 )}
               </div>
             </div>
-
             <div className="space-y-4 min-w-0">
               {isDead && (
                 <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-md">
@@ -367,7 +393,6 @@ export default function CharacterDetailModal({
                   </div>
                 </div>
               )}
-
               {characterIdea?.firstSeenAs && (
                 <Section title="Role" icon={<Users className="h-4 w-4" />}>
                   <div className="flex flex-wrap gap-2">
@@ -389,7 +414,6 @@ export default function CharacterDetailModal({
                   </div>
                 </Section>
               )}
-
               <Section title="Character" icon={<User className="h-4 w-4" />}>
                 <InfoGrid>
                   {race && <InfoItem label="Race" value={dT?.race || race} />}
@@ -406,19 +430,16 @@ export default function CharacterDetailModal({
                   </div>
                 )}
               </Section>
-
               {characterIdea?.personality && (
                 <Section title="Personality" icon={<Sparkles className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.personality} original={characterIdea.personality} className="text-sm text-foreground/90 leading-relaxed italic" />
                 </Section>
               )}
-
               {characterIdea?.physicalDescription && (
                 <Section title="Physical Description" icon={<ScrollText className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.physicalDescription} original={characterIdea.physicalDescription} className="text-sm text-foreground/90 leading-relaxed" />
                 </Section>
               )}
-
               <Section title="Appearance (AI)" icon={<Palette className="h-4 w-4" />}>
                 {appearanceDossier ? (
                   <div className="space-y-2">
@@ -446,7 +467,6 @@ export default function CharacterDetailModal({
                     <DossierRow label="Distinctive features" translated={dT?.distinctiveFeatures} original={appearanceDossier.distinctiveFeatures} />
                     <PaletteRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
                     <DossierRow label="Vibe" translated={dT?.vibe} original={appearanceDossier.vibe} />
-
                     <details className="mt-2 rounded-md border bg-background p-3">
                       <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
                         Portrait prompt (EN — v20.3 blocks, {appearanceDossier.portraitPrompt?.length ?? 0} chars)
@@ -455,7 +475,6 @@ export default function CharacterDetailModal({
                         {appearanceDossier.portraitPrompt}
                       </p>
                     </details>
-
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}
                         title="Copy the English portrait prompt: v20.3 blocks (flat frontal light, locked dark round eyes, library EXPRESSION block with STRICTLY FORBIDDEN list, bust-only 4:3 1K frame, strictly 14 muted CRT colors, flat RGB(128,160,128) sage background)">
@@ -479,17 +498,14 @@ export default function CharacterDetailModal({
                       </Button>
                       {appearanceError && (<span className="text-xs text-red-500">{appearanceError}</span>)}
                     </div>
-
                     {expressionReason && (
                       <p className="text-[11px] leading-relaxed text-emerald-600 dark:text-emerald-400">
                         <b className="font-semibold">Expression cast for this character:</b> {expressionReason}
                         {" "}Everything except the expression is unchanged — press <b className="font-semibold">Generate portrait</b> to render it.
                       </p>
                     )}
-
                     {genError && <p className="text-xs text-red-500 whitespace-pre-line">{genError}</p>}
                     {genSavedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{genSavedMsg}</p>}
-
                     {genStale && !genImage && !genBusy && (
                       <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
                         <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -500,14 +516,12 @@ export default function CharacterDetailModal({
                         </span>
                       </div>
                     )}
-
                     {genBusy && (
                       <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-xs text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Generating via Qwen (proxy :5000 → browser). Can take 1–3 minutes. You can close this card — the result is kept on the server and will reappear when you reopen it.
                       </div>
                     )}
-
                     {genImage && !genBusy && (
                       <div className="rounded-md border bg-background p-3 space-y-2">
                         <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
@@ -520,6 +534,7 @@ export default function CharacterDetailModal({
                           <code className="mx-1 rounded bg-muted px-1">#80A080</code> background, bust flush to the bottom edge,
                           no background-colored fringe). The library, the site and the game all show that frame; this
                           full-resolution original stays in <code className="mx-1 rounded bg-muted px-1">assets/portraits/originals/</code>.
+                          {" "}Metadata stores hair colour and <b className="font-medium text-foreground/80">hairstyle</b> separately.
                         </p>
                         <div className="flex items-center gap-2">
                           <Button size="sm" onClick={saveGeneratedPortrait} disabled={genSaving}>
@@ -549,31 +564,26 @@ export default function CharacterDetailModal({
                   </div>
                 )}
               </Section>
-
               {showInGameDesc && (
                 <Section title="In-Game Description" icon={<Quote className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.inGameDescription} original={inGameDescOriginal} className="text-sm text-muted-foreground italic border-l-2 border-muted-foreground/30 pl-3" />
                 </Section>
               )}
-
               {characterIdea?.description && (
                 <Section title="Description" icon={<Sparkles className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.description} original={characterIdea.description} className="text-sm text-foreground/90 leading-relaxed" />
                 </Section>
               )}
-
               {characterIdea?.backstory && (
                 <Section title="Backstory" icon={<Heart className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.backstory} original={characterIdea.backstory} className="text-sm text-foreground/90 leading-relaxed italic" />
                 </Section>
               )}
-
               {characterIdea?.motivation && (
                 <Section title="Motivation" icon={<Target className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.motivation} original={characterIdea.motivation} className="text-sm text-foreground/90 leading-relaxed" />
                 </Section>
               )}
-
               {classInfo && (
                 <Section title="Class" icon={<BookOpen className="h-4 w-4" />}>
                   <div className="space-y-1.5">
@@ -600,13 +610,11 @@ export default function CharacterDetailModal({
                   </div>
                 </Section>
               )}
-
               {showStats && (
                 <Section title="Stats" icon={<Activity className="h-4 w-4" />}>
                   <StatsGrid bases={unitData!.bases!} growths={unitData?.growths} capMods={unitData?.stat_cap_modifiers} basesTitle="Base stats" growthsTitle="Growth rates" />
                 </Section>
               )}
-
               {weaponRanks.length > 0 && (
                 <Section title="Weapon Proficiency" icon={<Sword className="h-4 w-4" />}>
                   <div className="flex flex-wrap gap-1.5">
@@ -616,7 +624,6 @@ export default function CharacterDetailModal({
                   </div>
                 </Section>
               )}
-
               {(allSkills.length > 0 || unitData?.starting_items?.length) && (
                 <Section title="Combat" icon={<Sword className="h-4 w-4" />}>
                   {allSkills.length > 0 && (
@@ -641,7 +648,6 @@ export default function CharacterDetailModal({
                   )}
                 </Section>
               )}
-
               {characterIdea?.deathQuote && (
                 <Section title="Death Quote" icon={<Quote className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.deathQuote} original={characterIdea.deathQuote} quote
@@ -652,7 +658,6 @@ export default function CharacterDetailModal({
           </div>
         </div>
       </div>
-
       <PortraitPickerDialog
         open={pickerOpen} onOpenChange={setPickerOpen}
         unitNid={unitNid} unitName={name} gameNid={gameNid} directory={directory}
@@ -662,11 +667,29 @@ export default function CharacterDetailModal({
   );
 }
 
+/**
+ * 🆕 Секция карточки = спойлер: клик по шапке сворачивает/раскрывает содержимое.
+ * По умолчанию раскрыта. Состояние живёт в самой секции — сворачивание не
+ * размонтирует логику карточки (поллинг генерации продолжает работать).
+ */
 function Section({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
+  const [open, setOpen] = useState(true);
   return (
     <div className="space-y-2">
-      <h3 className="text-sm font-semibold flex items-center gap-1.5 text-foreground/90 border-b pb-1">{icon}{title}</h3>
-      <div>{children}</div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer border-b pb-1"
+      >
+        <h3 className="text-sm font-semibold flex items-center gap-1.5 text-foreground/90 min-w-0">
+          {icon}{title}
+        </h3>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && <div>{children}</div>}
     </div>
   );
 }

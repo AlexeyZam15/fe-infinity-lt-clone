@@ -9,6 +9,7 @@ import {
   Shield,
   Heart,
   Swords,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,15 +71,12 @@ function createGetPortraitUrl(sessionVersion: number, projectDirectory: string) 
       character.portraitMetadata?.originalName ||
       character.unitData?.nid ||
       "Unknown";
-
     const isFileProtocol =
       typeof window !== "undefined" && window.location.protocol === "file:";
     const base = isFileProtocol ? "http://localhost:8000" : "";
-
     const encodedName = encodeURIComponent(portraitName);
     const encodedUnitNid = encodeURIComponent(unitNid);
     const encodedProject = encodeURIComponent(projectDirectory);
-
     return `${base}/portraits/${encodedName}.png?unitNid=${encodedUnitNid}&project=${encodedProject}&v=${sessionVersion}`;
   };
 }
@@ -122,16 +120,13 @@ function detectProtagonistNid(
   game: Game
 ): string | null {
   if (characters.length === 0) return null;
-
   const characterNids = new Set(characters.map(getUnitNid));
-
   if (chapters.length > 0) {
     const lastChapter = chapters[chapters.length - 1];
     const partyNid = lastChapter?.level?.party;
     if (partyNid && characterNids.has(partyNid)) {
       return partyNid;
     }
-
     const firstChapter = chapters[0];
     const firstAlly = firstChapter?.newCharacters?.find(
       (c) => c.characterIdea?.firstSeenAs === "ally"
@@ -141,18 +136,15 @@ function detectProtagonistNid(
       if (characterNids.has(nid)) return nid;
     }
   }
-
   const firstAllyAnywhere = characters.find(
     (c) => c.characterIdea?.firstSeenAs === "ally"
   );
   if (firstAllyAnywhere) return getUnitNid(firstAllyAnywhere);
-
   const initialIdea = game.initialGameIdea;
   if (initialIdea?.characterIdeas?.[0]?.firstName) {
     const nid = initialIdea.characterIdeas[0].firstName;
     if (characterNids.has(nid)) return nid;
   }
-
   return getUnitNid(characters[0]);
 }
 
@@ -164,7 +156,6 @@ function getRoleGroup(
   const nid = getUnitNid(c);
   if (deadNids.has(nid)) return "fallen";
   if (protagonistNid && nid === protagonistNid) return "protagonist";
-
   const role = c.characterIdea?.firstSeenAs;
   if (role === "ally") return "ally";
   if (role === "allied NPC" || role === "non-playable character") return "npc";
@@ -226,25 +217,23 @@ export default function CharactersPanel({
     () => createGetPortraitUrl(sessionVersion, game.directory),
     [sessionVersion, game.directory]
   );
-
   const uniqueCharacters = useMemo(
     () => deduplicateCharacters(characters),
     [characters]
   );
-
   const [selectedCharacter, setSelectedCharacter] = useState<Character | null>(
     null
   );
   const [selectedUnit, setSelectedUnit] = useState<UnitSelection | null>(null);
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
-
+  // 🆕 Вся панель — спойлер: клик по заголовку сворачивает/раскрывает ростер.
+  const [panelOpen, setPanelOpen] = useState(true);
   // 🆕 Свежесгенерированные досье внешности (по nid) — поверх БД-снапшота,
   // чтобы карточка показала результат сразу, без перезагрузки страницы.
   const [appearanceByNid, setAppearanceByNid] = useState<
     Record<string, AppearanceEntry>
   >({});
-
   // Ростер проекта: units.json + classes.json + метаданные фактических портретов
   const [roster, setRoster] = useState<GameRoster | null>(null);
   // Bump после замены портрета → перезапрос ростера (гидратация подтянет
@@ -296,7 +285,6 @@ export default function CharactersPanel({
         method: "POST",
         body: { gameNid: game.nid, unitNid, force },
       });
-
       if (res.success && res.dossier) {
         setAppearanceByNid((m) => ({
           ...m,
@@ -329,11 +317,9 @@ export default function CharactersPanel({
         method: "POST",
         body: { gameNid: game.nid, unitNid, pickExpression: true },
       });
-
       if (!res.success || !res.dossier) {
         throw new Error(res.error || "Failed to re-pick the expression");
       }
-
       setAppearanceByNid((m) => ({
         ...m,
         [unitNid]: {
@@ -341,7 +327,6 @@ export default function CharactersPanel({
           translated: res.dossierTranslated,
         },
       }));
-
       return res.expressionReason;
     },
     [game.nid]
@@ -422,13 +407,11 @@ export default function CharactersPanel({
       enemy: [],
       fallen: [],
     };
-
     for (const c of hydratedCharacters) {
       const matchesGender =
         genderFilter === "all" ||
         c.portraitMetadata?.gender === genderFilter ||
         c.characterIdea?.gender === genderFilter;
-
       const q = searchQuery.toLowerCase().trim();
       const matchesSearch =
         !q ||
@@ -439,13 +422,10 @@ export default function CharactersPanel({
         c.unitData?.klass?.toLowerCase().includes(q) ||
         c.unitData?.faction?.toLowerCase().includes(q) ||
         c.characterIdea?.firstSeenAs?.toLowerCase().includes(q);
-
       if (!matchesGender || !matchesSearch) continue;
-
       const group = getRoleGroup(c, protagonistNid, deadNids);
       result[group].push(c);
     }
-
     return result;
   }, [hydratedCharacters, genderFilter, searchQuery, protagonistNid, deadNids]);
 
@@ -595,220 +575,245 @@ export default function CharactersPanel({
     <>
       <div className="space-y-4 p-4 bg-card rounded-lg border shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pb-3">
-          <h3 className="text-lg font-semibold flex items-center gap-2">
-            <Users className="h-5 w-5" />
-            Characters
-            <span className="text-sm font-normal text-muted-foreground">
-              ({totalCount} total
-              {genericTotal > 0 && <> · {genericTotal} troops</>}
-              {protagonistNid && (
-                <>
-                  {" · "}
-                  <span className="text-yellow-500 inline-flex items-center gap-0.5">
-                    <Crown className="h-3 w-3" />
-                    Lord
-                  </span>
-                </>
-              )}
-              {deadNids.size > 0 && (
-                <>
-                  {" · "}
-                  <span className="text-red-500 inline-flex items-center gap-0.5">
-                    <Skull className="h-3 w-3" />
-                    {deadNids.size} fallen
-                  </span>
-                </>
-              )}
-              )
-            </span>
-          </h3>
+          {/* 🆕 Шапка-спойлер: счётчики видны и в свёрнутом виде */}
+          <button
+            type="button"
+            onClick={() => setPanelOpen((v) => !v)}
+            aria-expanded={panelOpen}
+            title={panelOpen ? "Collapse characters" : "Expand characters"}
+            className="flex items-center gap-2 text-left cursor-pointer min-w-0"
+          >
+            <ChevronDown
+              className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
+                panelOpen ? "rotate-180" : ""
+              }`}
+            />
+            <Users className="h-5 w-5 shrink-0" />
+            <h3 className="text-lg font-semibold flex items-center gap-2 flex-wrap">
+              Characters
+              <span className="text-sm font-normal text-muted-foreground">
+                ({totalCount} total
+                {genericTotal > 0 && <> · {genericTotal} troops</>}
+                {protagonistNid && (
+                  <>
+                    {" · "}
+                    <span className="text-yellow-500 inline-flex items-center gap-0.5">
+                      <Crown className="h-3 w-3" />
+                      Lord
+                    </span>
+                  </>
+                )}
+                {deadNids.size > 0 && (
+                  <>
+                    {" · "}
+                    <span className="text-red-500 inline-flex items-center gap-0.5">
+                      <Skull className="h-3 w-3" />
+                      {deadNids.size} fallen
+                    </span>
+                  </>
+                )}
+                )
+              </span>
+            </h3>
+          </button>
+          {panelOpen && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="relative">
+                <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-8 h-8 w-44 text-sm"
+                />
+              </div>
+              <div className="flex gap-1">
+                {(["all", "male", "female"] as GenderFilter[]).map((g) => (
+                  <Button
+                    key={g}
+                    size="sm"
+                    variant={genderFilter === g ? "default" : "outline"}
+                    onClick={() => setGenderFilter(g)}
+                    className="h-8 px-3 text-xs capitalize"
+                  >
+                    {g}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="relative">
-              <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-8 h-8 w-44 text-sm"
-              />
-            </div>
-            <div className="flex gap-1">
-              {(["all", "male", "female"] as GenderFilter[]).map((g) => (
-                <Button
-                  key={g}
-                  size="sm"
-                  variant={genderFilter === g ? "default" : "outline"}
-                  onClick={() => setGenderFilter(g)}
-                  className="h-8 px-3 text-xs capitalize"
-                >
-                  {g}
-                </Button>
-              ))}
-            </div>
+        {panelOpen && (
+          <div className="space-y-6">
+            {grouped.protagonist.length > 0 && (
+              <RoleSection
+                title="Protagonist"
+                icon={<Crown className="h-4 w-4" />}
+                colorClass="text-yellow-500 border-yellow-500/30 bg-yellow-500/5"
+                description="The Lord — if they fall, the battle is lost"
+                count={grouped.protagonist.length}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                  {grouped.protagonist.map((c) => (
+                    <CharacterCard
+                      key={getUnitNid(c)}
+                      character={c}
+                      variant="protagonist"
+                      onClick={() => setSelectedCharacter(c)}
+                      getPortraitUrl={getPortraitUrl}
+                    />
+                  ))}
+                </div>
+              </RoleSection>
+            )}
+
+            {grouped.ally.length > 0 && (
+              <RoleSection
+                title="Main Party"
+                icon={<Sword className="h-4 w-4" />}
+                colorClass="text-blue-500 border-blue-500/30 bg-blue-500/5"
+                description="Playable allies — blue units fighting alongside you"
+                count={grouped.ally.length}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                  {grouped.ally.map((c) => (
+                    <CharacterCard
+                      key={getUnitNid(c)}
+                      character={c}
+                      variant="ally"
+                      onClick={() => setSelectedCharacter(c)}
+                      getPortraitUrl={getPortraitUrl}
+                    />
+                  ))}
+                </div>
+              </RoleSection>
+            )}
+
+            {grouped.npc.length > 0 && (
+              <RoleSection
+                title="Allies & NPCs"
+                icon={<Heart className="h-4 w-4" />}
+                colorClass="text-green-500 border-green-500/30 bg-green-500/5"
+                description="Allied NPCs and non-combat characters"
+                count={grouped.npc.length}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                  {grouped.npc.map((c) => (
+                    <CharacterCard
+                      key={getUnitNid(c)}
+                      character={c}
+                      variant="npc"
+                      onClick={() => setSelectedCharacter(c)}
+                      getPortraitUrl={getPortraitUrl}
+                    />
+                  ))}
+                </div>
+              </RoleSection>
+            )}
+
+            {grouped.enemy.length > 0 && (
+              <RoleSection
+                title="Enemies & Bosses"
+                icon={<Shield className="h-4 w-4" />}
+                colorClass="text-red-500 border-red-500/30 bg-red-500/5"
+                description="Hostile forces and chapter bosses"
+                count={grouped.enemy.length}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                  {grouped.enemy.map((c) => (
+                    <CharacterCard
+                      key={getUnitNid(c)}
+                      character={c}
+                      variant="enemy"
+                      onClick={() => setSelectedCharacter(c)}
+                      getPortraitUrl={getPortraitUrl}
+                    />
+                  ))}
+                </div>
+              </RoleSection>
+            )}
+
+            {grouped.fallen.length > 0 && (
+              <RoleSection
+                title="Fallen"
+                icon={<Skull className="h-4 w-4" />}
+                colorClass="text-gray-500 border-gray-500/30 bg-gray-500/5"
+                description="Characters who perished in battle"
+                count={grouped.fallen.length}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                  {grouped.fallen.map((c) => (
+                    <CharacterCard
+                      key={getUnitNid(c)}
+                      character={c}
+                      variant="fallen"
+                      onClick={() => setSelectedCharacter(c)}
+                      getPortraitUrl={getPortraitUrl}
+                    />
+                  ))}
+                </div>
+              </RoleSection>
+            )}
+
+            {/* Все дженерики игры: сгруппированы по классу+фракции+команде */}
+            {filteredGenericGroups.length > 0 && (
+              <RoleSection
+                title="Generic Forces"
+                icon={<Swords className="h-4 w-4" />}
+                colorClass="text-orange-500 border-orange-500/30 bg-orange-500/5"
+                description="Rank-and-file units fielded across chapters — click for class details"
+                count={filteredGenericGroups.length}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                  {filteredGenericGroups.map((g) => (
+                    <GenericUnitCard
+                      key={g.key}
+                      group={g}
+                      classInfo={classByNid.get(g.klass)}
+                      factionName={
+                        g.faction ? factionByNid.get(g.faction)?.name : undefined
+                      }
+                      portraitUrl={classPortraitUrl(
+                        g.klass,
+                        game.directory,
+                        sessionVersion
+                      )}
+                      onClick={() =>
+                        setSelectedUnit({ kind: "generic", group: g })
+                      }
+                    />
+                  ))}
+                </div>
+              </RoleSection>
+            )}
+
+            {/* Именованные юниты уровней без полного профиля */}
+            {filteredExtraUnits.length > 0 && (
+              <RoleSection
+                title="Other Units"
+                icon={<User className="h-4 w-4" />}
+                colorClass="text-slate-500 border-slate-500/30 bg-slate-500/5"
+                description="Named battlefield units without a full character profile"
+                count={filteredExtraUnits.length}
+              >
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
+                  {filteredExtraUnits.map((e) => (
+                    <ExtraUnitCard
+                      key={e.nid}
+                      unit={e}
+                      portraitUrl={unitPortraitUrl(e.nid, sessionVersion, game.directory)}
+                      onClick={() => setSelectedUnit({ kind: "extra", unit: e })}
+                    />
+                  ))}
+                </div>
+              </RoleSection>
+            )}
           </div>
-        </div>
+        )}
 
-        <div className="space-y-6">
-          {grouped.protagonist.length > 0 && (
-            <RoleSection
-              title="Protagonist"
-              icon={<Crown className="h-4 w-4" />}
-              colorClass="text-yellow-500 border-yellow-500/30 bg-yellow-500/5"
-              description="The Lord — if they fall, the battle is lost"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                {grouped.protagonist.map((c) => (
-                  <CharacterCard
-                    key={getUnitNid(c)}
-                    character={c}
-                    variant="protagonist"
-                    onClick={() => setSelectedCharacter(c)}
-                    getPortraitUrl={getPortraitUrl}
-                  />
-                ))}
-              </div>
-            </RoleSection>
-          )}
-
-          {grouped.ally.length > 0 && (
-            <RoleSection
-              title="Main Party"
-              icon={<Sword className="h-4 w-4" />}
-              colorClass="text-blue-500 border-blue-500/30 bg-blue-500/5"
-              description="Playable allies — blue units fighting alongside you"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                {grouped.ally.map((c) => (
-                  <CharacterCard
-                    key={getUnitNid(c)}
-                    character={c}
-                    variant="ally"
-                    onClick={() => setSelectedCharacter(c)}
-                    getPortraitUrl={getPortraitUrl}
-                  />
-                ))}
-              </div>
-            </RoleSection>
-          )}
-
-          {grouped.npc.length > 0 && (
-            <RoleSection
-              title="Allies & NPCs"
-              icon={<Heart className="h-4 w-4" />}
-              colorClass="text-green-500 border-green-500/30 bg-green-500/5"
-              description="Allied NPCs and non-combat characters"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                {grouped.npc.map((c) => (
-                  <CharacterCard
-                    key={getUnitNid(c)}
-                    character={c}
-                    variant="npc"
-                    onClick={() => setSelectedCharacter(c)}
-                    getPortraitUrl={getPortraitUrl}
-                  />
-                ))}
-              </div>
-            </RoleSection>
-          )}
-
-          {grouped.enemy.length > 0 && (
-            <RoleSection
-              title="Enemies & Bosses"
-              icon={<Shield className="h-4 w-4" />}
-              colorClass="text-red-500 border-red-500/30 bg-red-500/5"
-              description="Hostile forces and chapter bosses"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                {grouped.enemy.map((c) => (
-                  <CharacterCard
-                    key={getUnitNid(c)}
-                    character={c}
-                    variant="enemy"
-                    onClick={() => setSelectedCharacter(c)}
-                    getPortraitUrl={getPortraitUrl}
-                  />
-                ))}
-              </div>
-            </RoleSection>
-          )}
-
-          {grouped.fallen.length > 0 && (
-            <RoleSection
-              title="Fallen"
-              icon={<Skull className="h-4 w-4" />}
-              colorClass="text-gray-500 border-gray-500/30 bg-gray-500/5"
-              description="Characters who perished in battle"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                {grouped.fallen.map((c) => (
-                  <CharacterCard
-                    key={getUnitNid(c)}
-                    character={c}
-                    variant="fallen"
-                    onClick={() => setSelectedCharacter(c)}
-                    getPortraitUrl={getPortraitUrl}
-                  />
-                ))}
-              </div>
-            </RoleSection>
-          )}
-
-          {/* Все дженерики игры: сгруппированы по классу+фракции+команде */}
-          {filteredGenericGroups.length > 0 && (
-            <RoleSection
-              title="Generic Forces"
-              icon={<Swords className="h-4 w-4" />}
-              colorClass="text-orange-500 border-orange-500/30 bg-orange-500/5"
-              description="Rank-and-file units fielded across chapters — click for class details"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                {filteredGenericGroups.map((g) => (
-                  <GenericUnitCard
-                    key={g.key}
-                    group={g}
-                    classInfo={classByNid.get(g.klass)}
-                    factionName={
-                      g.faction ? factionByNid.get(g.faction)?.name : undefined
-                    }
-                    portraitUrl={classPortraitUrl(
-                      g.klass,
-                      game.directory,
-                      sessionVersion
-                    )}
-                    onClick={() =>
-                      setSelectedUnit({ kind: "generic", group: g })
-                    }
-                  />
-                ))}
-              </div>
-            </RoleSection>
-          )}
-
-          {/* Именованные юниты уровней без полного профиля */}
-          {filteredExtraUnits.length > 0 && (
-            <RoleSection
-              title="Other Units"
-              icon={<User className="h-4 w-4" />}
-              colorClass="text-slate-500 border-slate-500/30 bg-slate-500/5"
-              description="Named battlefield units without a full character profile"
-            >
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
-                {filteredExtraUnits.map((e) => (
-                  <ExtraUnitCard
-                    key={e.nid}
-                    unit={e}
-                    portraitUrl={unitPortraitUrl(e.nid, sessionVersion, game.directory)}
-                    onClick={() => setSelectedUnit({ kind: "extra", unit: e })}
-                  />
-                ))}
-              </div>
-            </RoleSection>
-          )}
-        </div>
-
-        {Object.values(grouped).every((g) => g.length === 0) &&
+        {panelOpen &&
+          Object.values(grouped).every((g) => g.length === 0) &&
           filteredGenericGroups.length === 0 &&
           filteredExtraUnits.length === 0 && (
             <p className="text-center text-muted-foreground py-8 text-sm">
@@ -902,29 +907,55 @@ export default function CharactersPanel({
   );
 }
 
+/**
+ * 🆕 Группа ростера = спойлер: клик по шапке сворачивает/раскрывает карточки.
+ * Счётчик в шапке виден и в свёрнутом виде. По умолчанию раскрыта.
+ */
 function RoleSection({
   title,
   icon,
   colorClass,
   description,
+  count,
   children,
 }: {
   title: string;
   icon: React.ReactNode;
   colorClass: string;
   description: string;
+  count?: number;
   children: React.ReactNode;
 }) {
+  const [open, setOpen] = useState(true);
   return (
     <div className={`rounded-lg border p-3 ${colorClass}`}>
-      <div className="flex items-center gap-2 mb-3 pb-2 border-b border-current/10">
-        {icon}
-        <div>
-          <h4 className="font-semibold text-sm">{title}</h4>
-          <p className="text-xs opacity-70">{description}</p>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="shrink-0">{icon}</span>
+          <div className="min-w-0">
+            <h4 className="font-semibold text-sm">
+              {title}
+              {count !== undefined && (
+                <span className="ml-1.5 font-normal opacity-70">({count})</span>
+              )}
+            </h4>
+            <p className="text-xs opacity-70">{description}</p>
+          </div>
         </div>
-      </div>
-      {children}
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 opacity-60 transition-transform ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+      {open && (
+        <div className="mt-3 pt-3 border-t border-current/10">{children}</div>
+      )}
     </div>
   );
 }
@@ -948,7 +979,6 @@ function CharacterCard({
   const gender =
     character.portraitMetadata?.gender || character.characterIdea?.gender;
   const isProtagonist = variant === "protagonist";
-
   const borderColors: Record<CardVariant, string> = {
     protagonist: "ring-yellow-500/60 hover:ring-yellow-500",
     ally: "ring-blue-500/30 hover:ring-blue-500/60",
@@ -956,9 +986,7 @@ function CharacterCard({
     enemy: "ring-red-500/30 hover:ring-red-500/60",
     fallen: "ring-gray-500/30 hover:ring-gray-500/60",
   };
-
   const portraitUrl = getPortraitUrl(character);
-
   return (
     <button
       onClick={onClick}
@@ -1042,7 +1070,6 @@ function GenericUnitCard({
       : group.team === "other"
       ? "bg-green-500"
       : "bg-red-500";
-
   return (
     <button
       onClick={onClick}
@@ -1100,7 +1127,6 @@ function ExtraUnitCard({
 }) {
   const name = unit.unitData?.name ?? unit.nid;
   const klass = unit.unitData?.klass;
-
   return (
     <button
       onClick={onClick}

@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ChevronDown, ScrollText } from "lucide-react";
 import { BlurFade } from "@/components/magicui/blur-fade";
 import { BLUR_FADE_DELAY } from "@/components/ui/constants";
 import GameDetailHeader from "./components/GameDetailHeader";
@@ -10,6 +12,48 @@ import ConfirmDialogs from "./components/ConfirmDialogs";
 import FixGameBugsDialog from "./components/FixGameBugsDialog";
 import ChapterPromptDialog from "./components/ChapterPromptDialog";
 import { useGameDetail } from "./useGameDetail";
+
+/**
+ * 🆕 Story Overview — спойлер: клик по шапке раскрывает/скрывает концепт кампании.
+ * До пролога раскрыт (как World & Lore), после пролога свёрнут по умолчанию.
+ */
+function StoryOverviewPanel({
+  text,
+  defaultOpen,
+}: {
+  text: string;
+  defaultOpen: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <div className="bg-card rounded-lg border shadow-sm">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-3 p-4 text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-2 flex-wrap">
+          <ScrollText className="h-5 w-5 text-sky-500" />
+          <h3 className="text-lg font-semibold">Story Overview</h3>
+          <span className="text-sm text-muted-foreground hidden sm:inline">
+            — campaign concept
+          </span>
+        </div>
+        <ChevronDown
+          className={`h-5 w-5 text-muted-foreground shrink-0 transition-transform ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+      {open && (
+        <div className="px-4 pb-4">
+          <p className="text-sm leading-relaxed whitespace-pre-wrap">{text}</p>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function GameDetailPage() {
   const { state, actions, derived, nid } = useGameDetail();
@@ -46,17 +90,13 @@ export default function GameDetailPage() {
           <>
             <GameDetailHeader state={state} />
 
-            {/* Narrative Overview — shown if present, above other panels */}
+            {/* Narrative Overview — спойлер, над остальными панелями */}
             {data.game.narrativeOverview && (
               <BlurFade delay={BLUR_FADE_DELAY * 1.5}>
-                <div className="p-4 bg-card rounded-lg border shadow-sm">
-                  <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground mb-2">
-                    Story Overview
-                  </h3>
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                    {data.game.narrativeOverview}
-                  </p>
-                </div>
+                <StoryOverviewPanel
+                  text={data.game.narrativeOverview}
+                  defaultOpen={data.game.chapters.length === 0}
+                />
               </BlurFade>
             )}
 

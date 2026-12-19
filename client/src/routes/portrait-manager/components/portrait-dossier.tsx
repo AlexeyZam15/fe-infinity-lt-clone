@@ -206,7 +206,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                           )}
                         </div>
                         <div className="text-[11px] text-muted-foreground">{dimsNote}</div>
-
                         <div className="flex flex-wrap items-center gap-2">
                           <Button variant="outline" size="sm" onClick={editor.fillJson} disabled={fillDisabled} title={fillTitle}>
                             {editor.fillingJson ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
@@ -214,7 +213,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                           </Button>
                           <span className="text-[10px] text-muted-foreground">{fillHint}</span>
                         </div>
-
                         <div className="text-[10px] text-muted-foreground/70">Library folder: <code className="rounded bg-muted px-1">{PORTRAITS_DIR_HINT}</code></div>
                       </>
                     ) : (
@@ -226,7 +224,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         )}
                       </div>
                     )}
-
                     {entry && (
                       <div className="flex flex-wrap gap-1.5">
                         <StatusChip ok={entry.hasImage} label="image" />
@@ -235,7 +232,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         <StatusChip ok={entry.inCheckpoint} label="checkpoint" />
                       </div>
                     )}
-
                     <AtlasMap meta={liveMeta} imgSrc={isEditing ? (editor.previewUrl || detailImgSrc) : detailImgSrc}
                       imgOk={isEditing ? (!!editor.previewUrl || detailImgOk) : detailImgOk}
                       atlasSize={isEditing && editor.previewUrl ? editor.dims : null}
@@ -251,6 +247,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     {tab === "fields" ? (
                       <>
                         <div className="rounded-md border-l-2 border-primary bg-muted/30 p-3 text-sm leading-relaxed">{describeAppearance(liveMeta)}</div>
+
                         <div>
                           <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Identity</div>
                           {isEditing ? (
@@ -300,11 +297,13 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             </>
                           )}
                         </div>
+
                         <div>
                           <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Features</div>
                           {isEditing ? (
                             <>
                               <EditRow label="hairColor" required><Input className="h-8 text-sm" value={editor.form.hairColor} onChange={(e) => editor.set("hairColor", e.target.value)} placeholder="bald / silver / black…" aria-label="hairColor" /></EditRow>
+                              <EditRow label="hairstyle"><Input className="h-8 text-sm" value={editor.form.hairstyle} onChange={(e) => editor.set("hairstyle", e.target.value)} placeholder="short cropped / long braided / topknot / bald…" aria-label="hairstyle" /></EditRow>
                               <EditRow label="eyeColor" required><Input className="h-8 text-sm" value={editor.form.eyeColor} onChange={(e) => editor.set("eyeColor", e.target.value)} placeholder="dark / blue / red…" aria-label="eyeColor" /></EditRow>
                               <EditRow label="facialExpression"><Input className="h-8 text-sm" value={editor.form.facialExpression} onChange={(e) => editor.set("facialExpression", e.target.value)} placeholder="stern frown / faint smirk / battle grin…" aria-label="facialExpression" /></EditRow>
                               <EditRow label="headgear"><Input className="h-8 text-sm" value={editor.form.headgear} onChange={(e) => editor.set("headgear", e.target.value)} aria-label="headgear" /></EditRow>
@@ -315,6 +314,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                           ) : (
                             <>
                               <DetailRow label="hairColor" value={meta.hairColor} />
+                              <DetailRow label="hairstyle" value={meta.hairstyle} />
                               <DetailRow label="eyeColor" value={meta.eyeColor} />
                               <DetailRow label="facialExpression" value={meta.facialExpression} />
                               <DetailRow label="headgear" value={meta.headgear} />
@@ -324,6 +324,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             </>
                           )}
                         </div>
+
                         <div>
                           <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Presentation</div>
                           {isEditing ? (

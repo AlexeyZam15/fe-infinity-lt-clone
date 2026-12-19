@@ -2120,7 +2120,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
       40
     ],
     "species": "human",
-    "facialExpression": "strong, authoritative frown"
+    "facialExpression": "strong, authoritative frown",
+    "hairstyle": "bald"
   },
   {
     "gender": "female",
@@ -4667,7 +4668,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
       48
     ],
     "species": "human",
-    "facialExpression": "wise calm thoughtful expression"
+    "facialExpression": "wise calm thoughtful expression",
+    "hairstyle": "bald"
   },
   {
     "gender": "female",
@@ -5142,7 +5144,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
       32
     ],
     "species": "human",
-    "facialExpression": "intense commanding mysterious stare"
+    "facialExpression": "intense commanding mysterious stare",
+    "hairstyle": "bald"
   },
   {
     "gender": "male",
@@ -5953,7 +5956,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
       20,
       26
     ],
-    "facialExpression": "brutal fierce aggressive snarl"
+    "facialExpression": "brutal fierce aggressive snarl",
+    "hairstyle": "bald"
   },
   {
     "gender": "male",
@@ -5974,7 +5978,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
       28,
       25
     ],
-    "facialExpression": "brutal fierce aggressive glare"
+    "facialExpression": "brutal fierce aggressive glare",
+    "hairstyle": "bald"
   },
   {
     "gender": "male",
@@ -5995,7 +6000,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
       13,
       40
     ],
-    "facialExpression": "sneaky cunning mischievous grin"
+    "facialExpression": "sneaky cunning mischievous grin",
+    "hairstyle": "bald"
   },
   {
     "originalName": "flamer_sheet",
@@ -6037,7 +6043,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "species": "orc",
     "skinColor": "olive green",
     "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build",
-    "facialExpression": "brutal savage menacing snarl"
+    "facialExpression": "brutal savage menacing snarl",
+    "hairstyle": "bald"
   },
   {
     "originalName": "pyre_sheet",
@@ -6197,5 +6204,27 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "skinColor": "green",
     "facialExpression": "wide battle snarl showing tusks",
     "distinctiveFeatures": "prominent lower tusks, pointed ears"
+  },
+  {
+    "originalName": "white-hair-orc",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "white",
+    "hairstyle": "shaved sides with topknot",
+    "eyeColor": "dark",
+    "vibe": "stern, fierce, battle-hardened",
+    "clothing": "dented grey steel pauldrons over brown leather",
+    "smilingOffset": [
+      24,
+      40
+    ],
+    "blinkingOffset": [
+      24,
+      24
+    ],
+    "species": "orc",
+    "skinColor": "green",
+    "facialExpression": "stern frown",
+    "distinctiveFeatures": "lower tusks, pointed ears"
   }
 ];

@@ -1,3 +1,5 @@
+### C:\fe-infinity-lt-clone\fe-infinity-lt\docs\parts\08-api-portraits.md
+
 ## 📡 API Endpoints (Backend)
 
 ### Games
@@ -33,7 +35,6 @@
 её персонажам. Устаревший канон расы перегенерируется **автоматически** на любом вызове со снапшотом.
 Ответ: `{ success, cached, rerolled, seed?, universe?, dossier, dossierTranslated, speciesCanon?, speciesUpdated?,
 raceBackfilled, expressionKey?, expressionReason? }`. Подробности — «🎭 AI-досье внешности».
-
 **`universe` в запросах.** Клиент вселенную не «доказывает»: сервер резолвит сам (`resolveUniverse`: явное имя →
 детект по концепту/миру/тону → custom → null) и пишет в `worldSummary.universe`. Хранится в JSON-блобе →
 миграции БД нет; старые игры получают lazy-бэкфилл при первой генерации главы или любом действии с досье.
@@ -46,23 +47,22 @@ raceBackfilled, expressionKey?, expressionReason? }`. Подробности —
 
 ```text
 POST { model?, system?, prompt?, images: [dataUrl | {name, dataUrl}], response_format? }
-     (или OpenAI messages с content-партами type=image_url)
+(или OpenAI messages с content-партами type=image_url)
 ▼ проверки: auto_mode ON (409) · browser ready + авторизован (503) · модель-селектор = qwen (409 wrong_model)
-  · чат не занят (409 busy) · ≤4 картинок и ≤16 МБ каждая (400)
+· чат не занят (409 busy) · ≤4 картинок и ≤16 МБ каждая (400)
 ▼ прикрепление ПО ОДНОМУ файлу, цепочка стратегий:
-  1 clipboard-paste (JS ClipboardEvent + DataTransfer(File))
-  2 drag-drop (JS dragenter/dragover/drop)
-  3 clipboard-paste (OS: PowerShell WinForms Clipboard::SetImage + Ctrl+V)
-  4 menu-plus-upload («+» div.mode-select-open → «Загрузить вложение»)
-  5 input[type=file] (set_input_files — последний шанс)
+1 clipboard-paste (JS ClipboardEvent + DataTransfer(File))
+2 drag-drop (JS dragenter/dragover/drop)
+3 clipboard-paste (OS: PowerShell WinForms Clipboard::SetImage + Ctrl+V)
+4 menu-plus-upload («+» div.mode-select-open → «Загрузить вложение»)
+5 input[type=file] (set_input_files — последний шанс)
 ▼ верификация ПОСЛЕ КАЖДОГО файла: счётчик div.vision-item-container / img.vision-item-image + имя из
-  alt/title/aria-label + «загрузка ещё идёт»; хвосты прошлой попытки снимаются кнопкой «Удалить файл»
-  ДО начала; дубликаты по имени не добавляются
+alt/title/aria-label + «загрузка ещё идёт»; хвосты прошлой попытки снимаются кнопкой «Удалить файл»
+ДО начала; дубликаты по имени не добавляются
 ▼ отправка manager._send_once + валидация structured output по схеме клиента + 1 ретрай с повторным прикреплением
 ▼ OpenAI-совместимый chat.completion; картинки НЕ логируются никогда
-
 Ошибки: 400 no_images/invalid_image · 409 auto_mode_off/wrong_model/busy · 429 quota_exhausted ·
-        502 invalid_structured_output · 503 browser_not_ready/browser_automation_failed
+502 invalid_structured_output · 503 browser_not_ready/browser_automation_failed
 GET — probe: { ready, vision_model, auto_mode, max_images, max_image_mb, attach_strategies, attach_verify, hint }
 ```
 
@@ -78,8 +78,8 @@ GET — probe: { ready, vision_model, auto_mode, max_images, max_image_mb, attac
 | `POST` | `/portrait-manager/update` | `{ originalName, metadata, imageBase64?, rename? }` — rename только с `rename:true`, картинка опциональна |
 | `POST` | `/portrait-manager/delete` | `{ originalName }` — PNG + original статика + векторы + checkpoint; копии в проектах не трогаются |
 | `POST` | `/portrait-manager/auto-frame` | `{ imageBase64 }` → `{ blinkingOffset, smilingOffset, blinkSource, mouthSource, notes }`; только 128×112 (статик → 400); фолбэк — канонические (24,24)/(16,40), не нули |
-| `POST` | `/portrait-manager/fill-json` | `{ imageBase64, originalName? }` → `{ success, metadata, filled[], atlas, staticPortrait, width, height, imageCount, blinkingOffset, smilingOffset, offsetsSource: "auto-frame"\|"fallback"\|"static", note, warnings[] }`. Ничего не сохраняется |
-| `POST` | `/portrait-manager/backfill-metadata` | `{ portraitsUpdated, vectorsRefreshed, gamesUpdated, charactersUpdated, chunks, remaining }` |
+| `POST` | `/portrait-manager/fill-json` | `{ imageBase64, originalName? }` → `{ success, metadata (вкл. hairstyle), filled[], atlas, staticPortrait, width, height, imageCount, blinkingOffset, smilingOffset, offsetsSource: "auto-frame"\|"fallback"\|"static", note, warnings[] }`. Ничего не сохраняется |
+| `POST` | `/portrait-manager/backfill-metadata` | `{ portraitsUpdated, vectorsRefreshed, gamesUpdated, charactersUpdated, chunks, remaining, hairstyleCleaned }` |
 | `GET` | `/portrait-manager/image?name=X` | Сырой PNG без кропа, `no-store`; `&crop=1` — кадр 96×80 **только для атласа**, статик целиком |
 | `POST` | `/portrait-manager/pick-file` | OS-диалог → `{ canceled, filePath, fileName, base64 }`; `?probe=1` — готовность; busy → 409; non-Windows → `{ unsupported:true }` |
 | `POST` | `/portrait-manager/assign` | `{ directory, gameNid, unitNid, portraitName }` → PNG в проект + portraits.json + units.json + БД |
@@ -101,7 +101,6 @@ GET — probe: { ready, vision_model, auto_mode, max_images, max_image_mb, attac
 **Ветка 0 (class icons):** `?klass=` → classes.json проекта (кэш по mtime) → `icon_nid` / `icon_index` → лист
 `resources/icons80/<icon_nid>.png` (скан всех проектов, запрошенный первым) → кроп `(idx0*80, idx1*72, 80, 72)`
 → ETag/304; не найдено → прозрачный 1×1.
-
 **Именованные портреты:**
 
 1. **Резолв имени:** при `?project=` читается `units.json` **этого** проекта → `portrait_nid`; юнита там нет
@@ -112,5 +111,7 @@ GET — probe: { ready, vision_model, auto_mode, max_images, max_image_mb, attac
    (в библиотеке статики уже запечены в 96×80).
 4. **Кэш:** `ETag = "<mtime>-<size>-<pathHash>"` (хэш пути не даёт разным копиям одного имени ложный 304),
    `Cache-Control: no-cache, must-revalidate, max-age=0`, 304 при `If-None-Match`.
+   🆕 Прозрачный 1×1 (портрет не найден) клиент детектит через `PortraitImage.onMissing` (`naturalWidth/Height ≤ 1`)
+   и показывает «No portrait» + кнопку Assign portrait, а не пустую рамку.
 
 ---

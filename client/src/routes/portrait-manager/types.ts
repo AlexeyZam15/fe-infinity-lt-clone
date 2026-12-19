@@ -7,6 +7,8 @@ export interface PortraitMeta {
   gender: "male" | "female";
   age: "child" | "young adult" | "mature adult" | "elderly";
   hairColor: string;
+  /** 🆕 Стрижка/причёска отдельно от цвета (2–6 слов; "bald" / "covered"). */
+  hairstyle?: string;
   eyeColor: string;
   vibe: string;
   clothing: string;
@@ -53,6 +55,7 @@ export interface AddResponse {
 
 /** 🆕 Откуда взялись offsets: точная копия / резкий минимум слота / кожная маска / канон. */
 export type OffsetSource = "exact-copy" | "slot-minimum" | "band-mask" | "canonical";
+
 /** 🆕 Источник offsets в ответе Fill JSON (сервер — единственный источник правды). */
 export type FillJsonOffsetsSource = "auto-frame" | "fallback" | "static";
 
@@ -100,6 +103,8 @@ export interface FormState {
   species: string;
   skinColor: string;
   hairColor: string;
+  /** 🆕 Стрижка/причёска (пустая строка = не задана). */
+  hairstyle: string;
   eyeColor: string;
   facialExpression: string;
   vibe: string;
@@ -125,7 +130,6 @@ export interface SavedView {
 
 export type GenderFilter = "all" | "male" | "female";
 export type AgeFilter = "all" | PortraitMeta["age"];
-
 export type SortKey =
   | "name-asc" | "name-desc" | "gender" | "age" | "species"
   | "date-desc" | "date-asc";

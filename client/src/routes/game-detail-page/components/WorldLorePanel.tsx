@@ -68,11 +68,9 @@ function LoreList({
     !!translated &&
     translated.length > 0 &&
     translated.some((t, i) => t && t.trim() !== "" && t !== original[i]);
-
   const mainItems = hasTranslation
     ? original.map((o, i) => translated![i]?.trim() || o)
     : original;
-
   const renderList = (items: string[], muted: boolean) => (
     <ul className="space-y-1.5">
       {items.map((d, i) => (
@@ -86,7 +84,6 @@ function LoreList({
       ))}
     </ul>
   );
-
   return (
     <div className="space-y-2">
       {renderList(mainItems, false)}
@@ -102,6 +99,10 @@ function LoreList({
   );
 }
 
+/**
+ * 🆕 Секция лора = спойлер: клик по шапке сворачивает/раскрывает содержимое.
+ * По умолчанию раскрыта; шеврон той же конвенции, что у панели и групп ростера.
+ */
 function LoreSection({
   icon,
   title,
@@ -113,13 +114,30 @@ function LoreSection({
   colorClass: string;
   children: ReactNode;
 }) {
+  const [open, setOpen] = useState(true);
   return (
     <div className={`rounded-lg border p-3 ${colorClass}`}>
-      <div className="flex items-center gap-2 mb-2 pb-2 border-b border-current/10">
-        {icon}
-        <h4 className="font-semibold text-sm">{title}</h4>
-      </div>
-      <div className="text-foreground">{children}</div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
+        <span className="flex items-center gap-2 min-w-0">
+          <span className="shrink-0">{icon}</span>
+          <h4 className="font-semibold text-sm">{title}</h4>
+        </span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 opacity-60 transition-transform ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+      {open && (
+        <div className="text-foreground mt-2 pt-2 border-t border-current/10">
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -131,6 +149,7 @@ function LoreSection({
  * используются ТОЛЬКО для отображения. Персонажи здесь не показываются — они
  * появляются в CharactersPanel после генерации главы.
  * До пролога панель раскрыта, после — свёрнута (клик по заголовку).
+ * 🆕 Каждая секция внутри — тоже спойлер.
  */
 export default function WorldLorePanel({ game }: WorldLorePanelProps) {
   const world = game.worldSummary;
@@ -139,7 +158,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
   const musicThemes = Array.from(
     new Set((game.previousChapterMusic ?? []).flat().filter(Boolean))
   );
-
   const hasContent = !!world || !!idea || musicThemes.length > 0;
   const isPrePrologue = game.chapters.length === 0;
   const [open, setOpen] = useState(isPrePrologue);
@@ -179,7 +197,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
           }`}
         />
       </button>
-
       {open && (
         <div className="px-4 pb-4 space-y-4">
           {game.originalTitle && game.originalTitle !== game.title && (
@@ -188,7 +205,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               <span className="font-medium">{game.originalTitle}</span>
             </p>
           )}
-
           {world && (
             <LoreSection
               icon={<Globe className="h-4 w-4" />}
@@ -199,7 +215,9 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               {world.universe && (
                 <p className="text-xs text-muted-foreground mb-1">
                   Universe:{" "}
-                  <span className="font-medium text-foreground/80">{world.universe}</span>
+                  <span className="font-medium text-foreground/80">
+                    {world.universe}
+                  </span>
                 </p>
               )}
               <h4 className="font-bold text-base mb-1">
@@ -217,7 +235,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               />
             </LoreSection>
           )}
-
           {idea?.backstory && (
             <LoreSection
               icon={<ScrollText className="h-4 w-4" />}
@@ -230,7 +247,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               />
             </LoreSection>
           )}
-
           {plotDirections.length > 0 && (
             <LoreSection
               icon={<Lightbulb className="h-4 w-4" />}
@@ -244,7 +260,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               />
             </LoreSection>
           )}
-
           {idea?.additionalNotes && (
             <LoreSection
               icon={<Quote className="h-4 w-4" />}
@@ -257,7 +272,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               />
             </LoreSection>
           )}
-
           {musicThemes.length > 0 && (
             <LoreSection
               icon={<Music className="h-4 w-4" />}
@@ -277,7 +291,6 @@ export default function WorldLorePanel({ game }: WorldLorePanelProps) {
               </div>
             </LoreSection>
           )}
-
           {!idea && isPrePrologue && (
             <p className="text-xs text-muted-foreground italic">
               Backstory and plot directions haven't been generated yet — resume

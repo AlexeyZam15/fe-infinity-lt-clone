@@ -7,6 +7,13 @@ interface PortraitImageProps {
   className?: string;
   containerClassName?: string;
   onError?: () => void;
+  /**
+   * 🆕 Портрет фактически отсутствует: ошибка загрузки ИЛИ прозрачный 1×1
+   * плейсхолдер сервера (GET /portraits отдаёт его, когда PNG не найден —
+   * onError в этом случае НЕ срабатывает). Аддитивный колбэк: существующее
+   * поведение (скрытие битой картинки / onError) не меняется.
+   */
+  onMissing?: () => void;
   showFallback?: boolean;
 }
 
@@ -21,6 +28,10 @@ interface PortraitImageProps {
  * 80×72 иконка класса) сохраняем object-cover как раньше, для всего остального
  * переключаемся на object-contain — лицо вписывается целиком, без обрезки.
  *
+ * 🆕 onMissing: сервер при ненайденном PNG отдаёт прозрачный 1×1 — картинка
+ * "успешно" грузится, но лица нет. Детектим это в onLoad (как и ошибку загрузки)
+ * и сообщаем потребителю, чтобы он показал явное состояние «портрета нет».
+ *
  * Больше не использует usePortraitFrame хук — HEAD-запросы для получения
  * размеров фрейма были ненадёжными из-за браузерного кэша.
  */
@@ -30,10 +41,10 @@ export default function PortraitImage({
   className = "",
   containerClassName = "",
   onError,
+  onMissing,
   showFallback = true,
 }: PortraitImageProps) {
   const [fit, setFit] = useState<"cover" | "contain">("cover");
-
   useEffect(() => { setFit("cover"); }, [url]);
 
   if (!url) {
@@ -60,8 +71,11 @@ export default function PortraitImage({
           const h = e.currentTarget.naturalHeight;
           const standardFrame = (w === 96 && h === 80) || (w === 80 && h === 72);
           setFit(standardFrame ? "cover" : "contain");
+          // Прозрачный 1×1 = сервер не нашёл PNG → портрета фактически нет.
+          if (w <= 1 || h <= 1) onMissing?.();
         }}
         onError={(e) => {
+          onMissing?.();
           if (onError) onError();
           else (e.currentTarget as HTMLImageElement).style.display = "none";
         }}

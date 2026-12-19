@@ -2139,7 +2139,8 @@
       40
     ],
     "species": "human",
-    "facialExpression": "strong, authoritative frown"
+    "facialExpression": "strong, authoritative frown",
+    "hairstyle": "bald"
   },
   "Marla {SaintRubenio}.png": {
     "gender": "female",
@@ -4803,7 +4804,8 @@
       48
     ],
     "species": "human",
-    "facialExpression": "wise calm thoughtful expression"
+    "facialExpression": "wise calm thoughtful expression",
+    "hairstyle": "bald"
   },
   "Sothe (Older) {NickT, Stitch}.png": {
     "gender": "male",
@@ -5811,7 +5813,8 @@
       32
     ],
     "species": "human",
-    "facialExpression": "intense commanding mysterious stare"
+    "facialExpression": "intense commanding mysterious stare",
+    "hairstyle": "bald"
   },
   "{Kanna} [F2E] OC 4.png": {
     "gender": "female",
@@ -5951,7 +5954,8 @@
       20,
       26
     ],
-    "facialExpression": "brutal fierce aggressive snarl"
+    "facialExpression": "brutal fierce aggressive snarl",
+    "hairstyle": "bald"
   },
   "goblin_portrait_gba.png": {
     "gender": "male",
@@ -5972,7 +5976,8 @@
       13,
       40
     ],
-    "facialExpression": "sneaky cunning mischievous grin"
+    "facialExpression": "sneaky cunning mischievous grin",
+    "hairstyle": "bald"
   },
   "flamer_sheet.png": {
     "originalName": "flamer_sheet",
@@ -6014,7 +6019,8 @@
     "species": "orc",
     "skinColor": "olive green",
     "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build",
-    "facialExpression": "brutal savage menacing snarl"
+    "facialExpression": "brutal savage menacing snarl",
+    "hairstyle": "bald"
   },
   "pyre_sheet.png": {
     "originalName": "pyre_sheet",
@@ -6128,7 +6134,8 @@
       28,
       25
     ],
-    "facialExpression": "brutal fierce aggressive glare"
+    "facialExpression": "brutal fierce aggressive glare",
+    "hairstyle": "bald"
   },
   "recon.png": {
     "originalName": "recon",
@@ -6195,5 +6202,27 @@
     "skinColor": "green",
     "facialExpression": "wide battle snarl showing tusks",
     "distinctiveFeatures": "prominent lower tusks, pointed ears"
+  },
+  "white-hair-orc.png": {
+    "originalName": "white-hair-orc",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "white",
+    "hairstyle": "shaved sides with topknot",
+    "eyeColor": "dark",
+    "vibe": "stern, fierce, battle-hardened",
+    "clothing": "dented grey steel pauldrons over brown leather",
+    "smilingOffset": [
+      24,
+      40
+    ],
+    "blinkingOffset": [
+      24,
+      24
+    ],
+    "species": "orc",
+    "skinColor": "green",
+    "facialExpression": "stern frown",
+    "distinctiveFeatures": "lower tusks, pointed ears"
   }
 }

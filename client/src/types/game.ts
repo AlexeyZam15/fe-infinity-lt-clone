@@ -1,6 +1,7 @@
 // ============================================================================
 // Portrait & Character types (aligned with server/types)
 // ============================================================================
+
 export type FirstSeenAs =
   | "ally"
   | "allied NPC"
@@ -12,6 +13,14 @@ export interface PortraitMetadata {
   gender: string;
   age: string;
   hairColor: string;
+  /**
+   * 🆕 Стрижка/причёска ОТДЕЛЬНО от цвета: 2–6 слов ('short cropped',
+   * 'long braided', 'topknot', 'shoulder-length mane'). 'bald' — голая голова,
+   * 'covered' — полностью под головным убором. Пишется vision Fill JSON,
+   * бэкапиллом метаданных и Save & assign (из appearanceDossier.hair).
+   * Legacy-записи поля не имеют — отсутствие = «неизвестно».
+   */
+  hairstyle?: string;
   eyeColor: string;
   vibe: string;
   clothing: string;
@@ -130,6 +139,7 @@ export interface DeadCharacterRecord {
 // ============================================================================
 // World & Story (phase 1 generation artifacts)
 // ============================================================================
+
 export interface WorldSummary {
   worldName: string;
   description: string;
@@ -147,6 +157,7 @@ export interface WorldSummary {
 // ============================================================================
 // Game
 // ============================================================================
+
 export interface Game {
   nid: string;
   title: string;
@@ -175,6 +186,7 @@ export interface Game {
 // ============================================================================
 // Chapter & Level
 // ============================================================================
+
 export interface EnemyFactionInfo {
   nid: string;
   name: string;
@@ -269,6 +281,7 @@ export interface Event {
 // ============================================================================
 // Class info & project roster (GET /game-roster)
 // ============================================================================
+
 export interface ClassInfo {
   nid: string;
   name: string;

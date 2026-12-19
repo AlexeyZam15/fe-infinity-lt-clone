@@ -18,7 +18,8 @@
 // копия для LLM).
 //
 // 🆕 ВОЗВРАТ ВСЕХ ПОЛЕЙ: модель обязана отдать species ("human" для людей),
-// skinColor (реальный видимый тон) и facialExpression (что делает лицо).
+// skinColor (реальный видимый тон), facialExpression (что делает лицо) и
+// 🆕 hairstyle (стрижка ОТДЕЛЬНО от цвета; "bald"/"covered" по канону).
 // 🆕 species дополнительно приводится к КАНОНИЧЕСКОМУ ключу (canonicalSpecies):
 // "Ork"/"Ork (Warboss)"/"orc" → "orc", чтобы в фильтре не плодились дубли.
 //
@@ -43,12 +44,13 @@ const MAX_LLM_BYTES = 8 * 1024 * 1024;
 
 // ============================================================================
 // Схема ответа модели (без originalName / offsets / staticPortrait — их считает
-// сервер). species / skinColor / facialExpression ОБЯЗАТЕЛЬНЫЕ КЛЮЧИ.
+// сервер). species / skinColor / facialExpression / hairstyle ОБЯЗАТЕЛЬНЫЕ КЛЮЧИ.
 // ============================================================================
 const PortraitVisionSchema = z.object({
   gender: z.enum(["male", "female"]),
   age: z.enum(["child", "young adult", "mature adult", "elderly"]),
   hairColor: z.string(),
+  hairstyle: z.string(),
   eyeColor: z.string(),
   vibe: z.string(),
   clothing: z.string(),
@@ -69,6 +71,7 @@ const RESPONSE_JSON_SCHEMA = {
     gender: { type: "string", enum: ["male", "female"] },
     age: { type: "string", enum: ["child", "young adult", "mature adult", "elderly"] },
     hairColor: { type: "string", minLength: 1 },
+    hairstyle: { type: "string" },
     eyeColor: { type: "string", minLength: 1 },
     vibe: { type: "string", minLength: 1 },
     clothing: { type: "string", minLength: 1 },
@@ -81,7 +84,7 @@ const RESPONSE_JSON_SCHEMA = {
     accessories: { type: "string" },
   },
   required: [
-    "gender", "age", "hairColor", "eyeColor", "vibe", "clothing",
+    "gender", "age", "hairColor", "hairstyle", "eyeColor", "vibe", "clothing",
     "species", "skinColor", "facialExpression",
   ],
 };
@@ -142,7 +145,7 @@ async function buildVisionImages(
     } catch (err) {
       warnings.push(
         `Could not crop the main frame for the LLM (${err instanceof Error ? err.message : String(err)}); ` +
-          `the full atlas was sent alone.`,
+        `the full atlas was sent alone.`,
       );
     }
     return { images, warnings };
@@ -164,7 +167,7 @@ async function buildVisionImages(
     } catch (err) {
       warnings.push(
         `Could not downscale the portrait for the LLM (${err instanceof Error ? err.message : String(err)}); ` +
-          `the full-size image was sent.`,
+        `the full-size image was sent.`,
       );
     }
   }
@@ -182,44 +185,47 @@ You LOOK at the attached image and report ONLY what is actually visible in it. Y
 You answer with ONE raw JSON object and nothing else. Every required key is ALWAYS present — an empty string is better than a missing key.`;
 
 const ATLAS_LAYOUT = `ATLAS LAYOUT (GBA Fire Emblem / Lex Talionis, exactly ${ATLAS_W}×${ATLAS_H} px):
-  main frame        (0,0)    ${MAIN_W}×${MAIN_H}   <- THE CHARACTER you must describe
-  mini icon         (96,0)   32×32
-  eyes half-closed  (96,32)  32×16
-  eyes closed       (96,48)  32×16
-  default mouth     (96,64)  32×16
-  talk + smile row  (0,80), (32,80), (64,80)   32×16 each
-  talk neutral row  (0,96), (32,96), (64,96)   32×16 each
-  unused block      (96,80)  32×32  (flat background)
+main frame        (0,0)    ${MAIN_W}×${MAIN_H}   <- THE CHARACTER you must describe
+mini icon         (96,0)   32×32
+eyes half-closed  (96,32)  32×16
+eyes closed       (96,48)  32×16
+default mouth     (96,64)  32×16
+talk + smile row  (0,80), (32,80), (64,80)   32×16 each
+talk neutral row  (0,96), (32,96), (64,96)   32×16 each
+unused block      (96,80)  32×32  (flat background)
 The small 32×16 / 32×32 blocks are crops of the SAME character's eyes and mouth pasted on flat background.
 They are NOT other characters, NOT a cast sheet, NOT accessories, NOT extra faces.
 Describe exactly ONE character: the MAIN frame at (0,0). Ignore the mini icon, the eye/mouth patches and the unused block.`;
 
 const FIELD_RULES = `FIELDS (all values in English, lowercase, short noun phrases — no sentences, no hex codes, no franchise/brand names):
 REQUIRED (always present, never null):
-  gender            "male" | "female" — the visual read of the face/body.
-  age               "child" | "young adult" | "mature adult" | "elderly".
-  hairColor         dominant hair colour, 1–3 words ("black", "silver", "dark green"). Use "bald" for a bare head.
-                    If the hair is completely hidden under headgear, use "covered".
-  eyeColor          iris colour, 1–2 words. Stylised solid dark pixel eyes with no iris => "dark".
-                    Eyes shut / unreadable => "dark".
-  vibe              EXACTLY three adjectives, comma separated ("stern, confident, authoritative").
-  clothing          the visible garment or armour, 2–8 words, material + colour ("blue tunic with white scarf",
-                    "dented steel pauldrons over oilcloth"). Bare torso => "bare-chested".
-  species           ALWAYS the race, ONE lowercase word, no subspecies in parentheses: "human" when the character
-                    is human; otherwise the base race name (orc, goblin, grot, elf, dwarf, lizardman, dragon,
-                    demon, beastkin, skeleton…). Write "orc" (not "Ork"/"Ork (Warboss)"); subspecies detail belongs
-                    in distinctiveFeatures, not here. Never omit, never null.
-  skinColor         ALWAYS the visible skin tone, 1–3 words: "fair", "tan", "olive", "brown", "dark brown",
-                    "green", "ashen grey", "blue"… Report normal human tones too — do NOT skip them.
-  facialExpression  ALWAYS what the face is doing, 2–6 words: "stern frown", "faint confident smirk",
-                    "wide battle grin", "calm neutral stare", "grief-stricken frown". Brows + mouth + read;
-                    NEVER the eye shape (eyes are locked by the art canon).
+gender            "male" | "female" — the visual read of the face/body.
+age               "child" | "young adult" | "mature adult" | "elderly".
+hairColor         dominant hair colour, 1–3 words ("black", "silver", "dark green"). Use "bald" for a bare head.
+                  If the hair is completely hidden under headgear, use "covered".
+hairstyle         ALWAYS the visible haircut / style, 2–6 words ("short cropped", "long braided", "topknot",
+                  "shoulder-length mane", "wild matted tangle", "oiled slick-back"). Bare head => "bald".
+                  Hair completely hidden under headgear => "covered". NEVER the colour — that is hairColor.
+eyeColor          iris colour, 1–2 words. Stylised solid dark pixel eyes with no iris => "dark".
+                  Eyes shut / unreadable => "dark".
+vibe              EXACTLY three adjectives, comma separated ("stern, confident, authoritative").
+clothing          the visible garment or armour, 2–8 words, material + colour ("blue tunic with white scarf",
+                  "dented steel pauldrons over oilcloth"). Bare torso => "bare-chested".
+species           ALWAYS the race, ONE lowercase word, no subspecies in parentheses: "human" when the character
+                  is human; otherwise the base race name (orc, goblin, grot, elf, dwarf, lizardman, dragon,
+                  demon, beastkin, skeleton…). Write "orc" (not "Ork"/"Ork (Warboss)"); subspecies detail belongs
+                  in distinctiveFeatures, not here. Never omit, never null.
+skinColor         ALWAYS the visible skin tone, 1–3 words: "fair", "tan", "olive", "brown", "dark brown",
+                  "green", "ashen grey", "blue"… Report normal human tones too — do NOT skip them.
+facialExpression  ALWAYS what the face is doing, 2–6 words: "stern frown", "faint confident smirk",
+                  "wide battle grin", "calm neutral stare", "grief-stricken frown". Brows + mouth + read;
+                  NEVER the eye shape (eyes are locked by the art canon).
 OPTIONAL — OMIT THE KEY ENTIRELY when it does not apply. Never write "none", "no", "n/a", "unknown", "not visible", "-":
-  distinctiveFeatures prominent traits: tusks, pointed ears, horns, scales, fangs, facial scar, eyepatch, war paint,
-                    subspecies markers (warboss, nob, …).
-  headgear            ONLY what is worn ON the head: helmet, hood, bandana, crown, hat, goggles pushed up.
-  facialHair          beard / mustache / goatee / stubble / sideburns.
-  accessories         eyewear, earrings, jewellery, piercings, necklace — NOT headgear, NOT weapons.`;
+distinctiveFeatures prominent traits: tusks, pointed ears, horns, scales, fangs, facial scar, eyepatch, war paint,
+                  subspecies markers (warboss, nob, …).
+headgear            ONLY what is worn ON the head: helmet, hood, bandana, crown, hat, goggles pushed up.
+facialHair          beard / mustache / goatee / stubble / sideburns.
+accessories         eyewear, earrings, jewellery, piercings, necklace — NOT headgear, NOT weapons.`;
 
 const OUTPUT_RULES = `OUTPUT:
 Return ONLY the raw JSON object with the keys above. No markdown, no code fences, no commentary.
@@ -234,12 +240,12 @@ function buildPrompt(images: VisionImage[], isAtlas: boolean, width: number, hei
   const manifest = images
     .map((img, i) => `${i + 1}. "${img.name}" — ${img.description}.`)
     .join("\n");
-
   const head = isAtlas
-    ? `The attached image is a SPRITE ATLAS ${width}×${height}, not a single illustration.\n\n${ATLAS_LAYOUT}`
-    : `The attached image is a SINGLE STATIC PORTRAIT ${width}×${height} — one face, no animation frames.\n` +
+    ? `The attached image is a SPRITE ATLAS ${width}×${height}, not a single illustration.
+${ATLAS_LAYOUT}`
+    : `The attached image is a SINGLE STATIC PORTRAIT ${width}×${height} — one face, no animation frames.
+` +
       `The library bakes it into a ${MAIN_W}×${MAIN_H} dialogue frame, so describe the head-and-shoulders bust.`;
-
   return `TASK: look at the attached portrait and fill the library metadata JSON. Fill EVERY required key — the library stores the complete JSON for each portrait.
 
 ATTACHED IMAGES (in order):
@@ -264,6 +270,7 @@ const HUMAN_SPECIES = /^(human|humankind|mortal|person|man|woman|male|female|non
 
 const LIMITS: Record<string, number> = {
   hairColor: 40,
+  hairstyle: 80,
   eyeColor: 40,
   vibe: 60,
   clothing: 120,
@@ -348,11 +355,23 @@ function normalizeRaw(raw: unknown): Record<string, unknown> {
   if (age) out.age = age;
 
   const hair = phrase(src.hairColor, LIMITS.hairColor).toLowerCase();
-  out.hairColor = hair && !EMPTYISH.test(hair) ? hair : "unseen";
+  const hairFinal = hair && !EMPTYISH.test(hair) ? hair : "unseen";
+  out.hairColor = hairFinal;
+
+  // 🆕 hairstyle ОБЯЗАТЕЛЬНЫЙ КЛЮЧ: стрижка отдельно от цвета. Если модель не
+  // дала значение — детерминированный фоллбэк из hairColor ("bald"/"covered"),
+  // иначе пустая строка (ключ остаётся, как у skinColor).
+  const hs = phrase(src.hairstyle, LIMITS.hairstyle).toLowerCase();
+  out.hairstyle = (!hs || EMPTYISH.test(hs))
+    ? (hairFinal === "bald" ? "bald" : hairFinal === "covered" ? "covered" : "")
+    : hs;
+
   const eyes = phrase(src.eyeColor, LIMITS.eyeColor).toLowerCase();
   out.eyeColor = eyes && !EMPTYISH.test(eyes) ? eyes : "dark";
+
   const vibe = normalizeVibe(src.vibe);
   out.vibe = vibe || "neutral, calm, steady";
+
   const clothing = phrase(src.clothing, LIMITS.clothing).toLowerCase();
   out.clothing = clothing && !EMPTYISH.test(clothing) ? clothing : "not visible";
 
@@ -425,7 +444,7 @@ async function callVisionProxy(
   } catch (err) {
     throw new Error(
       `Vision proxy not reachable at ${PROXY_URL}. Start it: python main.py (mantella_deepseek), ` +
-        `model=qwen, auto-mode ON. ${err instanceof Error ? err.message : String(err)}`,
+      `model=qwen, auto-mode ON. ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 
@@ -477,7 +496,7 @@ export default async function genPortraitMetadataFromImage({
 
 PREVIOUS RESPONSE FAILED VALIDATION — FIX EXACTLY THESE PROBLEMS:
 ${validationHint}
-Return the FULL corrected JSON object with EVERY required key (gender, age, hairColor, eyeColor, vibe, clothing, species, skinColor, facialExpression). Keep every valid value identical.`
+Return the FULL corrected JSON object with EVERY required key (gender, age, hairColor, hairstyle, eyeColor, vibe, clothing, species, skinColor, facialExpression). Keep every valid value identical.`
       : basePrompt;
 
     const started = performance.now();
@@ -499,13 +518,11 @@ Return the FULL corrected JSON object with EVERY required key (gender, age, hair
       const v = (parsed as Record<string, unknown>)[k];
       return typeof v === "string" && v.length > 0;
     });
-
     console.log(
       `[portrait-fill-json] ${isAtlas ? "atlas" : "static"} ${width}x${height}, ` +
-        `${images.length} image(s), prompt ${prompt.length} chars, ` +
-        `${filled.length} field(s) in ${Math.round(performance.now() - started)} ms (attempt ${attempt})`,
+      `${images.length} image(s), prompt ${prompt.length} chars, ` +
+      `${filled.length} field(s) in ${Math.round(performance.now() - started)} ms (attempt ${attempt})`,
     );
-
     return { metadata: parsed, filled, warnings, imageCount: images.length, promptChars: basePrompt.length };
   }
 
