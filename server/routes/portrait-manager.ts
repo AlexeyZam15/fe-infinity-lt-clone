@@ -10,12 +10,10 @@
 // 🆕 STATIC PORTRAITS: любой PNG размером НЕ 128×112 — статичный портрет.
 // На save сервер запекает игровой кадр 96×80 (optimize-portrait-png.ts),
 // а нетронутый аплоад хранится в assets/portraits/originals/<name>.png.
-// 🆕 originals/ — ТОЛЬКО для статиков: атлас 128×112 проходит lossless as-is,
-// отдельный оригинал ему не нужен (библиотечный файл и есть нетронутые пиксели).
+// 🆕 originals/ — ТОЛЬКО для статиков: атлас 128×112 проходит lossless as-is.
 //
-// 🆕 Save без новой картинки берёт оригинал из originals/ (если есть) и сжимает
-// его заново — это отменяет прежний ресайз в 96×80 одним кликом. Для атласа
-// оригинал не читается и legacy-копия снимается.
+// 🆕 AUTO-FRAME: ответ несёт blinkSource/mouthSource/notes — видно, откуда
+// взялись числа (exact-copy / slot-minimum / band-mask / canonical).
 //
 // 🆕 Лимит загрузки — 32 МБ base64 (~24 МБ PNG). Размеры читаются из IHDR.
 // ============================================================================
@@ -325,7 +323,6 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
     const height = srcSize.height;
     const warnings: string[] = [];
     let storedBytes = uploaded;
-    // 🆕 guard внутри: оригинал пишется только для статика; атлас → skip/remove legacy
     await saveOriginalPortrait(name, uploaded, true);
     const opt = await optimizePortraitPng(uploaded);
     if (opt) {
@@ -377,8 +374,6 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
 }
 
 // POST /portrait-manager/update
-// 🆕 metadata.originalName может отличаться от originalName запроса — это
-// переименование, требуется явный rename:true (клиент спрашивает подтверждение).
 export async function handlePortraitManagerUpdate(req: Request): Promise<Response> {
   try {
     const body = await req.json().catch(() => null);
@@ -393,14 +388,14 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
     let renamedFrom: string | null = null;
     const targetName = cleanName(meta.originalName);
     if (!targetName) return jsonResponse({ success: false, error: "Invalid new originalName (letters, digits, _ and - only; no path separators)" }, 400);
-    // --- существует ли исходный портрет -----------------------------------
+
     const preIdx = allPortraitOptions.findIndex((m) => m.originalName === name);
     const preHadImage = await fileExists(join(PORTRAITS_DIR, `${name}.png`));
     const preMeta = await findLibraryMetadata(name);
     if (preIdx < 0 && !preHadImage && !preMeta) {
       return jsonResponse({ success: false, error: `Portrait "${name}" not found` }, 404);
     }
-    // --- 🆕 RENAME ---------------------------------------------------------
+
     if (targetName !== name) {
       if (body.rename !== true) {
         return jsonResponse({
@@ -416,16 +411,19 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       name = targetName;
     }
     meta.originalName = name;
+
     const idx = allPortraitOptions.findIndex((m) => m.originalName === name);
     const imagePath = join(PORTRAITS_DIR, `${name}.png`);
     const hadImage = await fileExists(imagePath);
     if (idx < 0 && !hadImage && !(await findLibraryMetadata(name))) {
       return jsonResponse({ success: false, error: `Portrait "${name}" not found after rename` }, 500);
     }
+
     let storedBytes: Uint8Array | null = null;
     let width = 0, height = 0;
     let isStatic = false;
     let imageChanged = false;
+
     if (typeof body.imageBase64 === "string" && body.imageBase64.length > 0) {
       const payloadErr = imagePayloadError(body.imageBase64);
       if (payloadErr) return jsonResponse({ success: false, error: payloadErr }, 413);
@@ -438,7 +436,6 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       height = srcSize.height;
       storedBytes = uploaded;
       imageChanged = true;
-      // 🆕 guard внутри: оригинал только для статика; атлас → skip/remove legacy
       await saveOriginalPortrait(name, uploaded, true);
       const opt = await optimizePortraitPng(uploaded);
       if (opt) {
@@ -453,8 +450,6 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       const current = await Deno.readFile(imagePath);
       const currentSize = pngSizeFromBytes(current);
       const currentIsAtlas = !!currentSize && isAtlasSize(currentSize.width, currentSize.height);
-      // 🆕 Атлас не имеет оригинала (lossless as-is). Legacy-оригинал снимаем,
-      // чтобы он не воскресил старый арт при Save без новой картинки.
       if (currentIsAtlas) await removeOriginalPortrait(name);
       const original = currentIsAtlas ? null : await readOriginalPortrait(name);
       const source = original ?? current;
@@ -476,6 +471,7 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
     } else {
       warnings.push("No PNG and no new image — saved metadata only.");
     }
+
     const store = await getVectorStore();
     const text = buildPortraitEmbeddingText(meta);
     let embedding: number[] | null = null;
@@ -488,6 +484,7 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       try { embedding = await createEmbedding({ text }); }
       catch (err) { return jsonResponse({ success: false, error: `Embedding failed: ${err instanceof Error ? err.message : String(err)}. Nothing was saved.` }, 502); }
     }
+
     if (storedBytes) {
       await ensureDir(PORTRAITS_DIR);
       await Deno.writeFile(imagePath, storedBytes);
@@ -563,7 +560,6 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
     removePortraitFromLibrary(name);
     invalidatePortraitImageCache(name);
     if (hadImage) await Deno.remove(imagePath).catch(() => {});
-    // 🆕 оригинал статика тоже удаляем — не копим сирот в originals/
     await removeOriginalPortrait(name);
     try { const d = await readAddedDates(); if (d[name]) { delete d[name]; await writeAddedDates(d); } } catch (e) { console.warn("[portrait-manager] addedAt:", e); }
     return jsonResponse({ success: true, removedVectors, note: "Library updated live — no server restart. Copies inside *.ltproj NOT touched." });
@@ -573,6 +569,8 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
 }
 
 // POST /portrait-manager/auto-frame
+// 🆕 Ответ несёт blinkSource/mouthSource/notes: видно, откуда числа, и детект
+// больше не «молча канонический» — клиент показывает источник в плашке.
 export async function handlePortraitManagerAutoFrame(req: Request): Promise<Response> {
   const body = await req.json().catch(() => null);
   const payloadErr = imagePayloadError(body?.imageBase64);
@@ -591,6 +589,11 @@ export async function handlePortraitManagerAutoFrame(req: Request): Promise<Resp
   try {
     await Deno.writeFile(tmp, bytes);
     const offsets = await autoFramePortrait(tmp);
+    console.log(
+      `[portrait-manager] auto-frame: blink=(${offsets.blinkingOffset.join(",")}) ` +
+      `smile=(${offsets.smilingOffset.join(",")}) ` +
+      `sources=${offsets.blinkSource ?? "?"}/${offsets.mouthSource ?? "?"}`,
+    );
     return jsonResponse({ success: true, ...offsets });
   } catch (err) {
     return jsonResponse({ success: false, error: err instanceof Error ? err.message : String(err) }, 400);
@@ -599,8 +602,7 @@ export async function handlePortraitManagerAutoFrame(req: Request): Promise<Resp
   }
 }
 
-// POST /portrait-manager/pick-file (legacy cold picker; роутер использует
-// тёплый пикер из lib/native-portrait-picker.ts)
+// POST /portrait-manager/pick-file (legacy cold picker)
 export async function handlePortraitManagerPickFile(): Promise<Response> {
   if (Deno.build.os !== "windows") return jsonResponse({ success: true, unsupported: true });
   const initial = PORTRAITS_DIR.replace(/'/g, "''");

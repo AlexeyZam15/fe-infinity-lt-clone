@@ -75,6 +75,11 @@ TEXT-колонка `narrative_overview`.
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
   (в selection-режиме менеджер делает его сам сразу после rename); отображение на сайте корректно сразу,
   потому что карточки гидратируются из живого `units.json`.
+  🆕 **Бэкапилл новых полей и БД (волна 16):** `backfill-portrait-metadata.ts` читает `getAllGames()` и для персонажей
+  с `appearanceDossier` детерминированно добирает `portraitMetadata.species` (← `dossier.race` || `"human"`),
+  `facialExpression` (← read из `dossier.expression`, часть после «—») и `skinColor` (← первый тон `dossier.skin`);
+  `insertGame` вызывается только при реальных изменениях. Библиотечные записи бэкапиллятся через оверлей +
+  checkpoint (см. «🎨 Портреты: конвейеры» → «Конвейер 5»).
 - `deadCharacters` сервер исторически пишет как `{name, role}`; клиент резолвит tolerant
   (`characterNid || name || firstName`).
 
@@ -260,9 +265,17 @@ age: "child" | "young adult" | "mature adult" | "elderly";
 species?: string; skinColor?: string;
 hairColor: string; eyeColor: string; vibe: string; clothing: string;
 headgear?: string; facialHair?: string; accessories?: string; distinctiveFeatures?: string;
+// 🆕 волна 16: что делает лицо (брови/рот/read, 2-6 слов). Заполняют vision Fill JSON
+// и бэкапилл (из описания портрета / из appearanceDossier). В эмбеддинг-текст строка
+// `Facial Expression:` дописывается ТОЛЬКО при наличии поля → старые векторы валидны.
+facialExpression?: string;
 blinkingOffset: [number, number]; smilingOffset: [number, number];
 staticPortrait?: boolean;              // 🆕 выводится сервером из размера PNG (≠128×112)
 }
+// 🆕 Семантика species/skinColor после волны 16: vision Fill JSON и бэкапилл пишут species
+// ВСЕГДА ("human" для людей — синонимы нормализуются серверным canonical-species.ts);
+// skinColor = реальный видимый тон (человеческие тона больше не вырезаются). Legacy-записи
+// могут не иметь этих полей — читатели трактуют отсутствие species как "human".
 // 🆕 При Save & assign сгенерированного портрета: eyeColor = "dark" (глаза залочены),
 // headgear = dossier.accessories (только головной убор), аксессуары в поле accessories не пишутся.
 // server/types/character/unit-data.ts
@@ -387,6 +400,13 @@ attachAppearanceDossiers(characters, ctx /* + universe? */): Promise<number>
 genRaceDossier({ race, worldName?, worldDescription?, tone?, universe? }): Promise<RaceDossier>
 ensureRaceDossier({ gameNid, race, worldName?, worldDescription?, tone?, targetLanguage?, force?, universe? })
 : Promise<RaceDossierEntry | null>   // 🆕 кэш свежий только при совпадении universe+canonRev; устаревший перегенерируется сам
+// 🆕 server/portrait-processing/canonical-species.ts (волна 16) — канонический ключ вида
+canonicalSpecies(raw?): string       // trim+lowercase, скобки-подвиды и хвосты после ","/";" отброшены,
+// таблица алиасов (ork/orcs/ork-boy→"orc", gretchin→"grot", human-синонимы→"human"), пусто→"human"
+isHumanSpecies(raw?): boolean
+// client/src/routes/portrait-manager/helpers.ts (волна 16) — зеркало для фильтра
+speciesKey(raw?): string             // тот же канонический ключ на клиенте
+speciesLabel(key): string            // "human" → "human (incl. unspecified)"
 // Character (финальный)
 interface Character {
 characterIdea: CharacterIdea;
@@ -457,12 +477,32 @@ interface PortraitEntry {
 metadata: PortraitMeta;
 hasImage: boolean; hasVector: boolean; inTsSource: boolean; inCheckpoint: boolean;
 addedAt?: string | null;
+imageMtimeMs?: number | null;
 }
 interface PortraitSelectionTarget {
 unitNid: string; unitName: string; gameNid: string; directory: string;
 currentPortraitNid?: string;
 onAssigned: (portraitNid: string) => void;
 onCancel?: () => void;
+}
+// 🆕 волна 16: источники offsets
+type OffsetSource = "exact-copy" | "slot-minimum" | "band-mask" | "canonical";
+type FillJsonOffsetsSource = "auto-frame" | "fallback" | "static";
+interface AutoFrameResponse {
+success: boolean;
+blinkingOffset?: [number, number]; smilingOffset?: [number, number];
+staticPortrait?: boolean;
+blinkSource?: OffsetSource; mouthSource?: OffsetSource; notes?: string[];   // 🆕
+error?: string;
+}
+interface FillJsonResponse {
+success: boolean;
+metadata?: PortraitMeta;            // ПОЛНАЯ мета (все поля + offsets + staticPortrait)
+filled?: string[]; atlas?: boolean; staticPortrait?: boolean;
+width?: number; height?: number; imageCount?: number;
+blinkingOffset?: [number, number]; smilingOffset?: [number, number];  // 🆕 дубль на верхнем уровне
+offsetsSource?: FillJsonOffsetsSource;                                 // 🆕 откуда числа
+note?: string; warnings?: string[]; error?: string;
 }
 interface DossierEditorApi {
 form: FormState; set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
@@ -472,8 +512,19 @@ loadingImage: boolean;
 picking: boolean;
 hasImageBase64: boolean;
 autoFraming: boolean; autoFrame: () => void;
+fillJson: () => void; fillingJson: boolean;          // 🆕 волна 16
+jsonFillToken: number; jsonFillNote: string | null;  // 🆕 волна 16 (плашка + авто-переключение на JSON-таб)
 submit: () => void; submitting: boolean; cancel: () => void;
 pickImage: () => void; onFile: (file: File) => void; onPreviewError: () => void;
+}
+// client: FormState (волна 16: + facialExpression)
+interface FormState {
+originalName: string; gender: "male" | "female"; age: PortraitMeta["age"];
+species: string; skinColor: string; hairColor: string; eyeColor: string;
+facialExpression: string;                     // 🆕
+vibe: string; clothing: string; distinctiveFeatures: string;
+headgear: string; facialHair: string; accessories: string;
+blinkX: string; blinkY: string; smileX: string; smileY: string;
 }
 // server/types/events/event.ts
 interface Event {
@@ -489,5 +540,3 @@ _source_original?: string[];        // английский канон (исто
 _translations?: Record<string, string[]>;
 }
 ```
-
----

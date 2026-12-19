@@ -18,6 +18,7 @@ import { AGE_ORDER, EMPTY_FORM, SELECT_CLS, VALID_SORTS, VIEW_STORAGE_KEY } from
 import {
   backendOrigin,
   bytesToBase64,
+  formToFullMeta,
   formToMeta,
   hasIssues,
   isPngBytes,
@@ -31,6 +32,7 @@ import type {
   AutoFrameResponse,
   DossierEditorApi,
   EditorMode,
+  FillJsonResponse,
   FormState,
   GenderFilter,
   ImageDims,
@@ -46,26 +48,19 @@ import PortraitDossier from "./components/portrait-dossier";
 
 // ============================================================================
 // Менеджер портретов: страница (/#/portraits) и пикер замены портрета.
-// Досье = форма. Выбор PNG стартует в папке портретов (см. portrait-file-picker).
 //
-// 🆕 RENAME: originalName больше НЕ откатывается при Apply to fields. Изменение
-// имени в Edit — полноценная операция: Save спрашивает подтверждение и сервер
-// переносит nid сквозь библиотеку, векторы и все *.ltproj (units/portraits/events).
-//
-// 🆕 Карандаш на карточке (по ховеру, слева от корзины) — сразу режим Edit.
-// 🆕 Save changes / Rename & save после успеха возвращают к сетке всех портретов.
-//
-// 🆕 Картинки берутся из /portrait-manager/image?crop=1 на абсолютном origin
-//    бэкенда: (а) мимо Vite-proxy, (б) только библиотека, без копий из *.ltproj.
-// 🆕 Cache-bust точечный (по mtime конкретного портрета), а не всей сетки.
-// 🆕 Большие PNG НЕ ресайзятся — уходят исходные байты, вес снимает сервер.
-// 🆕 CURRENT-СОСТОЯНИЕ в режиме выбора ведётся локально (prop — снапшот).
+// 🆕 FIX 2026-12-19: OFFSETS БОЛЬШЕ НЕ «ЗАЛИПАЮТ».
+//   • Auto-detect всегда перезаписывает оба offsets и показывает их источник;
+//   • Fill JSON применяет offsets сервера, если детект удался (offsetsSource
+//     = "auto-frame"). Прежний keepOffsets сохранял ЛЮБЫЕ ненулевые значения —
+//     включая библиотечные дефолты 24,24/16,40 — и молча выбрасывал детект,
+//     из-за чего «ничего не менялось». Теперь свои значения сохраняются только
+//     когда сервер не смог детектить (fallback) или это статик.
 // ============================================================================
 
 const DETAIL_IMG_MAX_RETRIES = 3;
 const ASSIGN_FLASH_MS = 2400;
 
-/** nid без расширения/пробелов/регистра — для сравнения «это текущий портрет?». */
 function normalizePortraitNid(raw?: string | null): string | null {
   if (typeof raw !== "string") return null;
   const v = raw.trim().replace(/\.png$/i, "");
@@ -95,6 +90,7 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
       return null;
     }
   });
+
   const [search, setSearch] = useState(savedView?.search ?? "");
   const [genderFilter, setGenderFilter] = useState<GenderFilter>(
     savedView?.genderFilter === "male" || savedView?.genderFilter === "female" ? savedView.genderFilter : "all",
@@ -128,6 +124,10 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
   const [autoFraming, setAutoFraming] = useState(false);
   const [pickingImage, setPickingImage] = useState(false);
 
+  const [fillingJson, setFillingJson] = useState(false);
+  const [jsonFillToken, setJsonFillToken] = useState(0);
+  const [jsonFillNote, setJsonFillNote] = useState<string | null>(null);
+
   const setFormField = useCallback(
     <K extends keyof FormState>(key: K, value: FormState[K]) => {
       setForm((f) => ({ ...f, [key]: value }));
@@ -141,14 +141,10 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
         VIEW_STORAGE_KEY,
         JSON.stringify({ search, genderFilter, ageFilter, speciesFilter, issuesOnly, sortKey }),
       );
-    } catch {
-      /* приватный режим */
-    }
+    } catch { /* приватный режим */ }
   }, [search, genderFilter, ageFilter, speciesFilter, issuesOnly, sortKey]);
 
-  useEffect(() => {
-    probeServerPortraitPicker();
-  }, []);
+  useEffect(() => { probeServerPortraitPicker(); }, []);
 
   useEffect(() => () => {
     window.clearTimeout(detailTimerRef.current);
@@ -164,6 +160,7 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
   }, [propCurrentNid]);
 
   const currentNidNormalized = normalizePortraitNid(currentPortrait);
+
   const isCurrentPortrait = useCallback(
     (entry: PortraitEntry) =>
       !!selection &&
@@ -193,9 +190,7 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
     setLoading(true);
     try {
       const res = await apiCall<ListResponse>("portrait-manager/list", {
-        retry: true,
-        retryDelay: 1000,
-        maxRetries: 6,
+        retry: true, retryDelay: 1000, maxRetries: 6,
       });
       setPortraits(res.portraits ?? []);
       setImageVersions({});
@@ -209,9 +204,7 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
     }
   }, [resetDetailRetry]);
 
-  useEffect(() => {
-    loadList();
-  }, [loadList]);
+  useEffect(() => { loadList(); }, [loadList]);
 
   const scheduleReload = useCallback((delayMs = 400) => {
     window.clearTimeout(reloadTimerRef.current);
@@ -288,8 +281,11 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
     setStatus({ kind: "error", title: "Preview failed to decode", text: "Falling back to the rendered face. Drop a PNG to replace it." });
   }, []);
 
+  // ============================================================================
+  // 🆕 AUTO-DETECT: всегда перезаписывает оба offsets и показывает источник.
+  // ============================================================================
   const handleAutoFrame = useCallback(async () => {
-    if (!imageBase64) return;
+    if (!imageBase64 || autoFraming) return;
     setAutoFraming(true);
     try {
       const res = await apiCall<AutoFrameResponse>("portrait-manager/auto-frame", {
@@ -298,16 +294,88 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
       });
       const b = res.blinkingOffset;
       const s = res.smilingOffset;
-      if (b && s) {
-        setForm((f) => ({ ...f, blinkX: String(b[0]), blinkY: String(b[1]), smileX: String(s[0]), smileY: String(s[1]) }));
-        setStatus({ kind: "success", title: "Offsets detected from the atlas" });
-      }
+      if (!b || !s) throw new Error("The server returned no offsets");
+      setForm((f) => ({
+        ...f,
+        blinkX: String(b[0]), blinkY: String(b[1]),
+        smileX: String(s[0]), smileY: String(s[1]),
+      }));
+      const notes = res.notes?.length ? " " + res.notes.join(" ") : "";
+      setStatus({
+        kind: "success",
+        title: "Offsets detected from the atlas",
+        text: `eyes (${b[0]}, ${b[1]}) · mouth (${s[0]}, ${s[1]}) — ` +
+          `source: ${res.blinkSource ?? "?"} / ${res.mouthSource ?? "?"}.${notes}`,
+      });
     } catch (err) {
       setStatus({ kind: "error", title: "Auto-detect failed", text: err instanceof Error ? err.message : String(err) });
     } finally {
       setAutoFraming(false);
     }
-  }, [imageBase64]);
+  }, [imageBase64, autoFraming]);
+
+  // ============================================================================
+  // 🆕 FILL JSON: offsets сервера применяются, если детект удался.
+  // Свои значения сохраняются ТОЛЬКО при fallback/static.
+  // ============================================================================
+  const handleFillJson = useCallback(async () => {
+    if (!imageBase64 || fillingJson) return;
+    const token = editImageToken.current;
+    const isNewMode = editorMode === "new";
+    setFillingJson(true);
+    setStatus(null);
+    try {
+      const res = await apiCall<FillJsonResponse>("portrait-manager/fill-json", {
+        method: "POST",
+        body: {
+          imageBase64,
+          originalName: form.originalName.trim() || undefined,
+        },
+      });
+      if (editImageToken.current !== token) return;
+      if (!res.metadata) throw new Error("The model returned no metadata");
+
+      const detected = res.offsetsSource === "auto-frame";
+      const keepOffsets = !isNewMode && !detected &&
+        [form.blinkX, form.blinkY, form.smileX, form.smileY].some((v) => Number(v) !== 0);
+
+      const next: FormState = {
+        ...metaToForm(res.metadata, form),
+        originalName: form.originalName,
+        ...(keepOffsets
+          ? { blinkX: form.blinkX, blinkY: form.blinkY, smileX: form.smileX, smileY: form.smileY }
+          : {}),
+      };
+
+      setForm(next);
+      setJsonText(JSON.stringify(formToFullMeta(next), null, 2));
+
+      const filled = res.filled?.length ? res.filled.join(", ") : "metadata";
+      const size = res.width && res.height ? `${res.width}×${res.height}` : "image";
+      const warn = res.warnings?.length ? " " + res.warnings.join(" ") : "";
+      const offsetsInfo = detected
+        ? ` Offsets applied from the server: eyes (${next.blinkX}, ${next.blinkY}) · mouth (${next.smileX}, ${next.smileY}).`
+        : keepOffsets
+        ? " Your existing offsets were kept (the server could not detect them)."
+        : "";
+      const note = `${res.atlas ? "Atlas" : "Static portrait"} ${size}. Filled: ${filled}.` +
+        offsetsInfo + `${res.note ? " " + res.note : ""}${warn}`;
+
+      setJsonFillNote(note);
+      setJsonFillToken((t) => t + 1);
+      setStatus({ kind: "success", title: "JSON filled from the image", text: note });
+    } catch (err) {
+      if (editImageToken.current === token) {
+        setStatus({
+          kind: "error",
+          title: "Fill JSON failed",
+          text: err instanceof Error ? err.message : String(err),
+        });
+      }
+    } finally {
+      setFillingJson(false);
+    }
+  }, [imageBase64, fillingJson, form, editorMode]);
 
   const resetEditorState = useCallback(() => {
     editImageToken.current++;
@@ -319,6 +387,8 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
     setJsonText("");
     setLoadingEditImage(false);
     setSubmitting(false);
+    setFillingJson(false);
+    setJsonFillNote(null);
   }, []);
 
   const closeDossier = useCallback(() => {
@@ -341,6 +411,8 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
     setDims(null);
     setJsonText("");
     setLoadingEditImage(false);
+    setFillingJson(false);
+    setJsonFillNote(null);
     setStatus(null);
   }, []);
 
@@ -384,7 +456,6 @@ export function PortraitManager({ selection, embedded = false }: PortraitManager
 
   const handleDelete = useCallback(async (name: string): Promise<boolean> => {
     if (!window.confirm(`Delete portrait "${name}"?
-
 Removes the PNG, metadata and vector from the library.
 Copies inside existing game projects are NOT touched.`)) {
       return false;
@@ -443,30 +514,22 @@ Copies inside existing game projects are NOT touched.`)) {
       return [
         m.originalName, m.gender, m.age, m.species ?? "", m.vibe,
         m.hairColor, m.eyeColor, m.clothing, m.skinColor ?? "", m.distinctiveFeatures ?? "",
-      ]
-        .join(" ")
-        .toLowerCase()
-        .includes(q);
+      ].join(" ").toLowerCase().includes(q);
     });
+
     const byName = (a: PortraitEntry, b: PortraitEntry) =>
       a.metadata.originalName.localeCompare(b.metadata.originalName);
     const dateVal = (p: PortraitEntry) => (p.addedAt ? Date.parse(p.addedAt) || 0 : 0);
+
     arr.sort((a, b) => {
       switch (sortKey) {
-        case "name-desc":
-          return byName(b, a);
-        case "gender":
-          return a.metadata.gender.localeCompare(b.metadata.gender) || byName(a, b);
-        case "age":
-          return (AGE_ORDER[a.metadata.age] ?? 99) - (AGE_ORDER[b.metadata.age] ?? 99) || byName(a, b);
-        case "species":
-          return (a.metadata.species ?? "").localeCompare(b.metadata.species ?? "") || byName(a, b);
-        case "date-desc":
-          return dateVal(b) - dateVal(a) || byName(a, b);
-        case "date-asc":
-          return dateVal(a) - dateVal(b) || byName(a, b);
-        default:
-          return byName(a, b);
+        case "name-desc": return byName(b, a);
+        case "gender": return a.metadata.gender.localeCompare(b.metadata.gender) || byName(a, b);
+        case "age": return (AGE_ORDER[a.metadata.age] ?? 99) - (AGE_ORDER[b.metadata.age] ?? 99) || byName(a, b);
+        case "species": return (a.metadata.species ?? "").localeCompare(b.metadata.species ?? "") || byName(a, b);
+        case "date-desc": return dateVal(b) - dateVal(a) || byName(a, b);
+        case "date-asc": return dateVal(a) - dateVal(b) || byName(a, b);
+        default: return byName(a, b);
       }
     });
     return arr;
@@ -516,20 +579,13 @@ Copies inside existing game projects are NOT touched.`)) {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        stepSelection(1);
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        stepSelection(-1);
-      }
+      if (e.key === "ArrowRight") { e.preventDefault(); stepSelection(1); }
+      else if (e.key === "ArrowLeft") { e.preventDefault(); stepSelection(-1); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedName, isEditing, stepSelection]);
 
-  // 🆕 Имя из JSON применяется КАК ЕСТЬ — прежний кламп
-  // «next.originalName = selected.metadata.originalName» молча откатывал правку.
   const applyJson = useCallback(() => {
     try {
       const obj = JSON.parse(jsonText) as Partial<import("./types").PortraitMeta>;
@@ -540,8 +596,6 @@ Copies inside existing game projects are NOT touched.`)) {
     }
   }, [jsonText]);
 
-  // 🆕 Ядро входа в режим редактирования по КОНКРЕТНОЙ записи: работает и для
-  // открытого досье (кнопка Edit), и для карандаша на карточке (без просмотра).
   const beginEdit = useCallback(async (entry: PortraitEntry) => {
     const name = entry.metadata.originalName;
     const token = ++editImageToken.current;
@@ -551,6 +605,8 @@ Copies inside existing game projects are NOT touched.`)) {
     setImageBase64(null);
     setPreviewUrl(null);
     setDims(null);
+    setJsonFillNote(null);
+    setFillingJson(false);
     setStatus(null);
     setLoadingEditImage(true);
     try {
@@ -586,7 +642,6 @@ Copies inside existing game projects are NOT touched.`)) {
     void beginEdit(selected);
   }, [selected, beginEdit]);
 
-  // 🆕 Карандаш на карточке: открываем досье СРАЗУ в режиме Edit.
   const handleEditCard = useCallback((name: string) => {
     const entry = portraits.find((p) => p.metadata.originalName === name);
     if (!entry) return;
@@ -634,7 +689,6 @@ Copies inside existing game projects are NOT touched.`)) {
     }
     if (isRename && !window.confirm(
       `Rename portrait "${oldName}" → "${typedName}"?
-
 This moves the library PNG, its metadata and vector, and re-points every game project that uses it:
 portraits.json, units.json and portrait references inside events.`,
     )) return;
@@ -692,7 +746,6 @@ portraits.json, units.json and portrait references inside events.`,
         });
         if (isRename && normalizePortraitNid(currentPortrait) === normalizePortraitNid(oldName)) {
           setCurrentPortrait(name);
-          // Режим выбора: сразу синхронизируем БД через assign под новым nid.
           if (selection) {
             try {
               await apiCall<AssignResponse>("portrait-manager/assign", {
@@ -722,7 +775,6 @@ portraits.json, units.json and portrait references inside events.`,
             ? `Library and every game project now use "${name}". Restart the game/editor if it is running.${warn}`
             : `Library and game projects updated — no server restart, no re-assign needed. Open game pages pick up the new face automatically; restart the game/editor if it is running.${warn}`,
         });
-        // 🆕 Save выходит из портрета обратно к сетке всех портретов.
         closeDossier();
       }
       scheduleReload();
@@ -760,6 +812,8 @@ portraits.json, units.json and portrait references inside events.`,
     setDims(null);
     setJsonText("");
     setLoadingEditImage(false);
+    setFillingJson(false);
+    setJsonFillNote(null);
     setStatus({
       kind: "success",
       title: "Template loaded",
@@ -797,6 +851,10 @@ portraits.json, units.json and portrait references inside events.`,
     hasImageBase64: !!imageBase64,
     autoFraming,
     autoFrame: handleAutoFrame,
+    fillJson: handleFillJson,
+    fillingJson,
+    jsonFillToken,
+    jsonFillNote,
     submit: handleSubmit,
     submitting,
     cancel: cancelEdit,

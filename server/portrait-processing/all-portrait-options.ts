@@ -16,7 +16,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle, calm smile"
   },
   {
     "gender": "male",
@@ -34,7 +36,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stern, confident frown"
   },
   {
     "gender": "male",
@@ -51,7 +55,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "intense, determined stare"
   },
   {
     "gender": "female",
@@ -69,7 +75,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "focused, determined expression"
   },
   {
     "gender": "female",
@@ -87,7 +95,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant, serene composure"
   },
   {
     "gender": "female",
@@ -105,7 +115,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cheerful, friendly smile"
   },
   {
     "gender": "male",
@@ -123,7 +135,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, wise gaze"
   },
   {
     "gender": "female",
@@ -140,7 +154,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, elegant neutrality"
   },
   {
     "gender": "female",
@@ -158,7 +174,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cheerful, adventurous grin"
   },
   {
     "gender": "male",
@@ -176,7 +194,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "strong, rugged determination"
   },
   {
     "gender": "male",
@@ -193,7 +213,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble, serious composure"
   },
   {
     "gender": "female",
@@ -211,7 +233,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, calm stillness"
   },
   {
     "gender": "male",
@@ -229,7 +253,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "intense, focused stare"
   },
   {
     "gender": "female",
@@ -247,7 +273,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human"
   },
   {
     "gender": "female",
@@ -265,7 +292,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, elegant calm"
   },
   {
     "gender": "male",
@@ -282,7 +311,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, regal intensity"
   },
   {
     "gender": "male",
@@ -300,7 +331,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, commanding authority"
   },
   {
     "gender": "female",
@@ -318,7 +351,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant, calm thoughtfulness"
   },
   {
     "gender": "female",
@@ -336,7 +371,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, calm wisdom"
   },
   {
     "gender": "female",
@@ -355,7 +392,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cheerful, energetic liveliness"
   },
   {
     "gender": "male",
@@ -372,7 +411,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "tough, stoic stare"
   },
   {
     "gender": "female",
@@ -389,7 +430,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, elegant serenity"
   },
   {
     "gender": "male",
@@ -407,7 +450,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "rugged, determined frown"
   },
   {
     "gender": "male",
@@ -424,7 +469,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, confident expression"
   },
   {
     "gender": "male",
@@ -441,7 +488,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, focused gaze"
   },
   {
     "gender": "female",
@@ -459,7 +508,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, regal composure"
   },
   {
     "gender": "male",
@@ -477,7 +528,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, heroic look"
   },
   {
     "gender": "male",
@@ -494,7 +547,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, bold stare"
   },
   {
     "gender": "male",
@@ -512,7 +567,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, stern frown"
   },
   {
     "gender": "male",
@@ -530,7 +587,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, determined expression"
   },
   {
     "gender": "male",
@@ -547,7 +606,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, enigmatic stare"
   },
   {
     "gender": "female",
@@ -565,7 +626,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, focused gaze"
   },
   {
     "gender": "male",
@@ -583,7 +646,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, heroic stare"
   },
   {
     "gender": "male",
@@ -601,7 +666,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "adventurous, confident grin"
   },
   {
     "gender": "male",
@@ -618,7 +685,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, calm introspection"
   },
   {
     "gender": "female",
@@ -637,7 +706,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, confident stare"
   },
   {
     "gender": "female",
@@ -656,7 +727,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, bold smile"
   },
   {
     "gender": "female",
@@ -674,7 +747,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, strong determination"
   },
   {
     "gender": "female",
@@ -692,7 +767,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant, confident composure"
   },
   {
     "gender": "male",
@@ -710,7 +787,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, calm elegance"
   },
   {
     "gender": "female",
@@ -728,7 +807,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, determined stare"
   },
   {
     "gender": "female",
@@ -745,7 +826,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, confident gaze"
   },
   {
     "gender": "male",
@@ -762,7 +845,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, focused expression"
   },
   {
     "gender": "male",
@@ -780,7 +865,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "tough, rugged scowl"
   },
   {
     "gender": "male",
@@ -797,7 +884,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, determined look"
   },
   {
     "gender": "male",
@@ -815,7 +904,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, intense frown"
   },
   {
     "gender": "male",
@@ -833,7 +924,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, strong determination"
   },
   {
     "gender": "male",
@@ -851,7 +944,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, bold smirk"
   },
   {
     "gender": "female",
@@ -869,7 +964,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant, poised composure"
   },
   {
     "gender": "male",
@@ -886,7 +983,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, commanding gaze"
   },
   {
     "gender": "male",
@@ -904,7 +1003,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, noble expression"
   },
   {
     "gender": "male",
@@ -922,7 +1023,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stern, authoritative glare"
   },
   {
     "gender": "male",
@@ -939,7 +1042,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble, serious demeanor"
   },
   {
     "gender": "male",
@@ -956,7 +1061,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, heroic resolve"
   },
   {
     "gender": "male",
@@ -974,7 +1081,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "strong, fierce intensity"
   },
   {
     "gender": "female",
@@ -992,7 +1101,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, brave focus"
   },
   {
     "gender": "male",
@@ -1011,7 +1122,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "tough, mysterious confidence"
   },
   {
     "gender": "female",
@@ -1029,7 +1142,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, elegant poise"
   },
   {
     "gender": "male",
@@ -1046,7 +1161,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, noble determination"
   },
   {
     "gender": "male",
@@ -1064,7 +1181,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, commanding presence"
   },
   {
     "gender": "male",
@@ -1082,7 +1201,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, confident gaze"
   },
   {
     "gender": "male",
@@ -1100,7 +1221,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, brave focus"
   },
   {
     "gender": "male",
@@ -1120,7 +1243,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, rugged determination"
   },
   {
     "gender": "female",
@@ -1138,7 +1263,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, composed elegance"
   },
   {
     "gender": "female",
@@ -1156,7 +1283,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "beastkin",
+    "facialExpression": "confident, playful smirk"
   },
   {
     "gender": "male",
@@ -1174,7 +1303,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, noble resolve"
   },
   {
     "gender": "male",
@@ -1191,7 +1322,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, friendly smile"
   },
   {
     "gender": "male",
@@ -1209,7 +1342,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       8,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, strong stare"
   },
   {
     "gender": "female",
@@ -1226,7 +1361,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, noble determination"
   },
   {
     "gender": "male",
@@ -1243,7 +1380,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, adventurous grin"
   },
   {
     "gender": "male",
@@ -1260,7 +1399,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble, confident composure"
   },
   {
     "gender": "male",
@@ -1278,7 +1419,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "strong, thoughtful expression"
   },
   {
     "gender": "female",
@@ -1296,7 +1439,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, confident stare"
   },
   {
     "gender": "male",
@@ -1314,7 +1459,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, calm confidence"
   },
   {
     "gender": "male",
@@ -1332,7 +1479,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, noble composure"
   },
   {
     "gender": "female",
@@ -1349,7 +1498,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, friendly smile"
   },
   {
     "gender": "female",
@@ -1367,7 +1518,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       8,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant, mysterious poise"
   },
   {
     "gender": "female",
@@ -1385,7 +1538,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle, serene hopefulness"
   },
   {
     "gender": "female",
@@ -1402,7 +1557,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, serene wisdom"
   },
   {
     "gender": "male",
@@ -1419,7 +1576,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble, serious determination"
   },
   {
     "gender": "male",
@@ -1439,7 +1598,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, wise composure"
   },
   {
     "gender": "male",
@@ -1457,7 +1618,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, calm focus"
   },
   {
     "gender": "male",
@@ -1474,7 +1637,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, brave stare"
   },
   {
     "gender": "male",
@@ -1491,7 +1656,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble, confident expression"
   },
   {
     "gender": "female",
@@ -1509,7 +1676,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, strong determination"
   },
   {
     "gender": "female",
@@ -1526,7 +1695,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, confident gaze"
   },
   {
     "gender": "male",
@@ -1544,7 +1715,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stern, authoritative frown"
   },
   {
     "gender": "male",
@@ -1562,7 +1735,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, adventurous grin"
   },
   {
     "gender": "female",
@@ -1580,7 +1755,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, alluring smirk"
   },
   {
     "gender": "male",
@@ -1598,7 +1775,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "strong, stoic resolve"
   },
   {
     "gender": "male",
@@ -1617,7 +1796,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "strong, confident determination"
   },
   {
     "gender": "female",
@@ -1635,7 +1816,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, composed confidence"
   },
   {
     "gender": "male",
@@ -1653,7 +1836,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "beastkin",
+    "facialExpression": "mysterious, confident smirk"
   },
   {
     "gender": "male",
@@ -1671,7 +1856,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, focused expression"
   },
   {
     "gender": "male",
@@ -1689,7 +1876,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, heroic readiness"
   },
   {
     "gender": "male",
@@ -1707,7 +1896,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, intense focus"
   },
   {
     "gender": "male",
@@ -1725,7 +1916,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "heroic, noble confidence"
   },
   {
     "gender": "female",
@@ -1743,7 +1936,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant, serene mysticism"
   },
   {
     "gender": "male",
@@ -1761,7 +1956,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, wise composure"
   },
   {
     "gender": "male",
@@ -1779,7 +1976,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, regal confidence"
   },
   {
     "gender": "male",
@@ -1798,7 +1997,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, wise calm"
   },
   {
     "gender": "male",
@@ -1817,7 +2018,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, enigmatic gaze"
   },
   {
     "gender": "female",
@@ -1836,7 +2039,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal, elegant composure"
   },
   {
     "gender": "male",
@@ -1853,7 +2058,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, determined stare"
   },
   {
     "gender": "male",
@@ -1871,7 +2078,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, relaxed smile"
   },
   {
     "gender": "male",
@@ -1889,7 +2098,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, bold expression"
   },
   {
     "gender": "male",
@@ -1907,7 +2118,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "strong, authoritative frown"
   },
   {
     "gender": "female",
@@ -1924,7 +2137,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       56
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, gentle thoughtfulness"
   },
   {
     "gender": "male",
@@ -1942,7 +2157,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "strong, fierce determination"
   },
   {
     "gender": "male",
@@ -1961,7 +2178,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, brave resolve"
   },
   {
     "gender": "male",
@@ -1979,7 +2198,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mystical, serene wisdom"
   },
   {
     "gender": "male",
@@ -1997,7 +2218,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, confident smirk"
   },
   {
     "gender": "female",
@@ -2014,7 +2237,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident, friendly elegance"
   },
   {
     "gender": "female",
@@ -2031,7 +2256,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, gentle thoughtfulness"
   },
   {
     "gender": "male",
@@ -2048,7 +2275,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       8,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined, heroic focus"
   },
   {
     "gender": "female",
@@ -2066,7 +2295,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm, noble determination"
   },
   {
     "gender": "male",
@@ -2084,7 +2315,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious, enigmatic calm"
   },
   {
     "gender": "male",
@@ -2103,7 +2336,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic, mysterious wisdom"
   },
   {
     "gender": "male",
@@ -2120,7 +2355,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave, heroic determination"
   },
   {
     "gender": "female",
@@ -2138,7 +2375,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle, serene thoughtfulness"
   },
   {
     "gender": "female",
@@ -2157,7 +2396,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cheerful vibrant smile"
   },
   {
     "gender": "male",
@@ -2175,7 +2416,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic wise expression"
   },
   {
     "gender": "female",
@@ -2193,7 +2436,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm gentle serene look"
   },
   {
     "gender": "female",
@@ -2210,7 +2455,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm gentle serene face"
   },
   {
     "gender": "female",
@@ -2228,7 +2475,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined confident stare"
   },
   {
     "gender": "female",
@@ -2247,7 +2496,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant serene mystical look"
   },
   {
     "gender": "male",
@@ -2264,7 +2515,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "friendly optimistic smile"
   },
   {
     "gender": "female",
@@ -2282,7 +2535,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm graceful serene face"
   },
   {
     "gender": "male",
@@ -2300,7 +2555,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic commanding stern look"
   },
   {
     "gender": "female",
@@ -2317,7 +2574,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mystical cheerful smile"
   },
   {
     "gender": "male",
@@ -2335,7 +2594,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stern authoritative noble face"
   },
   {
     "gender": "female",
@@ -2352,7 +2613,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined focused look"
   },
   {
     "gender": "male",
@@ -2369,7 +2632,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined noble face"
   },
   {
     "gender": "female",
@@ -2387,7 +2652,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm confident composed face"
   },
   {
     "gender": "male",
@@ -2405,7 +2672,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious stoic enigmatic look"
   },
   {
     "gender": "male",
@@ -2422,7 +2691,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident friendly approachable smile"
   },
   {
     "gender": "male",
@@ -2439,7 +2710,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "serious noble determined face"
   },
   {
     "gender": "male",
@@ -2457,7 +2730,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident bold commanding look"
   },
   {
     "gender": "male",
@@ -2474,7 +2749,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident regal composed face"
   },
   {
     "gender": "female",
@@ -2492,7 +2769,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident spirited smile"
   },
   {
     "gender": "female",
@@ -2510,7 +2789,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal serene confident look"
   },
   {
     "gender": "female",
@@ -2528,7 +2809,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant calm composed face"
   },
   {
     "gender": "female",
@@ -2546,7 +2829,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "energetic bold adventurous grin"
   },
   {
     "gender": "female",
@@ -2564,7 +2849,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm serene gentle expression"
   },
   {
     "gender": "female",
@@ -2581,7 +2868,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "adventurous confident friendly smile"
   },
   {
     "gender": "male",
@@ -2600,7 +2889,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "tough determined rugged look"
   },
   {
     "gender": "male",
@@ -2617,7 +2908,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       56
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cheerful brave adventurous smile"
   },
   {
     "gender": "female",
@@ -2636,7 +2929,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm mystical serene face"
   },
   {
     "gender": "male",
@@ -2654,7 +2949,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident adventurous friendly smile"
   },
   {
     "gender": "male",
@@ -2672,7 +2969,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident adventurous charismatic grin"
   },
   {
     "gender": "female",
@@ -2690,7 +2989,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined noble look"
   },
   {
     "gender": "male",
@@ -2707,7 +3008,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident heroic friendly smile"
   },
   {
     "gender": "male",
@@ -2725,7 +3028,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident adventurous bold grin"
   },
   {
     "gender": "female",
@@ -2743,7 +3048,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident regal mysterious look"
   },
   {
     "gender": "female",
@@ -2760,7 +3067,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm confident futuristic face"
   },
   {
     "gender": "male",
@@ -2778,7 +3087,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic strong determined stare"
   },
   {
     "gender": "female",
@@ -2796,7 +3107,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident mysterious bold look"
   },
   {
     "gender": "male",
@@ -2813,7 +3126,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave confident heroic smile"
   },
   {
     "gender": "male",
@@ -2830,7 +3145,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident determined cool look"
   },
   {
     "gender": "male",
@@ -2848,7 +3165,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined heroic look"
   },
   {
     "gender": "male",
@@ -2865,7 +3184,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined focused stare"
   },
   {
     "gender": "female",
@@ -2884,7 +3205,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious wise calm face"
   },
   {
     "gender": "male",
@@ -2902,7 +3225,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic noble determined look"
   },
   {
     "gender": "male",
@@ -2920,7 +3245,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined youthful smile"
   },
   {
     "gender": "female",
@@ -2938,7 +3265,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm confident composed face"
   },
   {
     "gender": "male",
@@ -2956,7 +3285,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal commanding authoritative stare"
   },
   {
     "gender": "female",
@@ -2974,7 +3305,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined noble look"
   },
   {
     "gender": "female",
@@ -2991,7 +3324,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident adventurous spirited smile"
   },
   {
     "gender": "female",
@@ -3008,7 +3343,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident determined focused gaze"
   },
   {
     "gender": "male",
@@ -3025,7 +3362,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined focused brave look"
   },
   {
     "gender": "female",
@@ -3042,7 +3381,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm composed gentle face"
   },
   {
     "gender": "female",
@@ -3060,7 +3401,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm thoughtful elegant look"
   },
   {
     "gender": "female",
@@ -3077,7 +3420,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined noble expression"
   },
   {
     "gender": "male",
@@ -3095,7 +3440,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident adventurous charismatic smile"
   },
   {
     "gender": "female",
@@ -3113,7 +3460,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant serene confident face"
   },
   {
     "gender": "male",
@@ -3131,7 +3480,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious stoic armored presence"
   },
   {
     "gender": "male",
@@ -3150,7 +3501,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "rugged strong confident grin"
   },
   {
     "gender": "male",
@@ -3167,7 +3520,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm enigmatic look"
   },
   {
     "gender": "female",
@@ -3185,7 +3540,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious gentle reserved face"
   },
   {
     "gender": "male",
@@ -3202,7 +3559,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle thoughtful calm look"
   },
   {
     "gender": "male",
@@ -3220,7 +3579,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "tough stoic rugged face"
   },
   {
     "gender": "male",
@@ -3238,7 +3599,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic disciplined loyal stare"
   },
   {
     "gender": "male",
@@ -3255,7 +3618,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "serious determined stoic look"
   },
   {
     "gender": "male",
@@ -3272,7 +3637,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident friendly adventurous smile"
   },
   {
     "gender": "male",
@@ -3289,7 +3656,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined heroic gaze"
   },
   {
     "gender": "male",
@@ -3308,7 +3677,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gruff stern rugged frown"
   },
   {
     "gender": "female",
@@ -3326,7 +3697,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant calm graceful face"
   },
   {
     "gender": "female",
@@ -3344,7 +3717,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious gentle ethereal look"
   },
   {
     "gender": "male",
@@ -3361,7 +3736,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "serious determined rugged expression"
   },
   {
     "gender": "female",
@@ -3379,7 +3756,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious elegant composed face"
   },
   {
     "gender": "female",
@@ -3398,7 +3777,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal composed elegant look"
   },
   {
     "gender": "female",
@@ -3415,7 +3796,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident loyal brave stare"
   },
   {
     "gender": "female",
@@ -3432,7 +3815,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm elegant mysterious face"
   },
   {
     "gender": "male",
@@ -3450,7 +3835,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic strong loyal look"
   },
   {
     "gender": "male",
@@ -3467,7 +3854,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined heroic stoic face"
   },
   {
     "gender": "female",
@@ -3485,7 +3874,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle caring hopeful smile"
   },
   {
     "gender": "female",
@@ -3502,7 +3893,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm thoughtful gentle look"
   },
   {
     "gender": "female",
@@ -3520,7 +3913,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave cheerful determined grin"
   },
   {
     "gender": "female",
@@ -3538,7 +3933,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle thoughtful kind face"
   },
   {
     "gender": "male",
@@ -3557,7 +3954,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm thoughtful reserved look"
   },
   {
     "gender": "male",
@@ -3575,7 +3974,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic strong heroic stare"
   },
   {
     "gender": "female",
@@ -3593,7 +3994,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident composed strong face"
   },
   {
     "gender": "male",
@@ -3610,7 +4013,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident heroic determined look"
   },
   {
     "gender": "female",
@@ -3628,7 +4033,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined focused calm expression"
   },
   {
     "gender": "female",
@@ -3646,7 +4053,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "friendly adventurous optimistic smile"
   },
   {
     "gender": "male",
@@ -3663,7 +4072,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave determined heroic gaze"
   },
   {
     "gender": "male",
@@ -3681,7 +4092,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident friendly adventurous grin"
   },
   {
     "gender": "male",
@@ -3700,7 +4113,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic battle-worn resolute face"
   },
   {
     "gender": "female",
@@ -3719,7 +4134,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm elegant look"
   },
   {
     "gender": "male",
@@ -3736,7 +4153,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal stern commanding stare"
   },
   {
     "gender": "female",
@@ -3754,7 +4173,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm determined stoic face"
   },
   {
     "gender": "male",
@@ -3772,7 +4193,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal mysterious calm expression"
   },
   {
     "gender": "male",
@@ -3790,7 +4213,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident charming adventurous smile"
   },
   {
     "gender": "female",
@@ -3809,7 +4234,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant confident mysterious look"
   },
   {
     "gender": "female",
@@ -3827,7 +4254,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble gentle heroic face"
   },
   {
     "gender": "female",
@@ -3845,7 +4274,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident determined heroic gaze"
   },
   {
     "gender": "female",
@@ -3863,7 +4294,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "wise gentle mysterious look"
   },
   {
     "gender": "female",
@@ -3881,7 +4314,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle serene mystical face"
   },
   {
     "gender": "female",
@@ -3899,7 +4334,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cheerful brave energetic smile"
   },
   {
     "gender": "female",
@@ -3917,7 +4354,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal composed determined look"
   },
   {
     "gender": "female",
@@ -3934,7 +4373,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle serene thoughtful face"
   },
   {
     "gender": "male",
@@ -3951,7 +4392,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident charismatic bold smile"
   },
   {
     "gender": "male",
@@ -3968,7 +4411,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident determined heroic gaze"
   },
   {
     "gender": "male",
@@ -3986,7 +4431,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal composed mysterious look"
   },
   {
     "gender": "male",
@@ -4004,7 +4451,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident friendly strong smile"
   },
   {
     "gender": "male",
@@ -4021,7 +4470,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal stoic commanding stare"
   },
   {
     "gender": "female",
@@ -4038,7 +4489,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle elegant serene face"
   },
   {
     "gender": "male",
@@ -4055,7 +4508,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident stoic noble look"
   },
   {
     "gender": "female",
@@ -4073,7 +4528,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "adventurous confident friendly smile"
   },
   {
     "gender": "male",
@@ -4090,7 +4547,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cheerful friendly energetic grin"
   },
   {
     "gender": "female",
@@ -4108,7 +4567,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident alluring bold smirk"
   },
   {
     "gender": "female",
@@ -4126,7 +4587,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious serene wise look"
   },
   {
     "gender": "male",
@@ -4144,7 +4607,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal stern commanding face"
   },
   {
     "gender": "male",
@@ -4161,7 +4626,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious elegant composed look"
   },
   {
     "gender": "male",
@@ -4178,7 +4645,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm focused stare"
   },
   {
     "gender": "male",
@@ -4196,7 +4665,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "wise calm thoughtful expression"
   },
   {
     "gender": "female",
@@ -4214,7 +4685,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle regal serene face"
   },
   {
     "gender": "male",
@@ -4232,7 +4705,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious stoic intimidating look"
   },
   {
     "gender": "male",
@@ -4250,7 +4725,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "serious stoic intense stare"
   },
   {
     "gender": "female",
@@ -4268,7 +4745,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble gentle composed face"
   },
   {
     "gender": "male",
@@ -4285,7 +4764,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm intelligent noble look"
   },
   {
     "gender": "male",
@@ -4302,7 +4783,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       56
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "sinister calculating stern frown"
   },
   {
     "gender": "male",
@@ -4321,7 +4804,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal composed confident gaze"
   },
   {
     "gender": "male",
@@ -4339,7 +4824,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gruff tough wary scowl"
   },
   {
     "gender": "male",
@@ -4357,7 +4844,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "intimidating mysterious stoic presence"
   },
   {
     "gender": "male",
@@ -4374,7 +4863,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm confident look"
   },
   {
     "gender": "female",
@@ -4392,7 +4883,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant gentle refined smile"
   },
   {
     "gender": "male",
@@ -4410,7 +4903,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal stoic commanding stare"
   },
   {
     "gender": "male",
@@ -4427,7 +4922,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident heroic determined look"
   },
   {
     "gender": "female",
@@ -4445,7 +4942,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant composed mysterious face"
   },
   {
     "gender": "female",
@@ -4463,7 +4962,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm confident noble expression"
   },
   {
     "gender": "male",
@@ -4481,7 +4982,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble calm thoughtful gaze"
   },
   {
     "gender": "male",
@@ -4499,7 +5002,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "cool confident stylish smirk"
   },
   {
     "gender": "male",
@@ -4517,7 +5022,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "bold strong confident grin"
   },
   {
     "gender": "male",
@@ -4534,7 +5041,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "brave confident heroic stare"
   },
   {
     "gender": "female",
@@ -4552,7 +5061,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal serene mystical look"
   },
   {
     "gender": "female",
@@ -4570,7 +5081,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle thoughtful calm face"
   },
   {
     "gender": "male",
@@ -4587,7 +5100,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "fierce strong confident glare"
   },
   {
     "gender": "female",
@@ -4605,7 +5120,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm strong determined look"
   },
   {
     "gender": "male",
@@ -4623,7 +5140,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "intense commanding mysterious stare"
   },
   {
     "gender": "male",
@@ -4640,7 +5159,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "demon",
+    "facialExpression": "confident mysterious composed look"
   },
   {
     "gender": "male",
@@ -4659,7 +5180,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "tough rugged confident grin"
   },
   {
     "gender": "male",
@@ -4677,7 +5200,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stern wise commanding face"
   },
   {
     "gender": "male",
@@ -4694,7 +5219,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "friendly calm approachable smile"
   },
   {
     "gender": "female",
@@ -4712,7 +5239,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined noble focused look"
   },
   {
     "gender": "female",
@@ -4730,7 +5259,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "thoughtful gentle cheerful smile"
   },
   {
     "gender": "male",
@@ -4749,7 +5280,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic resolute scarred face"
   },
   {
     "gender": "female",
@@ -4767,7 +5300,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "determined calm focused gaze"
   },
   {
     "gender": "male",
@@ -4784,7 +5319,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "intelligent calm refined look"
   },
   {
     "gender": "male",
@@ -4802,7 +5339,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "adventurous confident friendly smile"
   },
   {
     "gender": "male",
@@ -4819,7 +5358,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "thoughtful gentle reserved face"
   },
   {
     "gender": "male",
@@ -4837,7 +5378,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stern disciplined commanding stare"
   },
   {
     "gender": "male",
@@ -4856,7 +5399,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stoic strong determined look"
   },
   {
     "gender": "male",
@@ -4875,7 +5420,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm disciplined face"
   },
   {
     "gender": "male",
@@ -4893,7 +5440,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "rugged strong resolute expression"
   },
   {
     "gender": "male",
@@ -4911,7 +5460,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "serious rugged mysterious look"
   },
   {
     "gender": "male",
@@ -4928,7 +5479,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm elegant face"
   },
   {
     "gender": "female",
@@ -4945,7 +5498,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle thoughtful kind smile"
   },
   {
     "gender": "female",
@@ -4963,7 +5518,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident energetic heroic grin"
   },
   {
     "gender": "male",
@@ -4980,7 +5537,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm elegant look"
   },
   {
     "gender": "female",
@@ -4998,7 +5557,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "regal serene wise face"
   },
   {
     "gender": "female",
@@ -5017,7 +5578,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "wise mysterious kind expression"
   },
   {
     "gender": "female",
@@ -5034,7 +5597,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "kind gentle optimistic smile"
   },
   {
     "gender": "male",
@@ -5053,7 +5618,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "rugged strong resolute face"
   },
   {
     "gender": "male",
@@ -5070,7 +5637,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm stoic determined look"
   },
   {
     "gender": "male",
@@ -5087,7 +5656,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "heroic calm determined gaze"
   },
   {
     "gender": "male",
@@ -5104,7 +5675,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm elegant mysterious face"
   },
   {
     "gender": "male",
@@ -5121,7 +5694,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble calm determined look"
   },
   {
     "gender": "male",
@@ -5139,7 +5714,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "elegant calm composed look"
   },
   {
     "gender": "male",
@@ -5156,7 +5733,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble confident composed face"
   },
   {
     "gender": "female",
@@ -5174,7 +5753,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle thoughtful calm expression"
   },
   {
     "gender": "male",
@@ -5193,7 +5774,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident adventurous cool grin"
   },
   {
     "gender": "male",
@@ -5211,7 +5794,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       32,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious regal enigmatic stare"
   },
   {
     "gender": "male",
@@ -5228,7 +5813,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "noble determined heroic gaze"
   },
   {
     "gender": "female",
@@ -5246,7 +5833,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "gentle serene thoughtful face"
   },
   {
     "gender": "male",
@@ -5263,7 +5852,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "calm composed mysterious look"
   },
   {
     "gender": "male",
@@ -5280,7 +5871,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       40
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "confident strong resolute stare"
   },
   {
     "gender": "male",
@@ -5298,7 +5891,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       24,
       32
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "stern commanding intense frown"
   },
   {
     "gender": "male",
@@ -5316,7 +5911,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "mysterious calm focused gaze"
   },
   {
     "gender": "male",
@@ -5333,7 +5930,9 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       16,
       48
-    ]
+    ],
+    "species": "human",
+    "facialExpression": "earnest youthful brave smile"
   },
   {
     "gender": "male",
@@ -5353,7 +5952,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       20,
       26
-    ]
+    ],
+    "facialExpression": "brutal fierce aggressive snarl"
   },
   {
     "gender": "male",
@@ -5373,7 +5973,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       28,
       25
-    ]
+    ],
+    "facialExpression": "brutal fierce aggressive glare"
   },
   {
     "gender": "male",
@@ -5393,7 +5994,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "smilingOffset": [
       13,
       40
-    ]
+    ],
+    "facialExpression": "sneaky cunning mischievous grin"
   },
   {
     "originalName": "flamer_sheet",
@@ -5413,7 +6015,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     ],
     "species": "human",
     "skinColor": "weathered tan",
-    "distinctiveFeatures": "glowing orange ember-like marks on face and neck, soot-darkened eyes, short cropped hair, flamethrower nozzle over shoulder"
+    "distinctiveFeatures": "glowing orange ember-like marks on face and neck, soot-darkened eyes, short cropped hair, flamethrower nozzle over shoulder",
+    "facialExpression": "menacing volatile battle-crazed scowl"
   },
   {
     "originalName": "grog_sheet",
@@ -5433,7 +6036,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     ],
     "species": "orc",
     "skinColor": "olive green",
-    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build"
+    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build",
+    "facialExpression": "brutal savage menacing snarl"
   },
   {
     "originalName": "pyre_sheet",
@@ -5453,7 +6057,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     ],
     "species": "human",
     "skinColor": "ruddy tan",
-    "distinctiveFeatures": "buzz cut, deep angry scowl, weathered ruddy complexion, sword hilt over shoulder"
+    "distinctiveFeatures": "buzz cut, deep angry scowl, weathered ruddy complexion, sword hilt over shoulder",
+    "facialExpression": "stern grizzled battle-hardened scowl"
   },
   {
     "originalName": "snag_atlas",
@@ -5474,30 +6079,8 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "accessories": "spiked wooden club",
     "species": "orc",
     "skinColor": "olive green",
-    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build"
-  },
-  {
-    "originalName": "goblis2_atlas",
-    "gender": "male",
-    "age": "young adult",
-    "hairColor": "bald",
-    "eyeColor": "amber orange",
-    "vibe": "menacing, cunning, feral",
-    "clothing": "brown fur collar mantle",
-    "smilingOffset": [
-      24,
-      40
-    ],
-    "blinkingOffset": [
-      24,
-      24
-    ],
-    "headgear": "none",
-    "facialHair": "none",
-    "accessories": "gold hoop earring in left ear",
-    "species": "goblin",
-    "skinColor": "olive green",
-    "distinctiveFeatures": "diagonal scar across right cheek, two lower fangs protruding over the lip, long pointed ears with orange inner skin, heavy brow"
+    "distinctiveFeatures": "tusks, pointed ears, broad flat nose, heavy jaw, bared teeth, massive muscular build",
+    "facialExpression": "brutal savage menacing snarl"
   },
   {
     "originalName": "zhnec",
@@ -5518,10 +6101,11 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "headgear": "black hood with dark purple inner lining",
     "facialHair": "none",
     "accessories": "none",
-    "species": "skeleton (undead knight)",
+    "species": "skeleton",
     "skinColor": "bone white",
     "distinctiveFeatures": "bare skull face, glowing amber eyes in deep purple-shadowed sockets, jagged toothy grin",
-    "staticPortrait": true
+    "staticPortrait": true,
+    "facialExpression": "grim menacing jagged grin"
   },
   {
     "originalName": "human_test",
@@ -5545,74 +6129,73 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "species": "human",
     "skinColor": "pale peach",
     "distinctiveFeatures": "vivid orange burn scars across the left temple, cheek and jaw",
-    "staticPortrait": true
+    "staticPortrait": true,
+    "facialExpression": "fierce defiant battle-scarred scowl"
   },
   {
-    "originalName": "orc_ref_native",
+    "originalName": "recon",
     "gender": "male",
     "age": "young adult",
-    "hairColor": "black",
-    "eyeColor": "amber",
-    "vibe": "brutal, gruff, commanding veteran warboss",
-    "clothing": "heavy black plate armor with layered pauldrons and a golden eagle emblem on the chest",
+    "hairColor": "blonde",
+    "eyeColor": "dark brown",
+    "vibe": "serious, determined, stoic",
+    "clothing": "grey tactical armor with high collar",
     "smilingOffset": [
-      0,
-      0
+      24,
+      40
     ],
     "blinkingOffset": [
-      0,
-      0
+      24,
+      24
     ],
-    "headgear": "none",
-    "facialHair": "none",
-    "accessories": "bone shards woven into the long black mohawk braid",
-    "species": "orc",
-    "skinColor": "saturated olive-green",
-    "distinctiveFeatures": "vertical scar across brow and cheek; rusted bolted iron lower-jaw implant; two upward-pointing lower tusks; dark sclera around amber eyes",
-    "staticPortrait": true
+    "headgear": "goggles pushed up on forehead",
+    "accessories": "black goggles",
+    "species": "human",
+    "skinColor": "fair",
+    "facialExpression": "stern focused gaze",
+    "distinctiveFeatures": "light blue lightning bolt scar on left cheek"
   },
   {
-    "originalName": "Snag",
-    "gender": "male",
-    "age": "young adult",
-    "hairColor": "Coarse, wiry black bristles sprouting in uneven tufts across scalp and jawline; matted with sticky spore gel and bits of decaying vegetation; no defined hairstyle, just chaotic natural growth typical of newborn orks.",
-    "eyeColor": "Large, round, and luminous amber-yellow with no visible pupils; emit a soft inner glow against the dark jungle backdrop; set deep beneath heavy brows; convey manic focus and instinctive violence rather than intelligence.",
-    "vibe": "Feral novice brimming with violent potential; comedic yet menacing embodiment of Goff philosophy; raw, unrefined, and biologically urgent",
-    "clothing": "Tattered, asymmetrical rags in faded ochre and moldy brown, loosely draped and tied with rough vine cordage; one shoulder bare to show fungal residue; fabric is stained with slime and soil; no armor or structured garments, purely scavenged survival wear.",
-    "smilingOffset": [
-      0,
-      0
-    ],
-    "blinkingOffset": [
-      0,
-      0
-    ],
-    "accessories": "Grips a gnarled wooden club wrapped in frayed sinew and embedded with jagged bone shards; a single cracked Imperial bootlace worn as a wristband on left forearm; no jewelry or trophies yet, emphasizing novice status.",
-    "species": "Ork",
-    "skinColor": "Vibrant moss-green base tone with patchy bioluminescent yellow-green fungal residue clinging to cheeks, neck, and forearms; surface has a wet, organic sheen like newly burst spore casing; no scars yet, only the slickness of recent emergence from cocoon.",
-    "distinctiveFeatures": "Fresh, glistening fungal film coating skin like vernix; faint pulsing bioluminescence along jawline and collarbone indicating active spore metabolism; noticeably smaller frame compared to standard ork units but with unnervingly bright eyes that signal latent warlord potential.",
-    "staticPortrait": true
-  },
-  {
-    "originalName": "Burzok",
+    "originalName": "yellow-hair-goblin",
     "gender": "male",
     "age": "mature adult",
-    "hairColor": "Coarse black hair braided into thick ropes hanging past shoulders; interwoven with bone shards, metal rings, and dried squig sinew; crown shaved smooth to emphasize forehead ridges optimized for headbutting.",
-    "eyeColor": "Amber-gold irises burning with intense vitality against dark sclera; gaze direct and unblinking when assessing worth; pupils dilate with genuine delight when witnessing audacious challenges rather than anger.",
-    "vibe": "Living mountain of ork orthodoxy who validates existence through physical confrontation yet rewards courage over cruelty; his approval is the first true measure of worth in the Goff hierarchy.",
-    "clothing": "Patchwork armor of scavenged imperial plate, fungal leather, and beast hides bolted together unevenly; chest piece bears dented Steel Legion insignia worn as trophy; waist wrapped in layered furs stained with blood and spore-slime.",
+    "hairColor": "blonde",
+    "eyeColor": "dark",
+    "vibe": "cunning, confident, mischievous",
+    "clothing": "brown studded leather armor with purple collar",
     "smilingOffset": [
-      0,
-      0
+      24,
+      40
     ],
     "blinkingOffset": [
-      0,
-      0
+      24,
+      24
     ],
-    "accessories": "Necklace of cracked human helmets and broken bayonets clattering with each breath; forearm bracers made from repurposed flamer tanks; belt hung with notched measuring sticks taken from defeated rivals as symbols of absorbed status.",
-    "species": "Ork (Warboss)",
-    "skinColor": "Deep moss-green hide thickened by age and combat; covered in old scars, fungal residue, and grease stains; texture rough like bark with visible calluses on knuckles and forehead from decades of headbutt rituals.",
-    "distinctiveFeatures": "Forehead bears a starburst scar pattern from Snag's initiation headbutt, now healed but permanently marked as sacred rite; laughter visibly shakes nearby objects; size forces him to duck through standard fort doorways sideways.",
-    "staticPortrait": true
+    "species": "goblin",
+    "skinColor": "green",
+    "facialExpression": "sly confident smirk",
+    "distinctiveFeatures": "pointed ears, small facial scar on right cheek"
+  },
+  {
+    "originalName": "orange-hair-orc",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "orange",
+    "eyeColor": "dark",
+    "vibe": "fierce, aggressive, battle-ready",
+    "clothing": "brown leather armor with metal shoulder pads",
+    "smilingOffset": [
+      24,
+      40
+    ],
+    "blinkingOffset": [
+      24,
+      24
+    ],
+    "facialHair": "orange stubble beard",
+    "species": "orc",
+    "skinColor": "green",
+    "facialExpression": "wide battle snarl showing tusks",
+    "distinctiveFeatures": "prominent lower tusks, pointed ears"
   }
 ];

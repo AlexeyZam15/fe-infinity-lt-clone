@@ -4,43 +4,42 @@
 
 ```text
 1️⃣ ИСТОЧНИК ПРАВДЫ (TypeScript, человекочитаемый)
-   📄 server/portrait-processing/all-portrait-options.ts (114 KB)
-      └─ Массив PortraitMetadata[]: originalName, gender, age, species, skinColor, hairColor,
-         eyeColor, vibe, clothing, headgear, accessories, distinctiveFeatures,
-         blinkingOffset, smilingOffset, 🆕 staticPortrait?
-         │
-         ▼ OpenAI Embeddings API
+📄 server/portrait-processing/all-portrait-options.ts (114 KB)
+└─ Массив PortraitMetadata[]: originalName, gender, age, species, skinColor, hairColor,
+eyeColor, vibe, clothing, headgear, accessories, distinctiveFeatures,
+blinkingOffset, smilingOffset, 🆕 staticPortrait?, 🆕 facialExpression?
+│
+▼ OpenAI Embeddings API
 2️⃣ CHECKPOINT (кэшированные AI-метаданные)
-   📄 server/data/portrait-checkpoints/portrait-metadata.json (125 KB)
-         │
-         ▼ Векторизация через create-embedding.ts
+📄 server/data/portrait-checkpoints/portrait-metadata.json (125 KB)
+│
+▼ Векторизация через create-embedding.ts
 3️⃣ SEED DATA (исходные векторы в git)
-   📁 server/vector-db/seed-data/portraits-{male,female}.json
-         │
-         ▼ Копируются в data/ при старте
+📁 server/vector-db/seed-data/portraits-{male,female}.json
+│
+▼ Копируются в data/ при старте
 4️⃣ RUNTIME DATA (рабочие копии для similarity search)
-   📁 server/vector-db/data/ → in-memory storage (vector-store.ts)
+📁 server/vector-db/data/ → in-memory storage (vector-store.ts)
 ```
 
 ### Конвейер 2: Runtime resolution (при запросе портрета)
 
 ```text
 GET /portraits/Snirk.png?unitNid=Snirk&project=_spore-to-warlord.ltproj&v=1733525443210
-   ▼
+▼
 server/routes/get-portrait.ts
-   1. Резолв через units.json ЗАПРОШЕННОГО проекта (?project=) → { nid: "Snirk", portrait_nid: "orc_portrait_gba" }
-      (если project не передан или юнита там нет — фоллбэк-скан остальных проектов)
-   2. Поиск PNG: 🥇 запрошенный проект → 🥈 server/assets/portraits/ (библиотека) → 🥉 другие *.ltproj
-   3. Чтение PNG header (IHDR) → детект размера
-   4. 🆕 Кроп imagescript ТОЛЬКО если это атлас 128×112 → 96×80 (левый верхний угол).
-      Любой другой размер = статичный портрет → отдаётся ЦЕЛИКОМ, без кропа.
-      В библиотеке статики уже запечены сервером в готовый кадр 96×80.
-   5. Single-frame PNG + ETag (mtime + размер + хэш пути файла) + Last-Modified
+1. Резолв через units.json ЗАПРОШЕННОГО проекта (?project=) → { nid: "Snirk", portrait_nid: "orc_portrait_gba" }
+(если project не передан или юнита там нет — фоллбэк-скан остальных проектов)
+2. Поиск PNG: 🥇 запрошенный проект → 🥈 server/assets/portraits/ (библиотека) → 🥉 другие *.ltproj
+3. Чтение PNG header (IHDR) → детект размера
+4. 🆕 Кроп imagescript ТОЛЬКО если это атлас 128×112 → 96×80 (левый верхний угол).
+Любой другой размер = статичный портрет → отдаётся ЦЕЛИКОМ, без кропа.
+В библиотеке статики уже запечены сервером в готовый кадр 96×80.
+5. Single-frame PNG + ETag (mtime + размер + хэш пути файла) + Last-Modified
 ```
 
 **Почему так:** Lex Talionis использует атласы 128×112 (main, blink, talk, smile), но показывает область 96×80 из
 левого верхнего угла. Сервер повторяет это кропом, чтобы сайт показывал ровно то же, что и игра.
-
 **🆕 Project-scoped резолв (фикс «залипшего» портрета):** раньше и резолв `unitNid`, и поиск PNG сканировали
 **все** `*.ltproj` и брали **первое совпадение**. Если в другом проекте лежала старая копия того же имени
 (например `Goblin.png`), она перекрывала свежую копию нужной игры — страница показывала старое лицо, хотя
@@ -51,11 +50,11 @@ server/routes/get-portrait.ts
 
 ### 🆕 Каноническая карта атласа 128×112 (GBA FE / Lex Talionis)
 
-Единый источник правды по регионам — используется в `AtlasMap` (клиент) и в `auto-frame-portrait.ts`.
+Единый источник правды по регионам — используется в `AtlasMap` (клиент, как справочник) и ранее использовалась
+в `auto-frame-portrait.ts` как адреса источников. 🆕 **В волне 16 детект больше не верит адресам** (см. ниже).
 🆕 **В промпт карта БОЛЬШЕ не подставляется:** сгенерированные портреты — статичные (не атласы), поэтому
 `PORTRAIT_ATLAS_LAYOUT_SPEC` удалён; карта осталась только как справочник для UI/автодетекта offsets.
 Нумерация совпадает со схемой пользователя.
-
 | # | Регион | Размер | Offset (x,y) | Назначение |
 |---|--------|--------|--------------|------------|
 | 1 | main | 96×80 | (0,0) | Главный портрет (голова+плечи), эталон геометрии/палитры; глаза открыты, рот закрыт |
@@ -68,16 +67,13 @@ server/routes/get-portrait.ts
 | 7 | talk neutral | 3× 32×16 | (0,96),(32,96),(64,96) | Разговор **без улыбки**: открытый → полузакрытый → закрытый
 рот |
 | — | unused | 32×32 | (96,80) | Не используется (плоский фон) |
-
 Регионы 3–7 — это 32×16 патчи, которые движок приклеивает поверх main-фрейма (глаза для 3–4, рот для 5–7),
 поэтому глаза/рот в них рисуются в той же позиции/масштабе/палитре, что и на главном портрете (копии 1:1, без зума).
 `blinkingOffset`/`smilingOffset` в `PortraitMetadata` — это **место назначения** патча на main-фрейме
 (куда клеить), а не координаты источника в атласе.
-
 **Фон / colorkey:** весь фон атласа — ровно один плоский цвет **RGB(128,160,128) / #80A080** (шалфейный), opaque.
 Это `COLORKEY` движка (`lt-maker-fork/app/constants.py`) — он становится прозрачным в игре; сервер нормализует фон
 библиотеки к нему (`optimize-portrait-png.ts`, legacy-обёртка `replace-background-color-in-portraits.ts`).
-
 🆕 **Color-key safety (фикс «дыр в теле»):** прежние широкие допуски протекали сквозь лаймовые хайлайты кожи и
 оливковую одежду зеленокожих рас и выедали куски персонажа. Теперь серверный кейинг двухуровневый:
 
@@ -88,9 +84,46 @@ server/routes/get-portrait.ts
 - **matting-деконтаминация каймы**: `a = d(px,bg)/d(F,body)`, `F = (C − (1−a)·bg)/a`;
 - **PROTECT_TOL=20**: не-фоновые пиксели около точного KEY сдвигаются от него, чтобы движковый colorkey/flood не сделал
   дыру.
+  Движок использует `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход в `_key_background`.
+  Края — жёсткие пиксельные ступени, без anti-alias-ореолов.
 
-Движок использует `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход в `_key_background`.
-Края — жёсткие пиксельные ступени, без anti-alias-ореолов.
+### 🆕 Автодетект offsets: content-driven (волна 16)
+
+**Проблема старого детекта:** канонические адреса источников `(96,48)`/`(96,64)` + грубая сетка шага 8 + XOR.
+На реальных атласах это давало мусор: рот уезжал на щёку, блинк притягивало к брови/гогглам (закрытые глаза по XOR
+принципиально не совпадают с открытыми), а шаг 8 не позволял попасть в реальную позицию. Диагностика по таблице
+слотов показала: **рот в реальных атласах живёт в `(96,80)`** (score 0.00…1.03 — точная копия рта main), а не в
+каноническом `(96,64)` (3.1…14.8); точной копии **глаз** не бывает почти никогда (закрытые ≠ открытые, 1.7…5.4),
+но у глазного слота есть **резкий глобальный минимум** (1.7 против 19.1 у соседней позиции).
+**Новый алгоритм (`server/portrait-processing/auto-frame-portrait.ts`):**
+
+```text
+1. Все 32×16-слоты ВНЕ main-кадра (x∈{0,32,64,96}, y∈{0,16,32,48,64,80,96}, кроме внутренних
+и плоских/unused) читаются в Uint32Array; main — отдельно.
+2. Для каждого слота: грубая сетка шага 4 по main (0..64, 0..64) + локальная доводка шагом 1 (±4)
+→ best (ox, oy, score) + runner-up (второй локальный минимум вне окна ±3).
+3. ТОЧНЫЕ КОПИИ (score ≤ EXACT_EPS=2):
+├─ РОТ  = самая нижняя точная копия (oy ≥ 30) — адрес источника не важен;
+└─ ГЛАЗА = точная копия строго над ртом (oy ∈ [mouth−34, mouth−6], |ox−mouth.ox| ≤ 12,
+«чернила» в верхней половине патча) — редкий, но точный случай.
+4. Если точной копии глаз нет — ОСНОВНОЙ ПУТЬ: среди слотов с «тонкой тёмной линией»
+(inkUpper: чернила в верхней половине, высота bbox ≤ 9) ищем в полосе над ртом
+резкий глобальный минимум: score ≤ 14, runner-up ≥ score × 2.5, score ≤ 1.6 × собственный
+глобальный минимум слота. Берём лучший → blinkSource="slot-minimum".
+5. Третий эшелон — кожная маска: тёмная линия патча не участвует в скоринге кожи,
+≥60% её пикселей должны лечь на тёмные пиксели main; tie-break среди почти равных —
+НИЖНИЙ вариант (гасит системное смещение к брови/гогглам) → blinkSource="band-mask".
+6. Фолбэк рта: если точных копий нет — лучший по score слот среди y ≥ 24 (при равенстве —
+нижний), а не «первый канонический» → mouthSource="slot-minimum".
+7. Если ничего не найдено — КАНОНИЧЕСКИЕ (24,24)/(16,40), НЕ нули: нули клеили патчи
+в левый верхний угол кадра → blinkSource/mouthSource="canonical" + notes.
+```
+
+Возврат: `{ blinkingOffset, smilingOffset, blinkSource?, mouthSource?, notes? }`,
+`OffsetSource = "exact-copy" | "slot-minimum" | "band-mask" | "canonical"`.
+Роуты `/portrait-manager/auto-frame` и `/portrait-manager/fill-json` пробрасывают источники; клиент показывает их
+в статус-плашке («source: slot-minimum / exact-copy»). Детект **не бросает** исключение из-за плохой картинки —
+только если размер не 128×112.
 
 ### Конвейер 3: Class icons — лица дженериков (как в движке)
 
@@ -101,19 +134,19 @@ server/routes/get-portrait.ts
 # icons.py (упрощённо)
 image = RESOURCES.portraits.get(unit.portrait_nid)
 if not image:  # Generic class portrait
-    klass = DB.classes.get(unit.klass)
-    image = RESOURCES.icons80.get(klass.icon_nid)
-    image = engine.subsurface(image.image, (klass.icon_index[0] * 80, klass.icon_index[1] * 72, 80, 72))
+klass = DB.classes.get(unit.klass)
+image = RESOURCES.icons80.get(klass.icon_nid)
+image = engine.subsurface(image.image, (klass.icon_index[0] * 80, klass.icon_index[1] * 72, 80, 72))
 ```
 
 Сервер повторяет это в `get-portrait.ts` (ветка `?klass=`):
 
 ```text
 GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
-   1. loadClassIcons(project): classes.json → Map<nid, {icon_nid, icon_index}>; кэш по mtime файла
-   2. findClassIconFile: скан ВСЕХ *.ltproj (запрошенный проект — первым) → resources/icons80/<icon_nid>.png
-   3. Кроп imagescript: (icon_index[0]*80, icon_index[1]*72, 80, 72); единичная иконка ≤80×72 с индексом (0,0) — как есть
-   4. ETag + 304 + no-cache (общая servePng с обычными портретами); не найдено → прозрачный 1×1 (404)
+1. loadClassIcons(project): classes.json → Map<nid, {icon_nid, icon_index}>; кэш по mtime файла
+2. findClassIconFile: скан ВСЕХ *.ltproj (запрошенный проект — первым) → resources/icons80/<icon_nid>.png
+3. Кроп imagescript: (icon_index[0]*80, icon_index[1]*72, 80, 72); единичная иконка ≤80×72 с индексом (0,0) — как есть
+4. ETag + 304 + no-cache (общая servePng с обычными портретами); не найдено → прозрачный 1×1 (404)
 ```
 
 - Именование листов: `Generic_Portrait_<ClassNid>` (`class_import.py`: `icon_nid = 'Generic_Portrait_%s' % nid`).
@@ -138,9 +171,66 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
    возвращался прозрачный квадрат. Пустой слот определяется через `get_bounding_rect()` и заменяется кропом головы
    из главного кадра (`_chibi_from_main`). Масштабирование — **nearest** (`transform_scale`): точные значения
    пикселей сохраняются, COLORKEY остаётся точным, фон прозрачен.
+   `get_portrait`/`get_portrait_from_nid` дополнительно проходят через `_main_view`: атлас → кроп (0,0,96,80);
+   любой другой размер → вся картинка, вписанная nearest'ом в 96×80 (низ-центр) с точным COLORKEY.
 
-`get_portrait`/`get_portrait_from_nid` дополнительно проходят через `_main_view`: атлас → кроп (0,0,96,80);
-любой другой размер → вся картинка, вписанная nearest'ом в 96×80 (низ-центр) с точным COLORKEY.
+### 🆕 Конвейер 4: Fill JSON — метаданные ИЗ КАРТИНКИ (vision-LLM, волна 16)
+
+```text
+Досье (Fields или JSON таб) → кнопка «Fill JSON from image» (Sparkles)
+▼ POST /portrait-manager/fill-json { imageBase64, originalName? }
+server/routes/portrait-manager-fill-json.ts
+1. Валидация payload (32 МБ base64) + структурная валидация PNG (сигнатура/IHDR/IEND) + размер из IHDR
+2. server/ai/gen-portrait-metadata-from-image.ts:
+├─ АТЛАС 128×112: в промпт уходит КАРТА атласа (модель не принимает патчи за других персонажей)
+│  + вторым изображением кроп main-фрейма (0,0,96,80), увеличенный ×4 nearest (лицо читабельнее);
+├─ СТАТИК: один кадр; если > 1024 px по длинной стороне или > 8 МБ — даунскейл ТОЛЬКО для копии
+│  модели (библиотечный файл и originals не трогаются);
+└─ промпт требует ВСЕ поля: species/skinColor/facialExpression — ОБЯЗАТЕЛЬНЫЕ ключи
+(«human» и реальный тон кожи больше не опускаются), offsets модель НЕ угадывает.
+▼ POST http://127.0.0.1:5000/v1/vision/chat/completions (mantella_deepseek/src/vision_chat.py)
+3. Прокси прикрепляет файл(ы) к чату chat.qwen.ai (цепочка стратегий, см. «📡 API Endpoints»),
+ждёт превью вложений, шлёт промпт, валидирует structured output по схеме, 1 ретрай при провале.
+▼ ответ модели → Zod-нормализация (синонимы пола/возраста, чистка «none/n/a», клампы,
+species-синонимы → "human", один коррекционный ретрай с текстом ошибки)
+4. OFFSETS считает СЕРВЕР: auto-frame-portrait.ts (content-driven, см. выше);
+при провале детекта — КАНОНИЧЕСКИЕ (24,24)/(16,40) + warning (НЕ нули);
+статик → [0,0] + staticPortrait=true.
+▼ ответ { success, metadata (ПОЛНЫЙ), filled[], atlas, staticPortrait, width, height, imageCount,
+blinkingOffset, smilingOffset, offsetsSource: "auto-frame"|"fallback"|"static", note (с числами), warnings[] }
+Клиент: metaToForm → форма + formToFullMeta → JSON-таб; offsets сервера ПРИМЕНЯЮТСЯ
+(не «залипают»); плашка показывает числа и источник; JSON-таб открывается сам.
+```
+
+Ничего не сохраняется: Fill JSON — это «заполни форму», решение принимает человек (Save — отдельно).
+Требования к прокси: модель **qwen**, авто-режим включён, браузер авторизован в chat.qwen.ai.
+
+### 🆕 Конвейер 5: бэкапилл новых полей для УЖЕ созданных портретов (волна 16)
+
+`server/portrait-processing/backfill-portrait-metadata.ts` добирает `facialExpression` / `skinColor` /
+не-человеческий `species` для записей, созданных до волны 16:
+
+```text
+БИБЛИОТЕКА (all-portrait-options + оверлей):
+• цели = записи без species ИЛИ без facialExpression, вне маркера done;
+• species пусто/"human"-синоним → детерминированно "human" (без LLM);
+• facialExpression / skinColor / не-человеческий species — пакетным LLM-вызовом
+ИЗ СУЩЕСТВУЮЩЕГО ОПИСАНИЯ портрета (vibe/clothing/traits/headgear…), chunks по 20,
+temperature 0.2, model "fast" (generateStructuredData, схема { items[] });
+• запись: upsertPortraitInLibrary + savePortraitMetadataToCheckpoint + пересчёт
+детерминированного эмбеддинга (текст меняется только там, где дописались новые строки;
+species="human" строку не добавляет → старые векторы людей не инвалидируются);
+• прогресс-маркер data/portrait-checkpoints/portrait-metadata-backfill.json (version 2, done[]) —
+повторный запуск обрабатывает только незаполненные имена.
+ИГРЫ (db/games, персонажи с appearanceDossier):
+• species ← dossier.race || "human"; facialExpression ← read из dossier.expression
+(часть после «—»); skinColor ← первый тон dossier.skin; insertGame только при изменениях.
+ЗАПУСК:
+• автоматически: scheduleMetadataBackfill() из GET /portrait-manager/list — один раз на процесс,
+fire-and-forget через 5 с после ответа (не блокирует список);
+• вручную: POST /portrait-manager/backfill-metadata или deno task portraits:backfill-metadata.
+```
+
 ---
 
 ## 🆕 Статичные портреты: правило «не 128×112», bake 96×80 и originals только для статиков
@@ -151,7 +241,6 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
 анимации рта. `blinkingOffset`/`smilingOffset` у статика принудительно `[0,0]`; в метаданных появляется
 `staticPortrait: true` — флаг **выводится сервером из реального размера файла** (IHDR) на `list`/`add`/`update`,
 клиент его не задаёт и не редактирует.
-
 🆕 **Политика `originals/`:**
 
 - **Атлас 128×112** проходит lossless as-is: размер и пиксели не меняются, библиотечный файл сам является
@@ -182,31 +271,30 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
 
 ```text
 АТЛАС 128×112:
-  1. анализ пикселей и минимальное представление (indexed / gray / RGB / RGBA);
-  2. адаптивная фильтрация строк + zlib;
-  3. сборка PNG вручную (IHDR/PLTE/tRNS/IDAT/IEND + CRC32), метаданные отбрасываются;
-  4. если перекод не выигрывает — возвращаются исходные байты;
-  5. размер и пиксели не меняются; отдельный original НЕ пишется, legacy-original снимается.
-
+1. анализ пикселей и минимальное представление (indexed / gray / RGB / RGBA);
+2. адаптивная фильтрация строк + zlib;
+3. сборка PNG вручную (IHDR/PLTE/tRNS/IDAT/IEND + CRC32), метаданные отбрасываются;
+4. если перекод не выигрывает — возвращаются исходные байты;
+5. размер и пиксели не меняются; отдельный original НЕ пишется, legacy-original снимается.
 СТАТИК (любой размер ≠128×112) → БАЙК ИГРОВОГО КАДРА 96×80:
-  1. двухуровневый кейинг фона:
-     • затравка от краёв, seedTol 6…16;
-     • плавный рост шаг ≤5 / глобально ≤45;
-     • барьер по яркости тёмного контура;
-     • sanity: >92% съедено или ink-bbox <18% → строгий повтор;
-  2. matting-деконтаминация каймы;
-  3. снятие водяного знака (мелкие изолированные острова в правом нижнем углу);
-  4. кроп:
-     • GRID — арт заполняет кадр: 6:5 от верха (для 4:3-исходника из генерации — полный кадр по высоте)
-       + подрезка пустых нижних строк;
-     • FIT — legacy-картинка с полями: ink-bbox;
-  5. area-average в premultiplied → un-premultiply → жёсткий порог a ≥ 0.5;
-  6. вписывание только вниз, якорь НИЗ-ЦЕНТР; финальное прижатие арта к нижней границе кадра;
-  7. palette-snap к палитре исходника (≤256), снап в цвет фона запрещён;
-  8. фон кадра = точный движковый #80A080 независимо от цвета ключа исходника;
-  9. protect-сдвиг не-фоновых пикселей от KEY;
-  10. минимальное PNG-представление + adaptive filters + zlib;
-  11. нетронутый аплоад → originals/<name>.png (перезаписывается только при новой картинке).
+1. двухуровневый кейинг фона:
+• затравка от краёв, seedTol 6…16;
+• плавный рост шаг ≤5 / глобально ≤45;
+• барьер по яркости тёмного контура;
+• sanity: >92% съедено или ink-bbox <18% → строгий повтор;
+2. matting-деконтаминация каймы;
+3. снятие водяного знака (мелкие изолированные острова в правом нижнем углу);
+4. кроп:
+• GRID — арт заполняет кадр: 6:5 от верха (для 4:3-исходника из генерации — полный кадр по высоте)
++ подрезка пустых нижних строк;
+• FIT — legacy-картинка с полями: ink-bbox;
+5. area-average в premultiplied → un-premultiply → жёсткий порог a ≥ 0.5;
+6. вписывание только вниз, якорь НИЗ-ЦЕНТР; финальное прижатие арта к нижней границе кадра;
+7. palette-snap к палитре исходника (≤256), снап в цвет фона запрещён;
+8. фон кадра = точный движковый #80A080 независимо от цвета ключа исходника;
+9. protect-сдвиг не-фоновых пикселей от KEY;
+10. минимальное PNG-представление + adaptive filters + zlib;
+11. нетронутый аплоад → originals/<name>.png (перезаписывается только при новой картинке).
 ```
 
 Для пиксель-арта lossless-перекод атласов обычно даёт **−70…90% веса без изменения пикселей**.
@@ -238,18 +326,18 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
 атлас 128×112          → сквозной путь, ноль операций;
 готовый кадр 96×80     → используется как игровой кадр;
 legacy-статик (иной размер) → одноразово (_normalize_done):
-  • обрезка пустых полей по ink-bbox (грубый скан с шагом ≤16k проб);
-  • вписывание в 96×80 ТОЛЬКО вниз, smoothscale (усреднение площадей), якорь низ-центр;
-  • 🆕 фон → точный COLORKEY flood-fill от краёв (BG_TOL=14) + 1 проход каймы (HALO_TOL=26)
-    + protect-проход (PROTECT_TOL=18): не-ключевые пиксели около COLORKEY сдвигаются от него;
-  • mini/чиби 32×32 — ОТДЕЛЬНЫЙ пайплайн через alpha: colorkey → прозрачность, smoothscale по alpha,
-    наложение ЖЁСТКИМ ПОРОГОМ alpha ≥ 128 на канву COLORKEY (полутонов не бывает → ореол невозможен,
-    закрытые карманы фона чистые); мини создаётся БЕЗ colorkey, чтобы второй blit (96,16) полностью
-    перезаписывал регион (иначе строки 16..31 смешивали два наложения);
-  • blink/mouth-слоты = ТОЧНЫЕ КОПИИ пикселей main в местах назначения offsets → моргание/разговор
-    становятся визуально пустыми операциями при любых offsets;
-  • ЛЮБАЯ ошибка → аварийный fallback (nearest scale + обычные blit + глобальный snap фона),
-    портрет никогда не остаётся пустым; повторных попыток на кадрах нет.
+• обрезка пустых полей по ink-bbox (грубый скан с шагом ≤16k проб);
+• вписывание в 96×80 ТОЛЬКО вниз, smoothscale (усреднение площадей), якорь низ-центр;
+• 🆕 фон → точный COLORKEY flood-fill от краёв (BG_TOL=14) + 1 проход каймы (HALO_TOL=26)
++ protect-проход (PROTECT_TOL=18): не-ключевые пиксели около COLORKEY сдвигаются от него;
+• mini/чиби 32×32 — ОТДЕЛЬНЫЙ пайплайн через alpha: colorkey → прозрачность, smoothscale по alpha,
+наложение ЖЁСТКИМ ПОРОГОМ alpha ≥ 128 на канву COLORKEY (полутонов не бывает → ореол невозможен,
+закрытые карманы фона чистые); мини создаётся БЕЗ colorkey, чтобы второй blit (96,16) полностью
+перезаписывал регион (иначе строки 16..31 смешивали два наложения);
+• blink/mouth-слоты = ТОЧНЫЕ КОПИИ пикселей main в местах назначения offsets → моргание/разговор
+становятся визуально пустыми операциями при любых offsets;
+• ЛЮБАЯ ошибка → аварийный fallback (nearest scale + обычные blit + глобальный snap фона),
+портрет никогда не остаётся пустым; повторных попыток на кадрах нет.
 Файл на диске и формат portraits.json не меняются.
 ```
 
@@ -293,5 +381,3 @@ legacy-статик (иной размер) → одноразово (_normalize
   `portraits.json`; недостающее восстанавливается из библиотека → `originals/` → другой проект; PNG-сироты
   (файл есть, строки нет — движок такой файл не видит) регистрируются; `units.json` нечитаем (шаблон
   `default.ltproj`) → это note, а не error, и манифест/PNG всё равно проверяются. Запись атомарная (tmp+rename).
-
----

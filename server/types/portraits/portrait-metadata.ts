@@ -23,10 +23,16 @@ export const PortraitMetadataSchema = z.object({
   facialHair: z.string().optional(),
   accessories: z.string().optional().describe("e.g. eye wear, jewelry, etc."),
   species: z.string().optional().describe(
-    "Non-human species/race: orc, goblin, elf, dwarf, lizardman, dragon, demon, etc. Omit for humans."
+    "Race of the character. Vision Fill JSON and the metadata backfill ALWAYS write it: 'human' for humans, otherwise the non-human race (orc, goblin, elf, dwarf, lizardman, dragon, demon, etc.). Legacy records may omit it — readers treat omission as 'human'."
   ),
   skinColor: z.string().optional().describe(
-    "Notable non-human skin color, e.g. green, blue, grey. Omit for normal human skin tones."
+    "Visible skin tone in 1-3 words ('fair', 'tan', 'olive', 'green', 'ashen grey'). Vision Fill JSON always writes it; legacy records may omit it."
+  ),
+  // 🆕 Что делает лицо: брови/рот/read в 2-6 словах ('stern frown', 'faint confident
+  // smirk', 'wide battle grin'). Заполняется vision Fill JSON и бэкапиллом
+  // метаданных (из описания портрета / из appearanceDossier персонажа).
+  facialExpression: z.string().optional().describe(
+    "What the face is doing: brows/mouth/read in 2-6 words, e.g. 'stern frown', 'faint confident smirk', 'wide battle grin'. Not the eye shape — eyes are locked by the art canon."
   ),
   distinctiveFeatures: z.string().optional().describe(
     "Prominent non-human traits, e.g. tusks, pointed ears, horns, scales, fangs."

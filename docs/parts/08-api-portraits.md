@@ -71,15 +71,54 @@ Bretonnia / Skaven / Old World → Fantasy; sigmarite / stormcast → AoS; и т
   предметы вырезаются (`stripPropPhrases`), размерный эпитет снимается при конфликте с биологией вида,
   осиротевшая запятая перед точкой убирается. Идемпотентно, без LLM; `promptHash` не меняется.
 
+### 🆕 Vision-чат прокси: `/v1/vision/chat/completions` (волна 16)
+
+Отдельный эндпоинт на импортированном Flask app (`mantella_deepseek/src/vision_chat.py`, регистрируется в
+`main.py` импортом модуля — как `image_gen.py`). Обычный `/v1/chat/completions` картинки **не умеет**
+(prompt_builder схлопывает content-парты в текст), поэтому vision живёт отдельно и ничего не ломает в
+текстовом чате и генерации изображений.
+
+```text
+POST /v1/vision/chat/completions
+{ model?, system?, prompt?, images: [dataUrl | {name, dataUrl}], response_format? }
+или OpenAI messages с content-партами type=image_url
+▼ проверки: auto_mode ON (409 auto_mode_off), browser ready + авторизован (503),
+модель-селектор GUI = qwen (409 wrong_model), чат не занят (409 busy),
+картинки ≤4 и ≤16 МБ каждая (400)
+▼ прикрепление к чату chat.qwen.ai, ПО ОДНОМУ файлу, цепочка стратегий:
+1. clipboard-paste (JS)  — ClipboardEvent('paste') c DataTransfer(File)
+2. drag-drop (JS)        — DragEvent dragenter/dragover/drop c тем же File
+3. clipboard-paste (OS)  — PowerShell WinForms Clipboard::SetImage + Ctrl+V
+4. menu-plus-upload      — «+» (div.mode-select-open) → «Загрузить вложение»
+5. input[type=file]      — прямой set_input_files (последний шанс)
+▼ верификация после КАЖДОГО файла: счётчик вложений (div.vision-item-container /
+img.vision-item-image) + имя из alt/title/aria-label + «загрузка ещё идёт»;
+хвосты прошлой попытки снимаются кнопкой «Удалить файл» ДО начала;
+если файл с таким именем уже прикреплён — повтор не добавляется
+▼ отправка промпта штатным manager._send_once + валидация structured output
+по схеме клиента (json_schema/json_object) + 1 ретрай с повторным прикреплением
+▼ ответ OpenAI-совместимый chat.completion; картинки НЕ логируются никогда
+Ошибки: 400 no_images/invalid_image · 409 auto_mode_off/wrong_model/busy ·
+429 quota_exhausted · 502 invalid_structured_output · 503 browser_not_ready/
+browser_automation_failed (в т.ч. «изображение не прикрепилось»)
+GET /v1/vision/chat/completions — probe: { ready, vision_model, auto_mode, max_images,
+max_image_mb, attach_strategies, attach_verify, hint }
+```
+
+Потребитель: `server/ai/gen-portrait-metadata-from-image.ts` (Fill JSON). Требования: модель **qwen**,
+авто-режим включён, браузер авторизован в chat.qwen.ai.
+
 ### Portrait Manager
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` + `addedAt`. Мержит checkpoint + TS-источник + 🆕 runtime-оверлей; 🆕 `staticPortrait` выводится из IHDR файла |
+| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` + `addedAt`. Мержит checkpoint + TS-источник + 🆕 runtime-оверлей; 🆕 `staticPortrait` выводится из IHDR файла; 🆕 **планирует бэкапилл** новых полей (`scheduleMetadataBackfill`, один раз на процесс, fire-and-forget через 5 с) |
 | `POST` | `/portrait-manager/add` | Добавление: `{ metadata: PortraitMetadata, imageBase64 }` — валидация Zod + 🆕 структурная валидация PNG; 🆕 статик: bake 96×80 + оригинал → `originals/`; атлас 128×112: lossless as-is, отдельный оригинал не создаётся; эмбеддинг, запись в 4 места (assets + vectors + checkpoint + 🆕 runtime-оверлей); 🆕 TS-источник обновляется автоэкспортом (дебаунс ~800 мс, watcher не рестартит сервер thanks to `--watch-exclude`); 🆕 sync PNG+offsets в *.ltproj через `sync-portrait-to-projects` |
 | `POST` | `/portrait-manager/update` | 🆕 Редактирование: `{ originalName, metadata, imageBase64?, rename? }` — картинка опциональна; 🆕 `rename:true` + отличающееся `metadata.originalName` = переименование сквозь библиотеку/векторы/все *.ltproj (без флага — 400 с пояснением); 🆕 без картинки статик re-bake из `originals/`, атлас игнорирует/снимает legacy-original; эмбеддинг переиспользуется при неизменном тексте; 🆕 оверлей + sync в проекты при изменении картинки/rename |
 | `POST` | `/portrait-manager/delete` | Удаление: `{ originalName }` — 🆕 оверлей `deleted[]` + PNG + original статика из `originals/` (если был) + векторы (data/ + seed-data/) + checkpoint; автоэкспорт TS через дебаунс; копии в *.ltproj **не трогаются** |
-| `POST` | `/portrait-manager/auto-frame` | 🆕 Автодетект: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset }` для атласов 128×112; blink-источник (96,48), рот-источник (96,64) + fallback (96,80) если (96,64) пустой/однородный; 🆕 статик → 400 «offsets не нужны» |
+| `POST` | `/portrait-manager/auto-frame` | 🆕 Автодетект: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset, 🆕 blinkSource, mouthSource, notes }` для атласов 128×112. 🆕 **Волна 16:** content-driven (точные копии слотов вне main → рот = нижняя копия; глаза = точная копия над ртом ИЛИ резкий глобальный минимум глазного слота в полосе над ртом ИЛИ кожная маска с tie-break вниз; фолбэк — канонические (24,24)/(16,40), НЕ нули); `OffsetSource = exact-copy\|slot-minimum\|band-mask\|canonical`; 🆕 статик → 400 «offsets не нужны» |
+| `POST` | `/portrait-manager/fill-json` | 🆕 **Fill JSON (волна 16):** `{ imageBase64, originalName? }` → vision-LLM через прокси `/v1/vision/chat/completions` → ПОЛНЫЙ JSON метаданных. Модель возвращает **все** поля: species (`"human"` для людей — больше не опускается), skinColor (реальный тон), 🆕 facialExpression, + обязательные gender/age/hairColor/eyeColor/vibe/clothing и опциональные extras; offsets модель НЕ угадывает — их считает сервер (auto-frame, фолбэк канон). Ответ: `{ success, metadata, filled[], atlas, staticPortrait, width, height, imageCount, 🆕 blinkingOffset, smilingOffset, offsetsSource: "auto-frame"\|"fallback"\|"static", note (с числами), warnings[] }`. Ничего не сохраняется |
+| `POST` | `/portrait-manager/backfill-metadata` | 🆕 **Бэкапилл (волна 16):** ручной прогон доборa `facialExpression`/`skinColor`/`species` для уже созданных портретов (LLM-батчи из существующего описания, chunks 20, temp 0.2) и персонажей игр (детерминированно из `appearanceDossier`); species пусто → `"human"` без LLM; маркер прогресса `data/portrait-checkpoints/portrait-metadata-backfill.json`; ответ `{ success, portraitsUpdated, vectorsRefreshed, gamesUpdated, charactersUpdated, chunks, remaining }` |
 | `GET` | `/portrait-manager/image?name=X` | 🆕 Сырой PNG без кропа (`no-store`) — Edit-превью полного атласа |
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа**; статик — целиком (сетка/досье) |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell, старт в папке портретов) → `{ canceled, filePath, fileName, base64 }`; `?probe=1` — готовность без диалога; busy → 409; non-Windows → `{ unsupported:true }` |
@@ -130,5 +169,3 @@ Bretonnia / Skaven / Old World → Fantasy; sigmarite / stormcast → AoS; и т
 [get-portrait] 🛡️  Class icon Soldier: cropped 320x72 → 80x72 (from 0,0)
 [get-portrait] ✗ Class icon NOT FOUND: SomeCustomClass
 ```
-
----

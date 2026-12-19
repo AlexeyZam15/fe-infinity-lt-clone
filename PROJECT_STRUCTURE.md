@@ -96,15 +96,15 @@ client/
 │   │   ├── settings-page.tsx                    # Настройки (API keys, тема)
 │   │   ├── portrait-manager-page.tsx            # 🔑 Тонкая обёртка: страница /#/portraits + реэкспорт { PortraitManager } для пикера замены
 │   │   ├── portrait-manager/                    # 🆕 🔑 Менеджер портретов, разнесённый по модулям
-│   │   │   ├── portrait-manager.tsx             # Оркестратор: состояние, фильтры/сортировки, CRUD, selection-режим, editorApi (+ picking), 🆕 локальный currentPortrait (prop — снапшот), 🆕 rename-поток (confirm + rename:true + re-assign в selection), 🆕 quick-edit с карточки (карандаш), 🆕 Save возвращает к сетке
-│   │   │   ├── types.ts                         # PortraitMeta (🆕 staticPortrait?) / PortraitEntry (addedAt, imageMtimeMs) / FormState / DossierEditorApi (+ picking) / PortraitSelectionTarget
-│   │   │   ├── constants.ts                     # EMPTY_FORM, SELECT_CLS/SELECT_SM_CLS, SCROLL_CLS, BACKEND_ORIGIN, VIEW_STORAGE_KEY, AGE_ORDER, VALID_SORTS
-│   │   │   ├── helpers.ts                       # metaToForm / formToMeta / formToFullMeta / describeAppearance / isPngBytes / bytesToBase64 / backendOrigin / loadLibraryPng / formatAddedDate
+│   │   │   ├── portrait-manager.tsx             # Оркестратор: состояние, фильтры/сортировки, CRUD, selection-режим, editorApi (+ picking), 🆕 локальный currentPortrait (prop — снапшот), 🆕 rename-поток (confirm + rename:true + re-assign в selection), 🆕 quick-edit с карточки (карандаш), 🆕 Save возвращает к сетке, 🆕 Fill JSON (vision-LLM), 🆕 offsets сервера применяются (не залипают)
+│   │   │   ├── types.ts                         # PortraitMeta (+ facialExpression) / PortraitEntry (addedAt, imageMtimeMs) / FormState (+ facialExpression) / DossierEditorApi (+ picking, fillJson, fillingJson, jsonFillToken/Note) / FillJsonResponse (+ offsetsSource) / AutoFrameResponse (+ blinkSource/mouthSource/notes) / OffsetSource
+│   │   │   ├── constants.ts                     # EMPTY_FORM (+ facialExpression), SELECT_CLS/SELECT_SM_CLS, SCROLL_CLS, BACKEND_ORIGIN, VIEW_STORAGE_KEY, AGE_ORDER, VALID_SORTS
+│   │   │   ├── helpers.ts                       # metaToForm / formToMeta / formToFullMeta / describeAppearance / isPngBytes / bytesToBase64 / backendOrigin / loadLibraryPng / formatAddedDate / 🆕 speciesKey/speciesLabel (канонический ключ вида для фильтра)
 │   │   │   ├── optimize-portrait-png.ts         # 🆕 🔑 Подготовка PNG К ЗАГРУЗКЕ: passthrough — IHDR-размеры без декодирования, лимит 24 МБ, ИСХОДНЫЕ байты (canvas и ресайз удалены полностью); 🆕 note в трёх ветках: атлас 128×112 = lossless as-is, отдельный original не нужен / уже кадр 96×80 / статик → сервер запечёт кадр 96×80, оригинал статика в originals/; экспорт FRAME_W/FRAME_H
 │   │   │   └── components/
 │   │   │       ├── portrait-card.tsx            # Карточка сетки (+ ✓ quick assign в selection-режиме, current-подсветка, 🆕 static-чип, 🆕 justAssigned-кольцо/чип «assigned ✓», 🆕 карандаш Edit по ховеру слева от корзины)
-│   │   │       ├── portrait-dossier.tsx         # 🔑 Досье = форма: просмотр / Edit / New, табы Fields/JSON, drop/click PNG, picking-спиннер, 🆕 originalName редактируемо (rename), 🆕 static-панель вместо offsets/AtlasMap, 🆕 прилипнутый футер кнопок (вне скролла), 🆕 dimsNote: атлас as-is без separate original / новый файл → будет запечён / готовый кадр 96×80 / статик → re-bake из originals/
-│   │   │       ├── atlas-map.tsx                # 🆕 Схема атласа 128×112: регионы 1–7 + offsets-назначения (+ сырой атлас целиком в edit/new); 🆕 static-режим: картинка целиком + бейдж W×H + пояснение
+│   │   │       ├── portrait-dossier.tsx         # 🔑 Досье = форма: просмотр / Edit / New, табы Fields/JSON, drop/click PNG, picking-спиннер, 🆕 originalName редактируемо (rename), 🆕 static-панель вместо offsets/AtlasMap, 🆕 прилипнутый футер кнопок (вне скролла), 🆕 dimsNote: атлас as-is без separate original / новый файл → будет запечён / готовый кадр 96×80 / статик → re-bake из originals/, 🆕 Fill JSON от картинки, 🆕 facialExpression в Features
+│   │   │       ├── atlas-map.tsx                # 🆕 Схема атласа 128×112 **упрощена**: только main-контур + ДВЕ рамки-назначения eyes/mouth (offsets) + легенда с координатами; все регионы 1–7 / номера / подписи убраны. Для статика — картинка целиком + бейдж W×H + пояснение
 │   │   │       └── rows.tsx                     # DetailRow / EditRow / StatusChip
 │   │   └── game-detail-page/
 │   │       ├── GameDetailPage.tsx               # Страница деталей: Story Overview + WorldLorePanel + Actions + Characters
@@ -166,7 +166,7 @@ client/
 | `CharacterDetailModal.tsx` | 🆕 **Только сгенерированная информация** (без данных портретов): все поля `characterIdea` + `unitData` (tags, stat_cap_modifiers, faction name/desc, class max_level/promotes_from). Перевод лора (`characterIdea_translated`) основным текстом, английский под спойлером «Original (English)». Секция **Appearance (AI)** — 🆕 **снапшот последнего случайного ролла v20.3** (14 плотных полей + Palette-свотчи; подписи `Eye setting (eyes locked dark)` и `Headwear`, 🆕 `Expression (character-fit block)`), с пояснением: характер и лор каноничны, жёстко соблюдаются только явные указания внешности из лора; кадр только бюст, глаза залочены, 🆕 EXPRESSION-блок подбирается **под характер персонажа**, а не выпадает кубиком. 🆕 Portrait prompt **скрыт спойлером** («Portrait prompt (EN — v20.3 blocks, N chars)», `whitespace-pre-wrap` + `max-h-64`), кнопки **Copy prompt** (🆕 копирует блочный EN-канон v20.3: плоский фронтальный свет, залоченные тёмные круги-глаза, EXPRESSION-блок из библиотеки со STRICTLY FORBIDDEN, бюст-онли 4:3 1K, строго 14 muted CRT цветов, плоский шалфейный фон #80A080) + **Generate portrait** (POST /portrait-manager/generate → прокси :5000 → Qwen, 4:3 1K; превью + **Save & assign** = add+assign+живое обновление; при открытии карточки превью/спиннер **восстанавливаются** через GET generate-result) + 🆕 **Re-pick expression** (иконка `Smile`, между Generate portrait и Re-roll look; свой спиннер `expressionBusy`; LLM выбирает один из 8 залоченных блоков по personality/role/backstory, меняются **только** `expression` и `portraitPrompt`, остальные 13 полей байт-в-байт; под кнопками изумрудная строка «Expression cast for this character: …» с reason от модели) + 🆕 **Re-roll look** (иконка `Dices`, `force:true` — новый случайный облик; характер/лор не меняются, раса sticky, видовая анатомия франшизная из общего канона; предметов/оружия в кадре не будет никогда). 🆕 Спойлер «Species canon» и кнопка «Generate species» **удалены**. 🆕 При смене `portraitPrompt` (новый ролл **или новое выражение**) превью сбрасывается и ставится `stale`; поллинг корректно обрабатывает `status:"idle"`. 🆕 Если кэш-превью сделано по прежнему промпту (`stale: true`) — янтарная подсказка «Generate portrait». 🆕 Блок превью поясняет: Save печёт кадр 96×80 (crop → area-average → palette-snap, фон #80A080), оригинал статика остаётся в `originals/`. 🆕 Метаданные сохраняемого портрета: `eyeColor: "dark"` (залочено v20.3), `headgear: d.accessories` (только головной убор), `accessories` не пишется. Ховер-оверлей «Replace portrait» → `PortraitPickerDialog` |
 | `PortraitPickerDialog.tsx` | 🆕 Пикер замены = сам менеджер портретов в диалоге (`embedded` + `selection`): баннер «Replacing portrait for X», ✓ quick assign на карточке, «Use this portrait» в досье, подсветка current; монтируется только при открытии (свежий список) |
 | `UnitDetailModal.tsx` | Дженерик/юнит без профиля: класс-инфо, фракция главы, ×N, уровни, главы, предметы, AI; статы реальные (UnitData) или классовые (с пометкой auto-level) |
-| `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap или static-панель, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (🆕 имя редактируемо = rename, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). 🆕 **Карандаш на карточке** (по ховеру, слева от корзины) открывает досье сразу в режиме Edit. 🆕 **Save changes / Rename & save возвращают к сетке** всех портретов. 🆕 **Футер кнопок прилипнут** снизу (DialogContent = flex-колонка: скролл-область + фиксированный футер). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields (🆕 имя применяется как есть), автодетект offsets (`/auto-frame`, только 128×112), валидация. 🆕 Строка размеров превью (`dimsNote`) различает: атлас (as-is, без separate original) / новый файл (→ будет запечён в 96×80) / готовый кадр 96×80 (то, что рисует игра) / legacy-статик (re-bake при Save из originals/) |
+| `portrait-manager/*` | 🆕 🔑 Полноценный менеджер библиотеки: фильтры (gender/age/species/issues-only), сортировки (name A–Z/Z–A, gender, age, species, **newest/oldest first**), поиск, сохранение вида в `localStorage`. **Досье = форма**: клик по карточке → просмотр (крупный рендер, AtlasMap или static-панель, appearance text, Identity/Features/Presentation, табы Fields/JSON, Copy JSON / Use as template / Delete, навигация ←/→); кнопка **Edit** превращает досье в форму (🆕 имя редактируемо = rename, картинка опциональна); **Add portrait** — то же досье в режиме new (PNG обязателен). 🆕 **Карандаш на карточке** (по ховеру, слева от корзины) открывает досье сразу в режиме Edit. 🆕 **Save changes / Rename & save возвращают к сетке** всех портретов. 🆕 **Футер кнопок прилипнут** снизу (DialogContent = flex-колонка: скролл-область + фиксированный футер). Drop/click PNG открывает **нативный OS-диалог в папке портретов**, paste JSON → Apply to fields (🆕 имя применяется как есть), автодетект offsets (`/auto-frame`, только 128×112), валидация. 🆕 Строка размеров превью (`dimsNote`) различает: атлас (as-is, без separate original) / новый файл (→ будет запечён в 96×80) / готовый кадр 96×80 (то, что рисует игра) / legacy-статик (re-bake при Save из originals/). 🆕 **Fill JSON from image** — уже загруженная картинка + промпт уходят в vision-LLM через `/v1/vision/chat/completions`; модель возвращает **ВСЕ** поля (включая species "human" для людей, skinColor, facialExpression); offsets считает сервер (auto-frame с fallback на канон); offsets источника сервера **применяются всегда** — прежний `keepOffsets` оставался только при fallback/static, поэтому библиотечные дефолты больше не «залипают». 🆕 Плашка после Fill JSON показывает `offsetsSource` (auto-frame / fallback / static) и сами координаты |
 | `portrait-file-picker.ts` | 🆕 🔑 Цепочка выбора PNG: Electron IPC `dialog:open-portrait` → серверный OS-диалог (`POST /portrait-manager/pick-file`, тёплый PowerShell) → FS API / скрытый input. `probeServerPortraitPicker()` при монтировании менеджера; ошибки **не глотаются** (бросаются в status-alert); таймаут 3 мин; hidden-input не висит при потере user activation |
 | `unit-display.ts` | Общие хелперы: `prettifyNid`, `STAT_KEYS`, `getUsableWeaponRanks`, `inferRace` (🆕 только из текстов лора — `portraitMetadata.species` НЕ используется), `isObstacleKlass`, `classPortraitUrl`/`unitPortraitUrl`, `getApiBase` (file:// → localhost:8000), `levelRangeLabel`, `chapterLabel`, `tierLabel`, `teamLabel` |
 | `portrait-image.tsx` | Обёртка `<img>` с fallback на `<User />`; URL портрета содержит `?v=sessionVersion` для cache-bust, но дополнительно подхватывает DOM-bump от шины живого обновления. 🆕 `object-contain` для кадров, не равных 96×80 / 80×72 (legacy-статичные портреты любого размера), `object-cover` для стандартных |
@@ -209,18 +209,19 @@ World & Lore  [Universe: Warhammer 40,000]  [Pre-prologue badge]   ⌄ (клик
 server/
 ├── main.ts                                 # Точка входа, старт HTTP-сервера
 ├── server.ts                               # Роутер
-├── deno.json                               # Tasks: server (--watch --watch-exclude=portrait-processing/all-portrait-options.ts) + 🆕 portraits:export-ts + portraits:sync-projects
+├── deno.json                               # Tasks: server (--watch --watch-exclude=portrait-processing/all-portrait-options.ts) + 🆕 portraits:export-ts + portraits:sync-projects + portraits:backfill-metadata
 ├── create-next-chapter.ts                  # 🔑 Пайплайн главы: per-call LLM-кэш → gen → 🎲 ролл внешности (+ общий канон расы, 🆕 + UNIVERSE CANON из worldSummary.universe) → pending-кэш → перевод событий + лора → запись → БД → runGame
 ├── run-game.ts                             # Запуск движка (fire-and-forget; Windows: electron\python_embed\python.exe + run_with_embedded_python.py)
 ├── run-editor.ts                           # Запуск LT Maker (fire-and-forget; тот же embedded Python + run_editor_with_embedded_python.py)
 ├── _logs/ltproj/0.log                      # Структурированные логи (JSON)
 │
 ├── routes/
-│   ├── index.ts                            # Главный роутер (+ /game-roster, /portrait-manager/*, /appearance-dossier, /portrait-library-version, 🆕 /portrait-manager/generate + /generate-result)
+│   ├── index.ts                            # Главный роутер (+ /game-roster, /portrait-manager/*, /appearance-dossier, /portrait-library-version, 🆕 /portrait-manager/generate + /generate-result + 🆕 /portrait-manager/fill-json + 🆕 /portrait-manager/backfill-metadata)
 │   ├── create-game.ts                      # POST /create-game (+ 🆕 universe), POST /resume-game (+ checkpoint'ы, прогресс, ошибки, 🆕 lazy-бэкфилл universe)
 │   ├── get-portrait.ts                     # 🔑 GET /portraits/:name?unitNid=X (🆕 кроп ТОЛЬКО атласа 128×112 → 96×80; статик отдаётся целиком — в библиотеке это готовый кадр 96×80) + ?klass=X (class icons 80×72 из icons80)
 │   ├── get-game-roster.ts                  # 🆕 GET /game-roster?directory=X — units.json + classes.json + индекс метаданных портретов
 │   ├── portrait-manager.ts                 # 🆕 🔑 Portrait Manager: list / add / update (🆕 + rename) / delete (+ originals cleanup) / auto-frame / image / assign; мутации через portrait-library-store + sync-portrait-to-projects; 🆕 optimize-portrait-png (bake 96×80 для статиков) на add/update; originals только для статиков
+│   ├── portrait-manager-fill-json.ts       # 🆕 🔑 POST /portrait-manager/fill-json: уже загруженная картинка + промпт → vision-LLM через `/v1/vision/chat/completions` → полный JSON метаданных (species, skinColor, facialExpression, extras); offsets считает сервер по пикселям (auto-frame с fallback на canonical (24,24)/(16,40)); ответ несёт `blinkingOffset/smilingOffset` на верхнем уровне + `offsetsSource` ("auto-frame" | "fallback" | "static") и `note` с координатами
 │   ├── portrait-manager-generate.ts        # 🆕 🔑 POST /portrait-manager/generate {gameNid,unitNid,reroll?} + GET /portrait-manager/generate-result: промпт строится СЕРВЕРОМ (без LLM и без доверия клиенту, 🆕 **блочный v20.3**) → прокси :5000 /v1/images/generations (Qwen) → PNG; 🆕 size **1024x768** (4:3 1K, прокси игнорирует — аспект задаёт промпт); 🆕 reroll:true = сначала новый случайный ролл внешности (с учётом UNIVERSE CANON), потом картинка; refreshDossierSnapshot ДО хэширования (🆕 также нормализует expression/summary); 🆕 кэш (память + data/generated-portraits/) с promptHash + дедуп запущенных job; 🆕 GET отдаёт stale/idle если канон промпта сменился
 │   ├── appearance-dossier.ts               # 🆕 POST /appearance-dossier — 🎲 случайный ролл внешности / отдача снапшота: force|reroll = новый ролл с нуля (прошлое досье игнорируется, имя расы sticky, 🆕 вселенная из игры), 🆕 forceRace = новый канон анатомии расы (франшизный) + применение ко ВСЕМ её персонажам (speciesUpdated), 🆕 pickExpression = LLM выбирает ТОЛЬКО выражение под характер (expressionKey/expressionReason в ответе), смена языка = только перевод; refreshDossierSnapshot + пересборка блочного промпта v20.3, insertGame только при изменениях; 🆕 устаревший/legacy канон расы перегенерируется САМ и применяется ко всей расе; 🆕 ответ включает universe
 │   ├── portrait-library-version.ts         # 🆕 GET /portrait-library-version — версия библиотеки портретов (для живого polling)
@@ -242,6 +243,7 @@ server/
 │   ├── gen-chapter-idea.ts                 # 🔑 ChapterIdea: chapterPrompt + feedback + displayTranslation + 🆕 conceptBeats/battleBeats/castOverrides/campaignStageIndexes/policies + 🆕 UNIVERSE CANON scope=chapter + валидаторы + reconciliation
 │   ├── gen-chapter.ts                        # Реэкспорт gen-chapter/gen-chapter.ts
 │   ├── gen-and-save-title-image.ts         # Генерация обложки
+│   ├── gen-portrait-metadata-from-image.ts # 🆕 🔑 Vision Fill JSON: картинка + промпт → прокси `/v1/vision/chat/completions` → полный JSON метаданных. Для атласа 128×112 отправляет и карту, и ×4-кроп main-фрейма (модели легче читать лицо). Требует species/skinColor/facialExpression ОБЯЗАТЕЛЬНЫМИ ключами ("human" для людей — больше не опускается). Один коррекционный ретрай при провале валидации. Offsets НЕ угадывает — их считает сервер
 │   ├── 🆕 universe-canon.ts                # 🆕 🔑 Канон франшизы: UNIVERSE_CANONS[] (14 сеттингов), detectUniverse/resolveUniverse, universeCanonBlock(scope), universeLabel; чистый модуль (без IO, без LLM)
 │   ├── 🆕 portrait-expression-library.ts   # 🆕 🔑 EXPRESSION-блоки v20.3 (🆕 8 шт.: +PROUD_CONTEMPT/NERVOUS_FEAR; у блока +bestFor и +shortNoTusks), 🆕 expressionMenu() для выбора моделью, 🆕 expressionPoolFor = все 8 для любой расы + preferredExpressionPoolFor (взвешенный fallback), 🆕 expressionFieldFor(key, hasTusks) — видовой read, raceFamilyOf, renderExpressionBlock (mouth-aware клыки; 🆕 форму носа блок НЕ диктует), 🆕 hasPermanentTusks (гоблиноид НЕ наследует бивни орка, понимает «no tusks»/«tuskless»), alignBuildToSpecies, skin/eye-хелперы; чистый модуль
 │   ├── build-portrait-prompt.ts            # 🆕 🔑 Детерминированная сборка portraitPrompt БЕЗ LLM, 🆕 **БЛОЧНЫЙ канон v20.3** (8 блоков: OPENING/LIGHTING/EYES/EXPRESSION/Subject/SKIN TONE/DETAILS/RENDERING через пустую строку): плоский фронтальный свет (mood всегда из выражения, не из теней), залоченные тёмные круги-глаза (EYES_HEAD/TAIL с STRICTLY FORBIDDEN на все запрещённые формы), EXPRESSION из библиотеки (блки+рот+челюсть+narrative+🆕 mouth-aware клыки ПЕРЕД STRICTLY FORBIDDEN), NOTHING BUT THE BUST в RENDERING_TAIL; палитра-флавор из истории (только доб muted тонов, свет больше не зависит от бакета); hex-движок 6–8 записей + near-black + ivory при клыках; отталкивание тонов от #80A080 на 46; фон-ключ **#80A080 (128,160,128) напрямую**; clean-строка; PORTRAIT_PROMPT_MAX_CHARS=**6400** (блочный формат длиннее однострочного); 🆕 кэш расы НЕ читается (анатомия приходит в raceTraits), ctx gameNid/raceDossier/role/klass принимаются и игнорируются; 🆕 гигиена: дедуп клауз face/raceTraits/build, видовой РАЗМЕР сохраняется, видовая МАССА снимается при индивидуальном build, alignBrow (плоская→тяжёлая при тяжёлом надбровье), alignBuildToSpecies (грот не получает шею быка), garmentHint (броня/флак важнее лямок, understands harness/bare torso), шумовые хвосты «visible» снимаются; normalizeAppearanceDossier / normalizeGameDossiers (+ worldDescription)
@@ -325,13 +327,30 @@ server/
 │   ├── sync-portrait-to-projects.ts        # 🆕 Раскатка PNG+offsets в *.ltproj (pushToProjects из add/update; task portraits:sync-projects)
 │   ├── library-portrait-image.ts           # 🆕 Кэш сырых PNG библиотеки + invalidatePortraitImageCache; 🆕 crop=1 кропит ТОЛЬКО атлас 128×112; Response отдаёт Uint8Array<ArrayBuffer> копию (TS 5.7 BodyInit)
 │   ├── optimize-portrait-png.ts          # 🆕 🔑 ЗАПЕКАНИЕ игрового кадра 96×80 для статиков (🆕 в т.ч. 4:3-исходников v20.3) + lossless-перекод атласов: двухуровневый кейинг (узкая затравка seedTol 6…16 от доминирующего цвета кромки + плавный рост шаг ≤5 / ≤45 + барьер по яркости тёмного контура), sanity-повтор (съели >92% или ink-bbox <18%), matting-деконтаминация каймы (a = d/dF, F = (C−(1−a)·bg)/a), снятие водяного знака (изолированные острова в правом нижнем углу), кроп (6:5 сверху если арт заполняет кадр, иначе ink-bbox) + 🆕 подрезка пустых нижних строк, area-average в premultiplied + порог a ≥ 0.5, 🆕 прижатие арта к нижней границе кадра, palette-snap к палитре исходника (≤256 цветов, фон→KEY, снап в фон запрещён), protect-сдвиг от KEY; 🆕 оригинал статика → assets/portraits/originals/, атлас 128×112 lossless as-is БЕЗ отдельного оригинала (legacy-оригинал атласа снимается); кейинг сеется от кромки → фон кадра всегда точный #80A080 независимо от цвета ключа исходника (в т.ч. шалфейного из генерации); CLI для всей библиотеки
+│   ├── auto-frame-portrait.ts              # 🆕 🔑 Полностью переписанный детект offsets. Раньше: канонические адреса (96,48)/(96,64) + грубая сетка шага 8 + XOR — рот уезжал на щёку, блинк притягивался к брови/гогглам. Теперь:
+│   │                                       #   1. среди ВСЕХ 32×16-слотов ВНЕ main-кадра ищет ТОЧНЫЕ копии (score ≤ 2) областей main;
+│   │                                       #   2. рот = САМАЯ НИЖНЯЯ точная копия (а не канонический адрес);
+│   │                                       #   3. глаза = точная копия строго над ртом по вертикали и рядом по X;
+│   │                                       #   4. если точной копии глаз нет (канон хранит только half/closed) — ищет резкий глобальный минимум среди «глазных» слотов в полосе над ртом (UNIQUENESS ×2.5 от соседа);
+│   │                                       #   5. третий эшелон: кожная маска + покрытие чернил (DARK_LUMA) с tie-break вниз;
+│   │                                       #   6. полный фолбэк на прежний XOR;
+│   │                                       #   7. канонические (24,24)/(16,40) — только если ничего не нашлось.
+│   │                                       #   Возвращает `blinkSource` / `mouthSource`: "exact-copy" | "slot-minimum" | "band-mask" | "canonical"
+│   ├── canonical-species.ts                # 🆕 🔑 Канонический ключ вида: нормализация орфографии и подвидов (ork/orcs/ork-boy → "orc", gretchin → "grot", пустота/"human"-синонимы → "human"). Используется и сервером, и клиентом (speciesKey/speciesLabel в helpers.ts)
+│   ├── backfill-portrait-metadata.ts       # 🆕 🔑 Бэкапилл новых полей метаданных для уже созданных портретов:
+│   │                                       #   • библиотека: пакетный LLM-прогон ИЗ СУЩЕСТВУЮЩЕГО описания (vibe/clothing/traits) → facialExpression/skinColor/не-человеческий species, chunks по 20, temperature 0.2;
+│   │                                       #   • species детерминированно: пусто/"human"-синоним → "human" (без LLM);
+│   │                                       #   • игры: детерминированно из appearanceDossier (race→species, expression→facialExpression, skin→skinColor);
+│   │                                       #   • прогресс-маркер data/portrait-checkpoints/portrait-metadata-backfill.json (версионированный, повторный запуск обрабатывает только незаполненное);
+│   │                                       #   • автозапуск из GET /portrait-manager/list (один раз на процесс, fire-and-forget через 5 сек);
+│   │                                       #   • ручной запуск: POST /portrait-manager/backfill-metadata или deno task portraits:backfill-metadata
 │   ├── rename-portrait.ts                  # 🆕 🔑 Переименование nid: библиотека PNG+originals (если original есть — у статика), checkpoint, added-dates, векторы (id+embedding переиспользуются), оверлей+автоэкспорт, и каждый *.ltproj (PNG, portraits.json, units.json, события _source/_source_original/_translations) + force-синк
 │   ├── repair-portrait-refs.ts             # 🆕 🔑 CLI-починка ссылок: для каждого unit.portrait_nid и строки манифеста проверяет PNG (сигнатура+IHDR+IEND) и наличие строки в portraits.json; восстанавливает из библиотека→originals→другой проект; регистрирует PNG-сироты; не зависит от читаемости units.json (шаблон default.ltproj)
 │   ├── process-all-portraits.ts / gen-portrait-metadata.ts
-│   ├── replace-background-color-in-portraits.ts / auto-frame-portrait.ts   # 🆕 replace-background = тонкая обёртка над optimizePortraitPng (legacy-CLI, originals только для статиков); auto-frame: blink-источник (96,48), рот-источник (96,64) + fallback (96,80) если (96,64) пустой
+│   ├── replace-background-color-in-portraits.ts   # 🆕 replace-background = тонкая обёртка над optimizePortraitPng (legacy-CLI, originals только для статиков)
 │   ├── save-vectors-for-all-portraits.ts
 │   ├── manage-portrait-checkpoints.ts / portrait-metadata-checkpoint.ts
-│   ├── build-portrait-embedding-text.ts    # Текст для эмбеддинга портрета (add/update)
+│   ├── build-portrait-embedding-text.ts    # Текст для эмбеддинга портрета (add/update). 🆕 Добавляет `Facial Expression:` строку только если поле есть — старые векторы без него остаются байт-в-байт идентичными
 │   └── get-all-portrait-paths.ts / extract-creators.ts / test-*.ts
 │   # ⚠️ normalize-static-portrait.ts (ранний destructive-ресайз в 96×80) УСТАРЕЛ и удалён из пайплайна —
 │   #   его роль закрыли optimize-portrait-png.ts (bake кадра с сохранением оригинала статика) + движок (pre-baked passthrough).
@@ -358,7 +377,8 @@ server/
 │   ├── race-dossiers/                      # 🆕 <gameNid>.json — ОБЩИЕ каноны анатомии рас (race + anatomy + display-перевод + 🆕 штамп universe и canonRev): один канон на (игра, раса, вселенная, ревизия), строка дословно копируется в raceTraits каждого её персонажа; 🆕 legacy-записи без штампа считаются устаревшими и перегенерируются сами; НЕ в графе модулей
 │   ├── portrait-checkpoints/
 │   │   ├── portrait-metadata.json          # 125 KB; + fallback-индекс для /game-roster
-│   │   └── portrait-added-dates.json       # 🆕 { name: ISO } — даты добавления для сортировки newest/oldest
+│   │   ├── portrait-added-dates.json       # 🆕 { name: ISO } — даты добавления для сортировки newest/oldest
+│   │   └── portrait-metadata-backfill.json # 🆕 Маркер прогресса бэкапилла новых полей (versioned); повторный запуск бэкапилла обрабатывает только имена вне `done`
 │   ├── pending-chapters/                   # <gameNid>.json — кэш готовой главы (post-genChapter, 🆕 включая снапшоты внешности)
 │   ├── approved-drafts/                    # 🆕 <project>-<chapter>.json — утверждённый драфт главы + концепт кампании
 │   └── llm-cache/                          # Per-call LLM кэш: <gameNid>/<chapterNumber>-<promptHash>/*.json
@@ -394,7 +414,7 @@ server/
 │   ├── character/character.ts              # 🆕 Character: characterIdea_translated + appearanceDossier (🆕 снапшот ролла v20.3; race sticky, raceTraits из общего канона расы) + 🆕 introducedInChapter?: number
 │   ├── character/unit-data.ts
 │   ├── level.ts                            # Level.units: дженерики несут klass/faction/level/items
-│   └── portraits/portrait-metadata.ts      # 🆕 + staticPortrait?: boolean (выводится сервером из размера PNG)
+│   └── portraits/portrait-metadata.ts      # 🆕 + staticPortrait? (выводится сервером из размера PNG) + 🆕 facialExpression? (что делает лицо: брови/рот/read в 2-6 словах)
 │
 ├── db/games.ts                             # SQLite база игр (narrative_overview, original_title, 🆕 world_summary.universe); 🆕 normalizeGameDossiers при КАЖДОМ чтении (getGameByNid/getAllGames) — авто-пересборка portraitPrompt (блочный v20.3) без Re-roll; 🆕 кэш расы НЕ читается (общая анатомия уже лежит в raceTraits) → promptHash стабилен
 │
@@ -411,9 +431,7 @@ server/
 ├── <name>.png                      # 🆕 Библиотечный файл: атлас 128×112 = lossless as-is (сам файл и есть нетронутые пиксели); статик = ГОТОВЫЙ игровой кадр 96×80 (фон #80A080, бюст прижат к низу)
 └── originals/<name>.png            # 🆕 ТОЛЬКО нетронутые аплоады статиков (≠128×112): единственное место с полным качеством, источник для re-bake/восстановления; атласы здесь НЕ хранятся
 # ⚠️ кириллического TTF здесь НЕТ — единственный источник шрифта: *.ltproj/resources/fonts/
-```
-
----## 🎯 Верность концепту: системные гарантии
+```## 🎯 Верность концепту: системные гарантии
 Проблема: раньше пайплайн терял ~66% битов пользовательского концепта. Причины:
 1. **Двойной драфт**: `/draft-chapter-idea` → review → `/generate-next-chapter` → внутри gen-chapter снова
 `genChapterIdea` по плоскому тексту. Второй LLM-проход перепридумывал каст и роли.
@@ -888,43 +906,42 @@ try-блок дампа. Хелперы форматирования JSON обя
 
 ```text
 1️⃣ ИСТОЧНИК ПРАВДЫ (TypeScript, человекочитаемый)
-   📄 server/portrait-processing/all-portrait-options.ts (114 KB)
-      └─ Массив PortraitMetadata[]: originalName, gender, age, species, skinColor, hairColor,
-         eyeColor, vibe, clothing, headgear, accessories, distinctiveFeatures,
-         blinkingOffset, smilingOffset, 🆕 staticPortrait?
-         │
-         ▼ OpenAI Embeddings API
+📄 server/portrait-processing/all-portrait-options.ts (114 KB)
+└─ Массив PortraitMetadata[]: originalName, gender, age, species, skinColor, hairColor,
+eyeColor, vibe, clothing, headgear, accessories, distinctiveFeatures,
+blinkingOffset, smilingOffset, 🆕 staticPortrait?, 🆕 facialExpression?
+│
+▼ OpenAI Embeddings API
 2️⃣ CHECKPOINT (кэшированные AI-метаданные)
-   📄 server/data/portrait-checkpoints/portrait-metadata.json (125 KB)
-         │
-         ▼ Векторизация через create-embedding.ts
+📄 server/data/portrait-checkpoints/portrait-metadata.json (125 KB)
+│
+▼ Векторизация через create-embedding.ts
 3️⃣ SEED DATA (исходные векторы в git)
-   📁 server/vector-db/seed-data/portraits-{male,female}.json
-         │
-         ▼ Копируются в data/ при старте
+📁 server/vector-db/seed-data/portraits-{male,female}.json
+│
+▼ Копируются в data/ при старте
 4️⃣ RUNTIME DATA (рабочие копии для similarity search)
-   📁 server/vector-db/data/ → in-memory storage (vector-store.ts)
+📁 server/vector-db/data/ → in-memory storage (vector-store.ts)
 ```
 
 ### Конвейер 2: Runtime resolution (при запросе портрета)
 
 ```text
 GET /portraits/Snirk.png?unitNid=Snirk&project=_spore-to-warlord.ltproj&v=1733525443210
-   ▼
+▼
 server/routes/get-portrait.ts
-   1. Резолв через units.json ЗАПРОШЕННОГО проекта (?project=) → { nid: "Snirk", portrait_nid: "orc_portrait_gba" }
-      (если project не передан или юнита там нет — фоллбэк-скан остальных проектов)
-   2. Поиск PNG: 🥇 запрошенный проект → 🥈 server/assets/portraits/ (библиотека) → 🥉 другие *.ltproj
-   3. Чтение PNG header (IHDR) → детект размера
-   4. 🆕 Кроп imagescript ТОЛЬКО если это атлас 128×112 → 96×80 (левый верхний угол).
-      Любой другой размер = статичный портрет → отдаётся ЦЕЛИКОМ, без кропа.
-      В библиотеке статики уже запечены сервером в готовый кадр 96×80.
-   5. Single-frame PNG + ETag (mtime + размер + хэш пути файла) + Last-Modified
+1. Резолв через units.json ЗАПРОШЕННОГО проекта (?project=) → { nid: "Snirk", portrait_nid: "orc_portrait_gba" }
+(если project не передан или юнита там нет — фоллбэк-скан остальных проектов)
+2. Поиск PNG: 🥇 запрошенный проект → 🥈 server/assets/portraits/ (библиотека) → 🥉 другие *.ltproj
+3. Чтение PNG header (IHDR) → детект размера
+4. 🆕 Кроп imagescript ТОЛЬКО если это атлас 128×112 → 96×80 (левый верхний угол).
+Любой другой размер = статичный портрет → отдаётся ЦЕЛИКОМ, без кропа.
+В библиотеке статики уже запечены сервером в готовый кадр 96×80.
+5. Single-frame PNG + ETag (mtime + размер + хэш пути файла) + Last-Modified
 ```
 
 **Почему так:** Lex Talionis использует атласы 128×112 (main, blink, talk, smile), но показывает область 96×80 из
 левого верхнего угла. Сервер повторяет это кропом, чтобы сайт показывал ровно то же, что и игра.
-
 **🆕 Project-scoped резолв (фикс «залипшего» портрета):** раньше и резолв `unitNid`, и поиск PNG сканировали
 **все** `*.ltproj` и брали **первое совпадение**. Если в другом проекте лежала старая копия того же имени
 (например `Goblin.png`), она перекрывала свежую копию нужной игры — страница показывала старое лицо, хотя
@@ -935,11 +952,11 @@ server/routes/get-portrait.ts
 
 ### 🆕 Каноническая карта атласа 128×112 (GBA FE / Lex Talionis)
 
-Единый источник правды по регионам — используется в `AtlasMap` (клиент) и в `auto-frame-portrait.ts`.
+Единый источник правды по регионам — используется в `AtlasMap` (клиент, как справочник) и ранее использовалась
+в `auto-frame-portrait.ts` как адреса источников. 🆕 **В волне 16 детект больше не верит адресам** (см. ниже).
 🆕 **В промпт карта БОЛЬШЕ не подставляется:** сгенерированные портреты — статичные (не атласы), поэтому
 `PORTRAIT_ATLAS_LAYOUT_SPEC` удалён; карта осталась только как справочник для UI/автодетекта offsets.
 Нумерация совпадает со схемой пользователя.
-
 | # | Регион | Размер | Offset (x,y) | Назначение |
 |---|--------|--------|--------------|------------|
 | 1 | main | 96×80 | (0,0) | Главный портрет (голова+плечи), эталон геометрии/палитры; глаза открыты, рот закрыт |
@@ -952,16 +969,13 @@ server/routes/get-portrait.ts
 | 7 | talk neutral | 3× 32×16 | (0,96),(32,96),(64,96) | Разговор **без улыбки**: открытый → полузакрытый → закрытый
 рот |
 | — | unused | 32×32 | (96,80) | Не используется (плоский фон) |
-
 Регионы 3–7 — это 32×16 патчи, которые движок приклеивает поверх main-фрейма (глаза для 3–4, рот для 5–7),
 поэтому глаза/рот в них рисуются в той же позиции/масштабе/палитре, что и на главном портрете (копии 1:1, без зума).
 `blinkingOffset`/`smilingOffset` в `PortraitMetadata` — это **место назначения** патча на main-фрейме
 (куда клеить), а не координаты источника в атласе.
-
 **Фон / colorkey:** весь фон атласа — ровно один плоский цвет **RGB(128,160,128) / #80A080** (шалфейный), opaque.
 Это `COLORKEY` движка (`lt-maker-fork/app/constants.py`) — он становится прозрачным в игре; сервер нормализует фон
 библиотеки к нему (`optimize-portrait-png.ts`, legacy-обёртка `replace-background-color-in-portraits.ts`).
-
 🆕 **Color-key safety (фикс «дыр в теле»):** прежние широкие допуски протекали сквозь лаймовые хайлайты кожи и
 оливковую одежду зеленокожих рас и выедали куски персонажа. Теперь серверный кейинг двухуровневый:
 
@@ -972,9 +986,46 @@ server/routes/get-portrait.ts
 - **matting-деконтаминация каймы**: `a = d(px,bg)/d(F,body)`, `F = (C − (1−a)·bg)/a`;
 - **PROTECT_TOL=20**: не-фоновые пиксели около точного KEY сдвигаются от него, чтобы движковый colorkey/flood не сделал
   дыру.
+  Движок использует `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход в `_key_background`.
+  Края — жёсткие пиксельные ступени, без anti-alias-ореолов.
 
-Движок использует `BG_TOL=14`, `HALO_TOL=26`, `HALO_PASSES=1` + protect-проход в `_key_background`.
-Края — жёсткие пиксельные ступени, без anti-alias-ореолов.
+### 🆕 Автодетект offsets: content-driven (волна 16)
+
+**Проблема старого детекта:** канонические адреса источников `(96,48)`/`(96,64)` + грубая сетка шага 8 + XOR.
+На реальных атласах это давало мусор: рот уезжал на щёку, блинк притягивало к брови/гогглам (закрытые глаза по XOR
+принципиально не совпадают с открытыми), а шаг 8 не позволял попасть в реальную позицию. Диагностика по таблице
+слотов показала: **рот в реальных атласах живёт в `(96,80)`** (score 0.00…1.03 — точная копия рта main), а не в
+каноническом `(96,64)` (3.1…14.8); точной копии **глаз** не бывает почти никогда (закрытые ≠ открытые, 1.7…5.4),
+но у глазного слота есть **резкий глобальный минимум** (1.7 против 19.1 у соседней позиции).
+**Новый алгоритм (`server/portrait-processing/auto-frame-portrait.ts`):**
+
+```text
+1. Все 32×16-слоты ВНЕ main-кадра (x∈{0,32,64,96}, y∈{0,16,32,48,64,80,96}, кроме внутренних
+и плоских/unused) читаются в Uint32Array; main — отдельно.
+2. Для каждого слота: грубая сетка шага 4 по main (0..64, 0..64) + локальная доводка шагом 1 (±4)
+→ best (ox, oy, score) + runner-up (второй локальный минимум вне окна ±3).
+3. ТОЧНЫЕ КОПИИ (score ≤ EXACT_EPS=2):
+├─ РОТ  = самая нижняя точная копия (oy ≥ 30) — адрес источника не важен;
+└─ ГЛАЗА = точная копия строго над ртом (oy ∈ [mouth−34, mouth−6], |ox−mouth.ox| ≤ 12,
+«чернила» в верхней половине патча) — редкий, но точный случай.
+4. Если точной копии глаз нет — ОСНОВНОЙ ПУТЬ: среди слотов с «тонкой тёмной линией»
+(inkUpper: чернила в верхней половине, высота bbox ≤ 9) ищем в полосе над ртом
+резкий глобальный минимум: score ≤ 14, runner-up ≥ score × 2.5, score ≤ 1.6 × собственный
+глобальный минимум слота. Берём лучший → blinkSource="slot-minimum".
+5. Третий эшелон — кожная маска: тёмная линия патча не участвует в скоринге кожи,
+≥60% её пикселей должны лечь на тёмные пиксели main; tie-break среди почти равных —
+НИЖНИЙ вариант (гасит системное смещение к брови/гогглам) → blinkSource="band-mask".
+6. Фолбэк рта: если точных копий нет — лучший по score слот среди y ≥ 24 (при равенстве —
+нижний), а не «первый канонический» → mouthSource="slot-minimum".
+7. Если ничего не найдено — КАНОНИЧЕСКИЕ (24,24)/(16,40), НЕ нули: нули клеили патчи
+в левый верхний угол кадра → blinkSource/mouthSource="canonical" + notes.
+```
+
+Возврат: `{ blinkingOffset, smilingOffset, blinkSource?, mouthSource?, notes? }`,
+`OffsetSource = "exact-copy" | "slot-minimum" | "band-mask" | "canonical"`.
+Роуты `/portrait-manager/auto-frame` и `/portrait-manager/fill-json` пробрасывают источники; клиент показывает их
+в статус-плашке («source: slot-minimum / exact-copy»). Детект **не бросает** исключение из-за плохой картинки —
+только если размер не 128×112.
 
 ### Конвейер 3: Class icons — лица дженериков (как в движке)
 
@@ -985,19 +1036,19 @@ server/routes/get-portrait.ts
 # icons.py (упрощённо)
 image = RESOURCES.portraits.get(unit.portrait_nid)
 if not image:  # Generic class portrait
-    klass = DB.classes.get(unit.klass)
-    image = RESOURCES.icons80.get(klass.icon_nid)
-    image = engine.subsurface(image.image, (klass.icon_index[0] * 80, klass.icon_index[1] * 72, 80, 72))
+klass = DB.classes.get(unit.klass)
+image = RESOURCES.icons80.get(klass.icon_nid)
+image = engine.subsurface(image.image, (klass.icon_index[0] * 80, klass.icon_index[1] * 72, 80, 72))
 ```
 
 Сервер повторяет это в `get-portrait.ts` (ветка `?klass=`):
 
 ```text
 GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
-   1. loadClassIcons(project): classes.json → Map<nid, {icon_nid, icon_index}>; кэш по mtime файла
-   2. findClassIconFile: скан ВСЕХ *.ltproj (запрошенный проект — первым) → resources/icons80/<icon_nid>.png
-   3. Кроп imagescript: (icon_index[0]*80, icon_index[1]*72, 80, 72); единичная иконка ≤80×72 с индексом (0,0) — как есть
-   4. ETag + 304 + no-cache (общая servePng с обычными портретами); не найдено → прозрачный 1×1 (404)
+1. loadClassIcons(project): classes.json → Map<nid, {icon_nid, icon_index}>; кэш по mtime файла
+2. findClassIconFile: скан ВСЕХ *.ltproj (запрошенный проект — первым) → resources/icons80/<icon_nid>.png
+3. Кроп imagescript: (icon_index[0]*80, icon_index[1]*72, 80, 72); единичная иконка ≤80×72 с индексом (0,0) — как есть
+4. ETag + 304 + no-cache (общая servePng с обычными портретами); не найдено → прозрачный 1×1 (404)
 ```
 
 - Именование листов: `Generic_Portrait_<ClassNid>` (`class_import.py`: `icon_nid = 'Generic_Portrait_%s' % nid`).
@@ -1022,9 +1073,66 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
    возвращался прозрачный квадрат. Пустой слот определяется через `get_bounding_rect()` и заменяется кропом головы
    из главного кадра (`_chibi_from_main`). Масштабирование — **nearest** (`transform_scale`): точные значения
    пикселей сохраняются, COLORKEY остаётся точным, фон прозрачен.
+   `get_portrait`/`get_portrait_from_nid` дополнительно проходят через `_main_view`: атлас → кроп (0,0,96,80);
+   любой другой размер → вся картинка, вписанная nearest'ом в 96×80 (низ-центр) с точным COLORKEY.
 
-`get_portrait`/`get_portrait_from_nid` дополнительно проходят через `_main_view`: атлас → кроп (0,0,96,80);
-любой другой размер → вся картинка, вписанная nearest'ом в 96×80 (низ-центр) с точным COLORKEY.
+### 🆕 Конвейер 4: Fill JSON — метаданные ИЗ КАРТИНКИ (vision-LLM, волна 16)
+
+```text
+Досье (Fields или JSON таб) → кнопка «Fill JSON from image» (Sparkles)
+▼ POST /portrait-manager/fill-json { imageBase64, originalName? }
+server/routes/portrait-manager-fill-json.ts
+1. Валидация payload (32 МБ base64) + структурная валидация PNG (сигнатура/IHDR/IEND) + размер из IHDR
+2. server/ai/gen-portrait-metadata-from-image.ts:
+├─ АТЛАС 128×112: в промпт уходит КАРТА атласа (модель не принимает патчи за других персонажей)
+│  + вторым изображением кроп main-фрейма (0,0,96,80), увеличенный ×4 nearest (лицо читабельнее);
+├─ СТАТИК: один кадр; если > 1024 px по длинной стороне или > 8 МБ — даунскейл ТОЛЬКО для копии
+│  модели (библиотечный файл и originals не трогаются);
+└─ промпт требует ВСЕ поля: species/skinColor/facialExpression — ОБЯЗАТЕЛЬНЫЕ ключи
+(«human» и реальный тон кожи больше не опускаются), offsets модель НЕ угадывает.
+▼ POST http://127.0.0.1:5000/v1/vision/chat/completions (mantella_deepseek/src/vision_chat.py)
+3. Прокси прикрепляет файл(ы) к чату chat.qwen.ai (цепочка стратегий, см. «📡 API Endpoints»),
+ждёт превью вложений, шлёт промпт, валидирует structured output по схеме, 1 ретрай при провале.
+▼ ответ модели → Zod-нормализация (синонимы пола/возраста, чистка «none/n/a», клампы,
+species-синонимы → "human", один коррекционный ретрай с текстом ошибки)
+4. OFFSETS считает СЕРВЕР: auto-frame-portrait.ts (content-driven, см. выше);
+при провале детекта — КАНОНИЧЕСКИЕ (24,24)/(16,40) + warning (НЕ нули);
+статик → [0,0] + staticPortrait=true.
+▼ ответ { success, metadata (ПОЛНЫЙ), filled[], atlas, staticPortrait, width, height, imageCount,
+blinkingOffset, smilingOffset, offsetsSource: "auto-frame"|"fallback"|"static", note (с числами), warnings[] }
+Клиент: metaToForm → форма + formToFullMeta → JSON-таб; offsets сервера ПРИМЕНЯЮТСЯ
+(не «залипают»); плашка показывает числа и источник; JSON-таб открывается сам.
+```
+
+Ничего не сохраняется: Fill JSON — это «заполни форму», решение принимает человек (Save — отдельно).
+Требования к прокси: модель **qwen**, авто-режим включён, браузер авторизован в chat.qwen.ai.
+
+### 🆕 Конвейер 5: бэкапилл новых полей для УЖЕ созданных портретов (волна 16)
+
+`server/portrait-processing/backfill-portrait-metadata.ts` добирает `facialExpression` / `skinColor` /
+не-человеческий `species` для записей, созданных до волны 16:
+
+```text
+БИБЛИОТЕКА (all-portrait-options + оверлей):
+• цели = записи без species ИЛИ без facialExpression, вне маркера done;
+• species пусто/"human"-синоним → детерминированно "human" (без LLM);
+• facialExpression / skinColor / не-человеческий species — пакетным LLM-вызовом
+ИЗ СУЩЕСТВУЮЩЕГО ОПИСАНИЯ портрета (vibe/clothing/traits/headgear…), chunks по 20,
+temperature 0.2, model "fast" (generateStructuredData, схема { items[] });
+• запись: upsertPortraitInLibrary + savePortraitMetadataToCheckpoint + пересчёт
+детерминированного эмбеддинга (текст меняется только там, где дописались новые строки;
+species="human" строку не добавляет → старые векторы людей не инвалидируются);
+• прогресс-маркер data/portrait-checkpoints/portrait-metadata-backfill.json (version 2, done[]) —
+повторный запуск обрабатывает только незаполненные имена.
+ИГРЫ (db/games, персонажи с appearanceDossier):
+• species ← dossier.race || "human"; facialExpression ← read из dossier.expression
+(часть после «—»); skinColor ← первый тон dossier.skin; insertGame только при изменениях.
+ЗАПУСК:
+• автоматически: scheduleMetadataBackfill() из GET /portrait-manager/list — один раз на процесс,
+fire-and-forget через 5 с после ответа (не блокирует список);
+• вручную: POST /portrait-manager/backfill-metadata или deno task portraits:backfill-metadata.
+```
+
 ---
 
 ## 🆕 Статичные портреты: правило «не 128×112», bake 96×80 и originals только для статиков
@@ -1035,7 +1143,6 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
 анимации рта. `blinkingOffset`/`smilingOffset` у статика принудительно `[0,0]`; в метаданных появляется
 `staticPortrait: true` — флаг **выводится сервером из реального размера файла** (IHDR) на `list`/`add`/`update`,
 клиент его не задаёт и не редактирует.
-
 🆕 **Политика `originals/`:**
 
 - **Атлас 128×112** проходит lossless as-is: размер и пиксели не меняются, библиотечный файл сам является
@@ -1066,31 +1173,30 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
 
 ```text
 АТЛАС 128×112:
-  1. анализ пикселей и минимальное представление (indexed / gray / RGB / RGBA);
-  2. адаптивная фильтрация строк + zlib;
-  3. сборка PNG вручную (IHDR/PLTE/tRNS/IDAT/IEND + CRC32), метаданные отбрасываются;
-  4. если перекод не выигрывает — возвращаются исходные байты;
-  5. размер и пиксели не меняются; отдельный original НЕ пишется, legacy-original снимается.
-
+1. анализ пикселей и минимальное представление (indexed / gray / RGB / RGBA);
+2. адаптивная фильтрация строк + zlib;
+3. сборка PNG вручную (IHDR/PLTE/tRNS/IDAT/IEND + CRC32), метаданные отбрасываются;
+4. если перекод не выигрывает — возвращаются исходные байты;
+5. размер и пиксели не меняются; отдельный original НЕ пишется, legacy-original снимается.
 СТАТИК (любой размер ≠128×112) → БАЙК ИГРОВОГО КАДРА 96×80:
-  1. двухуровневый кейинг фона:
-     • затравка от краёв, seedTol 6…16;
-     • плавный рост шаг ≤5 / глобально ≤45;
-     • барьер по яркости тёмного контура;
-     • sanity: >92% съедено или ink-bbox <18% → строгий повтор;
-  2. matting-деконтаминация каймы;
-  3. снятие водяного знака (мелкие изолированные острова в правом нижнем углу);
-  4. кроп:
-     • GRID — арт заполняет кадр: 6:5 от верха (для 4:3-исходника из генерации — полный кадр по высоте)
-       + подрезка пустых нижних строк;
-     • FIT — legacy-картинка с полями: ink-bbox;
-  5. area-average в premultiplied → un-premultiply → жёсткий порог a ≥ 0.5;
-  6. вписывание только вниз, якорь НИЗ-ЦЕНТР; финальное прижатие арта к нижней границе кадра;
-  7. palette-snap к палитре исходника (≤256), снап в цвет фона запрещён;
-  8. фон кадра = точный движковый #80A080 независимо от цвета ключа исходника;
-  9. protect-сдвиг не-фоновых пикселей от KEY;
-  10. минимальное PNG-представление + adaptive filters + zlib;
-  11. нетронутый аплоад → originals/<name>.png (перезаписывается только при новой картинке).
+1. двухуровневый кейинг фона:
+• затравка от краёв, seedTol 6…16;
+• плавный рост шаг ≤5 / глобально ≤45;
+• барьер по яркости тёмного контура;
+• sanity: >92% съедено или ink-bbox <18% → строгий повтор;
+2. matting-деконтаминация каймы;
+3. снятие водяного знака (мелкие изолированные острова в правом нижнем углу);
+4. кроп:
+• GRID — арт заполняет кадр: 6:5 от верха (для 4:3-исходника из генерации — полный кадр по высоте)
++ подрезка пустых нижних строк;
+• FIT — legacy-картинка с полями: ink-bbox;
+5. area-average в premultiplied → un-premultiply → жёсткий порог a ≥ 0.5;
+6. вписывание только вниз, якорь НИЗ-ЦЕНТР; финальное прижатие арта к нижней границе кадра;
+7. palette-snap к палитре исходника (≤256), снап в цвет фона запрещён;
+8. фон кадра = точный движковый #80A080 независимо от цвета ключа исходника;
+9. protect-сдвиг не-фоновых пикселей от KEY;
+10. минимальное PNG-представление + adaptive filters + zlib;
+11. нетронутый аплоад → originals/<name>.png (перезаписывается только при новой картинке).
 ```
 
 Для пиксель-арта lossless-перекод атласов обычно даёт **−70…90% веса без изменения пикселей**.
@@ -1122,18 +1228,18 @@ GET /portraits/_class.png?klass=Soldier&project=_x.ltproj&v=T
 атлас 128×112          → сквозной путь, ноль операций;
 готовый кадр 96×80     → используется как игровой кадр;
 legacy-статик (иной размер) → одноразово (_normalize_done):
-  • обрезка пустых полей по ink-bbox (грубый скан с шагом ≤16k проб);
-  • вписывание в 96×80 ТОЛЬКО вниз, smoothscale (усреднение площадей), якорь низ-центр;
-  • 🆕 фон → точный COLORKEY flood-fill от краёв (BG_TOL=14) + 1 проход каймы (HALO_TOL=26)
-    + protect-проход (PROTECT_TOL=18): не-ключевые пиксели около COLORKEY сдвигаются от него;
-  • mini/чиби 32×32 — ОТДЕЛЬНЫЙ пайплайн через alpha: colorkey → прозрачность, smoothscale по alpha,
-    наложение ЖЁСТКИМ ПОРОГОМ alpha ≥ 128 на канву COLORKEY (полутонов не бывает → ореол невозможен,
-    закрытые карманы фона чистые); мини создаётся БЕЗ colorkey, чтобы второй blit (96,16) полностью
-    перезаписывал регион (иначе строки 16..31 смешивали два наложения);
-  • blink/mouth-слоты = ТОЧНЫЕ КОПИИ пикселей main в местах назначения offsets → моргание/разговор
-    становятся визуально пустыми операциями при любых offsets;
-  • ЛЮБАЯ ошибка → аварийный fallback (nearest scale + обычные blit + глобальный snap фона),
-    портрет никогда не остаётся пустым; повторных попыток на кадрах нет.
+• обрезка пустых полей по ink-bbox (грубый скан с шагом ≤16k проб);
+• вписывание в 96×80 ТОЛЬКО вниз, smoothscale (усреднение площадей), якорь низ-центр;
+• 🆕 фон → точный COLORKEY flood-fill от краёв (BG_TOL=14) + 1 проход каймы (HALO_TOL=26)
++ protect-проход (PROTECT_TOL=18): не-ключевые пиксели около COLORKEY сдвигаются от него;
+• mini/чиби 32×32 — ОТДЕЛЬНЫЙ пайплайн через alpha: colorkey → прозрачность, smoothscale по alpha,
+наложение ЖЁСТКИМ ПОРОГОМ alpha ≥ 128 на канву COLORKEY (полутонов не бывает → ореол невозможен,
+закрытые карманы фона чистые); мини создаётся БЕЗ colorkey, чтобы второй blit (96,16) полностью
+перезаписывал регион (иначе строки 16..31 смешивали два наложения);
+• blink/mouth-слоты = ТОЧНЫЕ КОПИИ пикселей main в местах назначения offsets → моргание/разговор
+становятся визуально пустыми операциями при любых offsets;
+• ЛЮБАЯ ошибка → аварийный fallback (nearest scale + обычные blit + глобальный snap фона),
+портрет никогда не остаётся пустым; повторных попыток на кадрах нет.
 Файл на диске и формат portraits.json не меняются.
 ```
 
@@ -1176,9 +1282,7 @@ legacy-статик (иной размер) → одноразово (_normalize
   (сигнатура + IHDR + ненулевой размер + IEND; 0-байтовый/обрезанный файл тоже ломает каталог) и наличие строки в
   `portraits.json`; недостающее восстанавливается из библиотека → `originals/` → другой проект; PNG-сироты
   (файл есть, строки нет — движок такой файл не видит) регистрируются; `units.json` нечитаем (шаблон
-  `default.ltproj`) → это note, а не error, и манифест/PNG всё равно проверяются. Запись атомарная (tmp+rename).
-
----## 🪖 Ростер всех юнитов: Generic Forces, Other Units и гидратация
+  `default.ltproj`) → это note, а не error, и манифест/PNG всё равно проверяются. Запись атомарная (tmp+rename).## 🪖 Ростер всех юнитов: Generic Forces, Other Units и гидратация
 
 Страница игры показывает **всех используемых юнитов**, а не только персонажей с профилями: именованные герои +
 дженерики (солдаты/лучники/маги…) + именованные юниты уровней без профиля.
@@ -1814,7 +1918,7 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
   `deno.json` у task `server` стоит `--watch-exclude=portrait-processing/all-portrait-options.ts`.
   Серия быстрых мутаций коалесится в одну запись TS. Рекурсии нет: сам export оверлей не планирует.
 - **Ручной экспорт:** `deno task portraits:export-ts`; **массовая раскатка в проекты:**
-  `deno task portraits:sync-projects`.
+  `deno task portraits:sync-projects`; **🆕 бэкапилл новых полей:** `deno task portraits:backfill-metadata`.
 - `inTsSource` у новых портретов становится true после ближайшего автоэкспорта/reload списка; до этого портрет
   уже виден и usable (оверлей + checkpoint), флаг лишь индикатор «попал ли в git-источник».
 - Логи: `[portrait-library] overlay applied: N upsert(s), M deletion(s)`,
@@ -1825,11 +1929,13 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 
 | Method | Path | Описание |
 |--------|------|----------|
-| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` + `addedAt`. Мержит checkpoint + TS-источник + оверлей. 🆕 `staticPortrait` выводится из IHDR реального файла для каждой записи |
+| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` + `addedAt`. Мержит checkpoint + TS-источник + оверлей. 🆕 `staticPortrait` выводится из IHDR реального файла для каждой записи. 🆕 **Планирует бэкапилл** новых полей (`scheduleMetadataBackfill`, один раз на процесс, fire-and-forget через 5 с) |
 | `POST` | `/portrait-manager/add` | Добавление: `{ metadata: PortraitMetadata, imageBase64: string }`. 🆕 PNG валидируется структурно (сигнатура/IHDR/IEND); статик запекается в 96×80, его оригинал → `originals/`; атлас 128×112 lossless as-is, отдельный оригинал не создаётся |
 | `POST` | `/portrait-manager/update` | 🆕 Редактирование: `{ originalName, metadata, imageBase64?, rename? }` — картинка опциональна; 🆕 `metadata.originalName ≠ originalName` + `rename:true` = переименование (без флага — 400 с пояснением); 🆕 без новой картинки статик re-bake из `originals/`, атлас игнорирует/снимает legacy-original |
 | `POST` | `/portrait-manager/delete` | Удаление: `{ originalName: string }` — удаляет библиотечный PNG и original статика из `originals/`, если он был |
-| `POST` | `/portrait-manager/auto-frame` | Автодетект offsets: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset }` (только для 128×112). 🆕 Для статика — 400 с пояснением, что offsets не нужны |
+| `POST` | `/portrait-manager/auto-frame` | Автодетект offsets: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset, 🆕 blinkSource, mouthSource, notes }` (только для 128×112). 🆕 **Волна 16:** content-driven детект (точные копии слотов → рот = нижняя копия; глаза = резкий минимум глазного слота в полосе над ртом / кожная маска; фолбэк — канонические (24,24)/(16,40), НЕ нули); источники возвращаются клиенту для плашки. 🆕 Для статика — 400 с пояснением, что offsets не нужны |
+| `POST` | `/portrait-manager/fill-json` | 🆕 **Fill JSON:** `{ imageBase64, originalName? }` → vision-LLM → ПОЛНЫЙ JSON метаданных (species/skinColor/facialExpression обязательны) + offsets сервера; ответ несёт offsets и `offsetsSource` на верхнем уровне + `note` с числами |
+| `POST` | `/portrait-manager/backfill-metadata` | 🆕 **Ручной бэкапилл** новых полей для уже созданных портретов/персонажей; возвращает `{ portraitsUpdated, vectorsRefreshed, gamesUpdated, charactersUpdated, chunks, remaining }` |
 | `GET` | `/portrait-manager/image?name=X` | 🆕 Сырой PNG библиотеки **без кропа** (для Edit-превью полного атласа), `Cache-Control: no-store` |
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа 128×112**; статик отдаётся целиком |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell); `?probe=1` — проверка готовности без диалога |
@@ -1843,37 +1949,37 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 
 ```text
 1. Валидация:
-   ├─ PortraitMetadataSchema.safeParse(metadata) — Zod-схема из types/portraits/portrait-metadata.ts
-   ├─ cleanName(originalName) — запрет / \ .. \0
-   └─ allPortraitOptions.some(m => m.originalName === name) → 409 Conflict
+├─ PortraitMetadataSchema.safeParse(metadata) — Zod-схема из types/portraits/portrait-metadata.ts
+├─ cleanName(originalName) — запрет / \ .. \0
+└─ allPortraitOptions.some(m => m.originalName === name) → 409 Conflict
 2. 🆕 Валидация PNG по байтам (сигнатура + IHDR первым чанком + IEND) + размеры из IHDR;
-   лимит base64 32 МБ (~24 МБ файла); imagescript больше НЕ декодирует картинку ради размеров
+лимит base64 32 МБ (~24 МБ файла); imagescript больше НЕ декодирует картинку ради размеров
 3. 🆕 ПОДГОТОВКА (optimize-portrait-png):
-   ├─ СТАТИК (≠128×112): оригинал → assets/portraits/originals/<name>.png,
-   │  библиотека ← bake 96×80 (кейинг, matting, кроп, area-average, palette-snap, фон #80A080)
-   ├─ АТЛАС 128×112: lossless-перекод as-is; отдельный оригинал НЕ создаётся,
-   │  legacy-оригинал атласа снимается центральным guard
-   └─ если перекод не выигрывает — хранятся исходные байты; note уходит в warnings
+├─ СТАТИК (≠128×112): оригинал → assets/portraits/originals/<name>.png,
+│  библиотека ← bake 96×80 (кейинг, matting, кроп, area-average, palette-snap, фон #80A080)
+├─ АТЛАС 128×112: lossless-перекод as-is; отдельный оригинал НЕ создаётся,
+│  legacy-оригинал атласа снимается центральным guard
+└─ если перекод не выигрывает — хранятся исходные байты; note уходит в warnings
 4. 🆕 STATIC RULE: размер ≠ 128×112 → staticPortrait=true, offsets=[0,0]
 5. ⚡ ЭМБЕДДИНГ (до записей!)
-   └─ createEmbedding({ text: buildPortraitEmbeddingText(meta) })
-      Если прокси на :5000 не отвечает → 502, НИЧЕГО не сохранено
+└─ createEmbedding({ text: buildPortraitEmbeddingText(meta) })
+Если прокси на :5000 не отвечает → 502, НИЧЕГО не сохранено
 6. PNG → server/assets/portraits/<name>.png
-   └─ ensureDir + Deno.writeFile + invalidatePortraitImageCache
+└─ ensureDir + Deno.writeFile + invalidatePortraitImageCache
 7. Вектор → vector-db/data/ + seed-data/
-   ├─ vectorStore.addVector(type, shortUuid(), embedding, text, metadata)   // runtime
-   └─ дописать в seed-data/portraits-{male,female}.json                    // переживёт рестарт/упаковку
+├─ vectorStore.addVector(type, shortUuid(), embedding, text, metadata)   // runtime
+└─ дописать в seed-data/portraits-{male,female}.json                    // переживёт рестарт/упаковку
 8. Checkpoint → data/portrait-checkpoints/portrait-metadata.json
-   └─ savePortraitMetadataToCheckpoint(`${name}.png`, meta) — для /game-roster
+└─ savePortraitMetadataToCheckpoint(`${name}.png`, meta) — для /game-roster
 9. 🆕 Оверлей → upsertPortraitInLibrary(meta) (in-memory + data/portrait-library.json)
-   └─ скоринг и LLM-выбор видят портрет СРАЗУ, без рестарта
+└─ скоринг и LLM-выбор видят портрет СРАЗУ, без рестарта
 10. addedAt → data/portrait-checkpoints/portrait-added-dates.json ({ name: ISO })
 11. 🆕 Автоэкспорт TS (дебаунс ~800 мс) + 🆕 pushToProjects(name, meta, true) — раскатка PNG+offsets в *.ltproj
-    ├─ TS-источник освежается благодаря --watch-exclude (без рестарта сервера)
-    └─ sync.warnings собираются в ответ
+├─ TS-источник освежается благодаря --watch-exclude (без рестарта сервера)
+└─ sync.warnings собираются в ответ
 12. 🆕 После успешной записи api-call публикует событие `portrait-library-changed`
-    через BroadcastChannel + CustomEvent → все открытые страницы игры обновляют
-    портреты **без перезагрузки** (DOM-bump `?v=` у `<img src*="/portraits/">`).
+через BroadcastChannel + CustomEvent → все открытые страницы игры обновляют
+портреты **без перезагрузки** (DOM-bump `?v=` у `<img src*="/portraits/">`).
 ```
 
 ### 🆕 Пайплайн редактирования (`handlePortraitManagerUpdate`)
@@ -1882,25 +1988,25 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 1. cleanName + Zod; 🆕 rename разрешён ТОЛЬКО при явном rename:true (клиент спрашивает подтверждение)
 2. Портрет должен существовать (TS-источник / PNG / checkpoint / оверлей) — иначе 404
 3. 🆕 RENAME (если metadata.originalName ≠ originalName запроса):
-   ├─ rename-portrait.ts: библиотека PNG+originals (если original есть), checkpoint, added-dates,
-   │  векторы (reuse id+embedding), оверлей+автоэкспорт, каждый *.ltproj + force-синк
-   └─ отчёт строками уходит в warnings; дальнейшие шаги работают уже под НОВЫМ именем
+├─ rename-portrait.ts: библиотека PNG+originals (если original есть), checkpoint, added-dates,
+│  векторы (reuse id+embedding), оверлей+автоэкспорт, каждый *.ltproj + force-синк
+└─ отчёт строками уходит в warnings; дальнейшие шаги работают уже под НОВЫМ именем
 4. imageBase64 ОПЦИОНАЛЕН:
-   ├─ есть → валидация + подготовка:
-   │        статик: original overwrite + bake 96×80
-   │        атлас: lossless as-is, original не создаётся / legacy снимается
-   └─ 🆕 нет → читается текущий файл:
-        статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
-        атлас: original не читается, legacy-original снимается;
-        перезапись только если байты отличаются
+├─ есть → валидация + подготовка:
+│        статик: original overwrite + bake 96×80
+│        атлас: lossless as-is, original не создаётся / legacy снимается
+└─ 🆕 нет → читается текущий файл:
+статик: при наличии originals/<name>.png берётся ОРИГИНАЛ и re-bake;
+атлас: original не читается, legacy-original снимается;
+перезапись только если байты отличаются
 5. Эмбеддинг:
-   ├─ если текст вектора === buildPortraitEmbeddingText(meta) → reuse существующего embedding (без прокси)
-   └─ иначе createEmbedding (падение → 502, ничего не сохранено)
+├─ если текст вектора === buildPortraitEmbeddingText(meta) → reuse существующего embedding (без прокси)
+└─ иначе createEmbedding (падение → 502, ничего не сохранено)
 6. Старые векторы (оба gender-типа) удаляются из runtime + seed-data; новый добавляется (oldId переиспользуется)
 7. Checkpoint + 🆕 upsertPortraitInLibrary(meta) (оверлей + in-memory)
 8. 🆕 Автоэкспорт TS (дебаунс) + 🆕 pushToProjects(name, meta, imageChanged || renamed)
 9. 🆕 api-call публикует событие `portrait-library-changed` — живые страницы
-   игры и модалки показывают новый арт без перезагрузки
+игры и модалки показывают новый арт без перезагрузки
 ```
 
 ### 🆕 Пайплайн удаления (`handlePortraitManagerDelete`)
@@ -1913,7 +2019,7 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 5. Удаление из checkpoint (deletePortraitMetadataFromCheckpoint) + addedAt
 6. 🆕 Автоэкспорт TS (дебаунс) — TS-источник больше не содержит удалённый портрет
 7. 🆕 Публикация события `portrait-library-changed` — все открытые вкладки
-   увидят, что портрета больше нет (URL даст 404 → fallback на `<User/>`)
+увидят, что портрета больше нет (URL даст 404 → fallback на `<User/>`)
 ```
 
 ⚠️ Копии портрета внутри существующих *.ltproj НЕ трогаются при delete — работающие игры продолжают работать.
@@ -1930,7 +2036,7 @@ optimize-portrait-png + components); `portrait-manager-page.tsx` — тонка�
 6. portraits.json проекта: upsert { nid: name, blinking_offset, smiling_offset, info_offset: 0 }
 7. units.json: unit.portrait_nid = name → запись файла
 8. БД (если передан gameNid): characters[].unitData.portrait_nid + portraitMetadata = meta,
-   usedPortraits add(name) / remove(previous, если больше не используется) → insertGame
+usedPortraits add(name) / remove(previous, если больше не используется) → insertGame
 9. Ответ: { portraitNid, metadata, gameUpdated, previousPortraitNid }
 10. 🆕 После ответа api-call публикует событие → живая страница игры обновляется
 ```
@@ -1944,6 +2050,42 @@ assign). Сравнение — нормализованное (без `.png`, �
 «Assigned — current», карточка получает изумрудное кольцо и чип «assigned ✓» на 2.4 с, в заголовке — чип current;
 исключение в родительском `onAssigned` больше не превращает успешный assign в «Replace failed».
 
+### 🆕 Fill JSON из картинки (vision-LLM, волна 16)
+
+Кнопка **«Fill JSON from image»** (`Sparkles`) живёт в двух местах досье: под превью в Fields-табе и в тулбаре
+JSON-таба (перед Reset/Apply). Disabled без загруженной картинки (`hasImageBase64`), во время `fillingJson`
+и пока картинка грузится; спиннер + подсказка «the model is looking at the picture — usually 20–60 s».
+
+```text
+1. POST /portrait-manager/fill-json { imageBase64, originalName? }
+2. Сервер: валидация PNG → vision-промпт (карта атласа + ×4-кроп main ИЛИ статик ≤1024 px)
+→ прокси /v1/vision/chat/completions (файл прикрепляется к чату chat.qwen.ai)
+→ Zod-нормализация: ВСЕ поля (species="human" для людей, skinColor = реальный тон,
+facialExpression = что делает лицо) + один коррекционный ретрай при провале схемы
+3. Offsets: auto-frame (content-driven) → offsetsSource="auto-frame";
+провал детекта → канонические (24,24)/(16,40), offsetsSource="fallback" + warning;
+статик → [0,0], offsetsSource="static"
+4. Клиент: metaToForm(res.metadata) → форма; formToFullMeta → JSON-таб;
+JSON-таб открывается сам + плашка «JSON filled from the image» с note сервера
+(числа offsets и источник видны сразу)
+```
+
+**Offsets больше не «залипают»:** раньше в Edit-режиме любые ненулевые offsets формы (в т.ч. библиотечные
+дефолты 24,24/16,40) сохранялись (`keepOffsets`), и детект сервера молча выбрасывался — «ничего не менялось».
+Теперь `keepOffsets` срабатывает **только** когда сервер НЕ смог детектить (`offsetsSource ≠ "auto-frame"`);
+при успешном детекте числа сервера применяются всегда. Кнопка **«Auto-detect offsets»** тоже всегда
+перезаписывает оба offsets и показывает в плашке их источник (`source: slot-minimum / exact-copy / …`).
+Имя (`originalName`) Fill JSON **не перезаписывает** никогда.
+
+### 🆕 Бэкапилл новых полей (волна 16)
+
+Уже созданные портретЫ и персонажи игр получают `facialExpression` / `skinColor` / явный `species` без ручного
+редактирования: автозапуск при первом `GET /portrait-manager/list` (один раз на процесс), ручной запуск —
+запросом `POST /portrait-manager/backfill-metadata` или `deno task portraits:backfill-metadata`.
+Маркер `data/portrait-checkpoints/portrait-metadata-backfill.json` не даёт перемалывать заполненное; векторы
+пересчитываются только там, где текст эмбеддинга реально изменился (детерминированный embedding прокси).
+Подробности конвейера — в «🎨 Портреты: конвейеры» → «Конвейер 5».
+
 ### Клиентский модуль (`client/src/routes/portrait-manager/`)
 
 **Фильтры и сортировки** (клиентские, сервер не дёргается):
@@ -1952,7 +2094,10 @@ assign). Сравнение — нормализованное (без `.png`, �
   `originalName / gender / age / species / vibe / hairColor / eyeColor / clothing / skinColor / distinctiveFeatures`
 - **Gender:** all / male / female
 - **Age:** all / child / young adult / mature adult / elderly (с сортировкой по `AGE_ORDER`)
-- **Species:** all / human (no species) / динамический список из данных
+- **Species:** all / human (incl. unspecified) / динамический список из данных. 🆕 **Волна 16:** опции и матчинг
+  строятся через канонический ключ вида `speciesKey()` (`helpers.ts`, зеркало серверного `canonical-species.ts`):
+  `orc`/`Ork`/`Ork (Warboss)` сворачиваются в одну опцию `orc`, `gretchin`→`grot`, пустой species и `human` — в
+  `human (incl. unspecified)`; дубли в выпадающем списке больше не появляются
 - **Issues only:** тумблер — показать только портреты без картинки / вектора / записи в TS
 - **Sort:** Name A–Z / Name Z–A / Gender / Age / Species (human first) / **Newest first / Oldest first**
   (`addedAt` из `portrait-added-dates.json`, fallback — mtime PNG)
@@ -1964,12 +2109,13 @@ assign). Сравнение — нормализованное (без `.png`, �
   в selection-режиме — ✓ quick assign (слева) и подсветка `current` / 🆕 `assigned ✓`.
   **Досье = форма (`portrait-dossier.tsx`):**
 - **Просмотр** (клик по карточке): крупный рендер с cache-busting и graceful fallback при 404;
-  🆕 **AtlasMap** — схема 128×112 (×1.5) со всеми 7 регионами (1 main · 2 mini · 3 eyes½ · 4 eyes closed ·
-  5 mouth · 6 talk+smile · 7 talk neutral) + разделители трёх кадров в рядах 6/7 + unused-блок (96,80);
-  реальные `blinkingOffset`/`smilingOffset` показаны как **места назначения** патчей на main-фрейме;
-  🆕 для статика вместо схемы — картинка целиком + бейдж W×H + пояснение «no blink/talk; original in originals/»;
-  блок `describeAppearance()`; разделы **Identity** / **Features** / **Presentation** (DetailRow); **status chips**
-  image/vector/TS source/checkpoint; навигация ←/→ (кнопки + клавиши, игнорируется при фокузе в input);
+  🆕 **AtlasMap упрощён (волна 16):** вместо семи пронумерованных регионов — контур main-кадра + **ДВЕ рамки-
+  назначения** `eyes` (blinkingOffset) и `mouth` (smilingOffset) + легенда с координатами; прочие слоты — еле
+  заметная сетка без подписей; **надписей внутри рамок нет** (текст перекрывал лицо). Для статика — картинка
+  целиком + бейдж W×H + пояснение «no blink/talk; original in originals/»;
+  блок `describeAppearance()` (🆕 + строка `Face: <facialExpression>.`); разделы **Identity** / **Features** /
+  **Presentation** (DetailRow; 🆕 строка `facialExpression` в Features); **status chips** image/vector/TS source/
+  checkpoint; навигация ←/→ (кнопки + клавиши, игнорируется при фокузе в input);
   **Copy JSON** / **Use as template** (`_copy`-суффикс) / **Delete** (confirm) / **Edit**.
 - 🆕 **Прилипнутый футер:** DialogContent = flex-колонка (`overflow-hidden`), внутри скролл-область
   (`flex-1 overflow-y-auto`) + `shrink-0 border-t` футер с кнопками — кнопки всегда видны и в просмотре,
@@ -1982,9 +2128,9 @@ assign). Сравнение — нормализованное (без `.png`, �
   правку originalName, удалён; при смене имени Apply показывает плашку «rename pending» с описанием последствий).
   🆕 **Полный JSON-шаблон по умолчанию:** при добавлении/правке JSON-таб строится через `formToFullMeta(form)`
   (`helpers.ts`) и показывает **ВСЕ поля**, включая дополнительные опциональные — `species`, `skinColor`,
-  `headgear`, `facialHair`, `accessories`, `distinctiveFeatures` — пустыми строками, а не только базовые.
-  Порядок ключей совпадает с формой (Identity → Features → Presentation). После **Apply to fields** JSON
-  остаётся полным. **На сохранение это не влияет:** submit использует `formToMeta(form)`, который опускает
+  🆕 `facialExpression`, `headgear`, `facialHair`, `accessories`, `distinctiveFeatures` — пустыми строками, а не
+  только базовые. Порядок ключей совпадает с формой (Identity → Features → Presentation). После **Apply to fields**
+  JSON остаётся полным. **На сохранение это не влияет:** submit использует `formToMeta(form)`, который опускает
   пустые опциональные поля (чистые данные, как ожидает Zod-схема и скоринг). Форма (Fields-таб) и так
   показывает все строки без скрытия.
 - **Edit** (кнопка в досье): досье превращается в форму — DetailRow → EditRow (инпуты/селекты), картинка загружается
@@ -1998,10 +2144,12 @@ assign). Сравнение — нормализованное (без `.png`, �
   🆕 Загрузка файла — passthrough (`optimize-portrait-png.ts`): размеры из IHDR, лимит 24 МБ, исходные байты;
   статус «Image ready for upload» с размером и пояснением: клиент не ресайзит, сервер запечёт статик в 96×80,
   атлас останется as-is.
-- **Auto-detect offsets** — `POST /portrait-manager/auto-frame` (только 128×112 атласы); 🆕 для статика скрыт.
+- **Auto-detect offsets** — `POST /portrait-manager/auto-frame` (только 128×112 атласы); 🆕 для статика скрыт;
+  🆕 всегда перезаписывает оба offsets и показывает в плашке их источник (`source: … / …`).
+- **🆕 Fill JSON from image** — `POST /portrait-manager/fill-json`; см. «🆕 Fill JSON из картинки» выше.
 - **Preview** с размерами: ✓ atlas as-is / ✓ static portrait — будет запечён в 96×80, original статика в originals/;
-  🆕 AtlasMap в edit/new рисует **сырой атлас целиком** в натуральную величину с якорем (0,0) — видны все регионы,
-  рамки offsets ложатся точно на лицо.
+  🆕 AtlasMap в edit/new рисует **сырой атлас целиком** в натуральную величину с якорем (0,0) — рамки eyes/mouth
+  ложатся точно на лицо.
 - Валидация обязательных полей и числовых offsets; после успеха `scheduleReload` (автоэкспорт TS успевает
   отработать, а `--watch-exclude` не рестартит сервер).
   **Selection-режим (пикер замены):** баннер «Replacing portrait for <unit>» + current nid (🆕 из локального
@@ -2044,8 +2192,8 @@ assign). Сравнение — нормализованное (без `.png`, �
 ├── MutationObserver — ловит картинки, смонтированные после события
 │                      (открытие модалок, ленивые сетки)
 └── Polling GET /portrait-library-version каждые 5 с
-    — ловит правки из других процессов (CLI-синк, Electron, другой браузер)
-      и изменения копий в *.ltproj
+— ловит правки из других процессов (CLI-синк, Electron, другой браузер)
+и изменения копий в *.ltproj
 ```
 
 **Триггеры публикации события:**
@@ -2070,13 +2218,13 @@ assign). Сравнение — нормализованное (без `.png`, �
 ```
 GET /portrait-library-version?since=<ms>&directory=_spore-to-warlord.ltproj
 → {
-    success: true,
-    version: <max mtime всех PNG>,
-    since: <повтор query>,
-    count: <число PNG>,
-    dirs: <число отсканированных директорий>,
-    changed: [<имена, чей mtime > since>]   // без .png
-  }
+success: true,
+version: <max mtime всех PNG>,
+since: <повтор query>,
+count: <число PNG>,
+dirs: <число отсканированных директорий>,
+changed: [<имена, чей mtime > since>]   // без .png
+}
 ```
 
 Сканирует:
@@ -2115,7 +2263,7 @@ DOM-правки) — требует правок потребителя.
 ```text
 1. Electron → IPC dialog:open-portrait (main.js: dialog.showOpenDialog, defaultPath = resolvePortraitsDir)
 2. Браузер Windows → POST /portrait-manager/pick-file → тёплый PowerShell + WinForms OpenFileDialog
-   (InitialDirectory = server/assets/portraits) → { canceled, filePath, fileName, base64 } → File
+(InitialDirectory = server/assets/portraits) → { canceled, filePath, fileName, base64 } → File
 3. Fallback (не-Windows / серверный путь недоступен) → File System Access API → скрытый <input type=file>
 ```
 
@@ -2127,10 +2275,10 @@ DOM-правки) — требует правок потребителя.
 ```text
 stdin  (Deno → PS): строка = base64(UTF-8 initialDir); 'EXIT' — завершение
 stdout (PS → Deno): READY                — процесс готов
-                    OPEN                 — диалог вызван (ShowDialog пошёл)
-                    OK <base64 path>     — файл выбран
-                    CANCEL               — пользователь отменил
-                    ERR <base64 message> — ошибка PowerShell
+OPEN                 — диалог вызван (ShowDialog пошёл)
+OK <base64 path>     — файл выбран
+CANCEL               — пользователь отменил
+ERR <base64 message> — ошибка PowerShell
 ```
 
 Base64 с обеих сторон — никаких проблем с кодировками консоли и пробелами/кириллицей в путях.
@@ -2194,9 +2342,7 @@ stderr PowerShell дренируется в консоль сервера (`[por
   пока пользователь выбирает/отменяет (это нормально).
 - Логи сервера: `[portrait-picker] spawning warm powershell picker…` / `warm powershell picker READY` /
   `pick requested, initial dir: …` / `dialog opened — waiting for user selection` / `picked: <path> (N bytes)` /
-  `pick canceled` / `pick failed: …` / `powershell exited, code: …`.
-
----## 3. **Electron (`electron/`)** — Desktop-обёртка
+  `pick canceled` / `pick failed: …` / `powershell exited, code: …`.## 3. **Electron (`electron/`)** — Desktop-обёртка
 
 ```text
 electron/
@@ -2423,15 +2569,54 @@ Bretonnia / Skaven / Old World → Fantasy; sigmarite / stormcast → AoS; и т
   предметы вырезаются (`stripPropPhrases`), размерный эпитет снимается при конфликте с биологией вида,
   осиротевшая запятая перед точкой убирается. Идемпотентно, без LLM; `promptHash` не меняется.
 
+### 🆕 Vision-чат прокси: `/v1/vision/chat/completions` (волна 16)
+
+Отдельный эндпоинт на импортированном Flask app (`mantella_deepseek/src/vision_chat.py`, регистрируется в
+`main.py` импортом модуля — как `image_gen.py`). Обычный `/v1/chat/completions` картинки **не умеет**
+(prompt_builder схлопывает content-парты в текст), поэтому vision живёт отдельно и ничего не ломает в
+текстовом чате и генерации изображений.
+
+```text
+POST /v1/vision/chat/completions
+{ model?, system?, prompt?, images: [dataUrl | {name, dataUrl}], response_format? }
+или OpenAI messages с content-партами type=image_url
+▼ проверки: auto_mode ON (409 auto_mode_off), browser ready + авторизован (503),
+модель-селектор GUI = qwen (409 wrong_model), чат не занят (409 busy),
+картинки ≤4 и ≤16 МБ каждая (400)
+▼ прикрепление к чату chat.qwen.ai, ПО ОДНОМУ файлу, цепочка стратегий:
+1. clipboard-paste (JS)  — ClipboardEvent('paste') c DataTransfer(File)
+2. drag-drop (JS)        — DragEvent dragenter/dragover/drop c тем же File
+3. clipboard-paste (OS)  — PowerShell WinForms Clipboard::SetImage + Ctrl+V
+4. menu-plus-upload      — «+» (div.mode-select-open) → «Загрузить вложение»
+5. input[type=file]      — прямой set_input_files (последний шанс)
+▼ верификация после КАЖДОГО файла: счётчик вложений (div.vision-item-container /
+img.vision-item-image) + имя из alt/title/aria-label + «загрузка ещё идёт»;
+хвосты прошлой попытки снимаются кнопкой «Удалить файл» ДО начала;
+если файл с таким именем уже прикреплён — повтор не добавляется
+▼ отправка промпта штатным manager._send_once + валидация structured output
+по схеме клиента (json_schema/json_object) + 1 ретрай с повторным прикреплением
+▼ ответ OpenAI-совместимый chat.completion; картинки НЕ логируются никогда
+Ошибки: 400 no_images/invalid_image · 409 auto_mode_off/wrong_model/busy ·
+429 quota_exhausted · 502 invalid_structured_output · 503 browser_not_ready/
+browser_automation_failed (в т.ч. «изображение не прикрепилось»)
+GET /v1/vision/chat/completions — probe: { ready, vision_model, auto_mode, max_images,
+max_image_mb, attach_strategies, attach_verify, hint }
+```
+
+Потребитель: `server/ai/gen-portrait-metadata-from-image.ts` (Fill JSON). Требования: модель **qwen**,
+авто-режим включён, браузер авторизован в chat.qwen.ai.
+
 ### Portrait Manager
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` + `addedAt`. Мержит checkpoint + TS-источник + 🆕 runtime-оверлей; 🆕 `staticPortrait` выводится из IHDR файла |
+| `GET` | `/portrait-manager/list` | Список всех портретов с флагами `hasImage` / `hasVector` / `inTsSource` / `inCheckpoint` + `addedAt`. Мержит checkpoint + TS-источник + 🆕 runtime-оверлей; 🆕 `staticPortrait` выводится из IHDR файла; 🆕 **планирует бэкапилл** новых полей (`scheduleMetadataBackfill`, один раз на процесс, fire-and-forget через 5 с) |
 | `POST` | `/portrait-manager/add` | Добавление: `{ metadata: PortraitMetadata, imageBase64 }` — валидация Zod + 🆕 структурная валидация PNG; 🆕 статик: bake 96×80 + оригинал → `originals/`; атлас 128×112: lossless as-is, отдельный оригинал не создаётся; эмбеддинг, запись в 4 места (assets + vectors + checkpoint + 🆕 runtime-оверлей); 🆕 TS-источник обновляется автоэкспортом (дебаунс ~800 мс, watcher не рестартит сервер thanks to `--watch-exclude`); 🆕 sync PNG+offsets в *.ltproj через `sync-portrait-to-projects` |
 | `POST` | `/portrait-manager/update` | 🆕 Редактирование: `{ originalName, metadata, imageBase64?, rename? }` — картинка опциональна; 🆕 `rename:true` + отличающееся `metadata.originalName` = переименование сквозь библиотеку/векторы/все *.ltproj (без флага — 400 с пояснением); 🆕 без картинки статик re-bake из `originals/`, атлас игнорирует/снимает legacy-original; эмбеддинг переиспользуется при неизменном тексте; 🆕 оверлей + sync в проекты при изменении картинки/rename |
 | `POST` | `/portrait-manager/delete` | Удаление: `{ originalName }` — 🆕 оверлей `deleted[]` + PNG + original статика из `originals/` (если был) + векторы (data/ + seed-data/) + checkpoint; автоэкспорт TS через дебаунс; копии в *.ltproj **не трогаются** |
-| `POST` | `/portrait-manager/auto-frame` | 🆕 Автодетект: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset }` для атласов 128×112; blink-источник (96,48), рот-источник (96,64) + fallback (96,80) если (96,64) пустой/однородный; 🆕 статик → 400 «offsets не нужны» |
+| `POST` | `/portrait-manager/auto-frame` | 🆕 Автодетект: `{ imageBase64 }` → `{ blinkingOffset, smilingOffset, 🆕 blinkSource, mouthSource, notes }` для атласов 128×112. 🆕 **Волна 16:** content-driven (точные копии слотов вне main → рот = нижняя копия; глаза = точная копия над ртом ИЛИ резкий глобальный минимум глазного слота в полосе над ртом ИЛИ кожная маска с tie-break вниз; фолбэк — канонические (24,24)/(16,40), НЕ нули); `OffsetSource = exact-copy\|slot-minimum\|band-mask\|canonical`; 🆕 статик → 400 «offsets не нужны» |
+| `POST` | `/portrait-manager/fill-json` | 🆕 **Fill JSON (волна 16):** `{ imageBase64, originalName? }` → vision-LLM через прокси `/v1/vision/chat/completions` → ПОЛНЫЙ JSON метаданных. Модель возвращает **все** поля: species (`"human"` для людей — больше не опускается), skinColor (реальный тон), 🆕 facialExpression, + обязательные gender/age/hairColor/eyeColor/vibe/clothing и опциональные extras; offsets модель НЕ угадывает — их считает сервер (auto-frame, фолбэк канон). Ответ: `{ success, metadata, filled[], atlas, staticPortrait, width, height, imageCount, 🆕 blinkingOffset, smilingOffset, offsetsSource: "auto-frame"\|"fallback"\|"static", note (с числами), warnings[] }`. Ничего не сохраняется |
+| `POST` | `/portrait-manager/backfill-metadata` | 🆕 **Бэкапилл (волна 16):** ручной прогон доборa `facialExpression`/`skinColor`/`species` для уже созданных портретов (LLM-батчи из существующего описания, chunks 20, temp 0.2) и персонажей игр (детерминированно из `appearanceDossier`); species пусто → `"human"` без LLM; маркер прогресса `data/portrait-checkpoints/portrait-metadata-backfill.json`; ответ `{ success, portraitsUpdated, vectorsRefreshed, gamesUpdated, charactersUpdated, chunks, remaining }` |
 | `GET` | `/portrait-manager/image?name=X` | 🆕 Сырой PNG без кропа (`no-store`) — Edit-превью полного атласа |
 | `GET` | `/portrait-manager/image?name=X&crop=1` | 🆕 Первый фрейм 96×80 **только для атласа**; статик — целиком (сетка/досье) |
 | `POST` | `/portrait-manager/pick-file` | 🆕 Нативный OS-диалог выбора PNG (тёплый PowerShell, старт в папке портретов) → `{ canceled, filePath, fileName, base64 }`; `?probe=1` — готовность без диалога; busy → 409; non-Windows → `{ unsupported:true }` |
@@ -2481,9 +2666,7 @@ Bretonnia / Skaven / Old World → Fantasy; sigmarite / stormcast → AoS; и т
 [get-portrait] ✓ Serving: orc_portrait_gba.png (from _spore-to-warlord.ltproj) (3421 bytes)
 [get-portrait] 🛡️  Class icon Soldier: cropped 320x72 → 80x72 (from 0,0)
 [get-portrait] ✗ Class icon NOT FOUND: SomeCustomClass
-```
-
----## 🧠 AI Pipeline: создание игры (Вариант B)
+```## 🧠 AI Pipeline: создание игры (Вариант B)
 
 Создание игры разделено на две фазы: автоматическая подготовка мира и генерация пролога по клику пользователя.
 
@@ -3031,6 +3214,11 @@ TEXT-колонка `narrative_overview`.
   🆕 **Rename и БД:** `usedPortraits`/`characters[].portraitMetadata` освежаются ближайшим assign
   (в selection-режиме менеджер делает его сам сразу после rename); отображение на сайте корректно сразу,
   потому что карточки гидратируются из живого `units.json`.
+  🆕 **Бэкапилл новых полей и БД (волна 16):** `backfill-portrait-metadata.ts` читает `getAllGames()` и для персонажей
+  с `appearanceDossier` детерминированно добирает `portraitMetadata.species` (← `dossier.race` || `"human"`),
+  `facialExpression` (← read из `dossier.expression`, часть после «—») и `skinColor` (← первый тон `dossier.skin`);
+  `insertGame` вызывается только при реальных изменениях. Библиотечные записи бэкапиллятся через оверлей +
+  checkpoint (см. «🎨 Портреты: конвейеры» → «Конвейер 5»).
 - `deadCharacters` сервер исторически пишет как `{name, role}`; клиент резолвит tolerant
   (`characterNid || name || firstName`).
 
@@ -3216,9 +3404,17 @@ age: "child" | "young adult" | "mature adult" | "elderly";
 species?: string; skinColor?: string;
 hairColor: string; eyeColor: string; vibe: string; clothing: string;
 headgear?: string; facialHair?: string; accessories?: string; distinctiveFeatures?: string;
+// 🆕 волна 16: что делает лицо (брови/рот/read, 2-6 слов). Заполняют vision Fill JSON
+// и бэкапилл (из описания портрета / из appearanceDossier). В эмбеддинг-текст строка
+// `Facial Expression:` дописывается ТОЛЬКО при наличии поля → старые векторы валидны.
+facialExpression?: string;
 blinkingOffset: [number, number]; smilingOffset: [number, number];
 staticPortrait?: boolean;              // 🆕 выводится сервером из размера PNG (≠128×112)
 }
+// 🆕 Семантика species/skinColor после волны 16: vision Fill JSON и бэкапилл пишут species
+// ВСЕГДА ("human" для людей — синонимы нормализуются серверным canonical-species.ts);
+// skinColor = реальный видимый тон (человеческие тона больше не вырезаются). Legacy-записи
+// могут не иметь этих полей — читатели трактуют отсутствие species как "human".
 // 🆕 При Save & assign сгенерированного портрета: eyeColor = "dark" (глаза залочены),
 // headgear = dossier.accessories (только головной убор), аксессуары в поле accessories не пишутся.
 // server/types/character/unit-data.ts
@@ -3343,6 +3539,13 @@ attachAppearanceDossiers(characters, ctx /* + universe? */): Promise<number>
 genRaceDossier({ race, worldName?, worldDescription?, tone?, universe? }): Promise<RaceDossier>
 ensureRaceDossier({ gameNid, race, worldName?, worldDescription?, tone?, targetLanguage?, force?, universe? })
 : Promise<RaceDossierEntry | null>   // 🆕 кэш свежий только при совпадении universe+canonRev; устаревший перегенерируется сам
+// 🆕 server/portrait-processing/canonical-species.ts (волна 16) — канонический ключ вида
+canonicalSpecies(raw?): string       // trim+lowercase, скобки-подвиды и хвосты после ","/";" отброшены,
+// таблица алиасов (ork/orcs/ork-boy→"orc", gretchin→"grot", human-синонимы→"human"), пусто→"human"
+isHumanSpecies(raw?): boolean
+// client/src/routes/portrait-manager/helpers.ts (волна 16) — зеркало для фильтра
+speciesKey(raw?): string             // тот же канонический ключ на клиенте
+speciesLabel(key): string            // "human" → "human (incl. unspecified)"
 // Character (финальный)
 interface Character {
 characterIdea: CharacterIdea;
@@ -3413,12 +3616,32 @@ interface PortraitEntry {
 metadata: PortraitMeta;
 hasImage: boolean; hasVector: boolean; inTsSource: boolean; inCheckpoint: boolean;
 addedAt?: string | null;
+imageMtimeMs?: number | null;
 }
 interface PortraitSelectionTarget {
 unitNid: string; unitName: string; gameNid: string; directory: string;
 currentPortraitNid?: string;
 onAssigned: (portraitNid: string) => void;
 onCancel?: () => void;
+}
+// 🆕 волна 16: источники offsets
+type OffsetSource = "exact-copy" | "slot-minimum" | "band-mask" | "canonical";
+type FillJsonOffsetsSource = "auto-frame" | "fallback" | "static";
+interface AutoFrameResponse {
+success: boolean;
+blinkingOffset?: [number, number]; smilingOffset?: [number, number];
+staticPortrait?: boolean;
+blinkSource?: OffsetSource; mouthSource?: OffsetSource; notes?: string[];   // 🆕
+error?: string;
+}
+interface FillJsonResponse {
+success: boolean;
+metadata?: PortraitMeta;            // ПОЛНАЯ мета (все поля + offsets + staticPortrait)
+filled?: string[]; atlas?: boolean; staticPortrait?: boolean;
+width?: number; height?: number; imageCount?: number;
+blinkingOffset?: [number, number]; smilingOffset?: [number, number];  // 🆕 дубль на верхнем уровне
+offsetsSource?: FillJsonOffsetsSource;                                 // 🆕 откуда числа
+note?: string; warnings?: string[]; error?: string;
 }
 interface DossierEditorApi {
 form: FormState; set: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
@@ -3428,8 +3651,19 @@ loadingImage: boolean;
 picking: boolean;
 hasImageBase64: boolean;
 autoFraming: boolean; autoFrame: () => void;
+fillJson: () => void; fillingJson: boolean;          // 🆕 волна 16
+jsonFillToken: number; jsonFillNote: string | null;  // 🆕 волна 16 (плашка + авто-переключение на JSON-таб)
 submit: () => void; submitting: boolean; cancel: () => void;
 pickImage: () => void; onFile: (file: File) => void; onPreviewError: () => void;
+}
+// client: FormState (волна 16: + facialExpression)
+interface FormState {
+originalName: string; gender: "male" | "female"; age: PortraitMeta["age"];
+species: string; skinColor: string; hairColor: string; eyeColor: string;
+facialExpression: string;                     // 🆕
+vibe: string; clothing: string; distinctiveFeatures: string;
+headgear: string; facialHair: string; accessories: string;
+blinkX: string; blinkY: string; smileX: string; smileY: string;
 }
 // server/types/events/event.ts
 interface Event {
@@ -3444,9 +3678,7 @@ _source: string[];                  // 🔑 движок исполняет им
 _source_original?: string[];        // английский канон (источник для повторного перевода)
 _translations?: Record<string, string[]>;
 }
-```
-
----## 🎮 Incomplete Games System
+```## 🎮 Incomplete Games System
 
 **Игра считается incomplete, если `chapters.length === 0`.**
 | Тип | Условие | Цвет | Отображение |
@@ -3548,15 +3780,21 @@ deno task server
 автоэкспорт делает это сам на каждой мутации |
 | `deno task portraits:sync-projects` | 🆕 Массовая раскатка портретов из библиотеки во все `*.ltproj` (PNG +
 portraits.json). Автоматически запускается при assign из менеджера |
+| 🆕 `deno task portraits:backfill-metadata` | 🆕 **Волна 16:** ручной прогон бэкапилла новых полей метаданных
+(`facialExpression` / `skinColor` / `species`) для уже созданных портретов библиотеки и персонажей игр;
+маркер прогресса не даёт перемалывать заполненное |
 | `deno run --allow-all portrait-processing/optimize-portrait-png.ts [name] [--no-key] [--no-bake]` | 🆕 Подготовка всей
 библиотеки или одного портрета: статики запекаются в 96×80 из `originals/` (если есть) или текущего файла; атласы
 128×112 проходят lossless as-is, legacy-оригиналы атласов снимаются; `--no-key` — без правки фона; `--no-bake` — без
 bake статиков |
 | `deno run --allow-all portrait-processing/repair-portrait-refs.ts [--dry-run] [project.ltproj]` | 🆕 Починка ссылок:
 PNG+manifest в проектах, валидность PNG по содержимому, регистрация PNG-сирот; не зависит от читаемости units.json |
+| 🆕 `deno run --allow-all portrait-processing/auto-frame-portrait.ts [path.png]` | 🆕 Волна 16: прогон content-driven
+детекта offsets на конкретном атласе с печатью `{ blinkingOffset, smilingOffset, blinkSource, mouthSource, notes }` |
 | 🆕
-`deno check ai/universe-canon.ts ai/portrait-expression-library.ts ai/types/appearance-dossier.ts ai/types/race-dossier.ts ai/race-dossier-store.ts ai/build-portrait-prompt.ts ai/gen-appearance-dossier.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts` |
-Проверка типов конвейера внешности, выражений и канона вселенной после правок (🆕 запускать **из `server/`**) |
+`deno check ai/universe-canon.ts ai/portrait-expression-library.ts ai/types/appearance-dossier.ts ai/types/race-dossier.ts ai/race-dossier-store.ts ai/build-portrait-prompt.ts ai/gen-appearance-dossier.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts routes/portrait-manager-fill-json.ts portrait-processing/backfill-portrait-metadata.ts portrait-processing/canonical-species.ts portrait-processing/auto-frame-portrait.ts` |
+Проверка типов конвейера внешности, выражений, канона вселенной и 🆕 vision/backfill/автодетекта после правок (🆕
+запускать **из `server/`**) |
 🆕 **Миграция старых досье** — не deno-task, а вызовы поверх HTTP API. С волны 15 канон расы **лечится сам**
 (устаревший/legacy перегенерируется при первом касании `/appearance-dossier`), поэтому обязательны только два шага:
 A: любой `POST /appearance-dossier` со снапшотом (освежение расы/анатомии/expression/summary) →
@@ -3573,14 +3811,18 @@ npm run dev
 # HMR + http://localhost:5173
 ```
 
-### Терминал 3 — Mantella Proxy (LLM + Embeddings + 🆕 Images)
+### Терминал 3 — Mantella Proxy (LLM + Embeddings + 🆕 Images + 🆕 Vision)
 
 ```powershell
 cd P:\Users\Alexey\Desktop\mantella_deepseek
 python main.py
-# Flask на http://127.0.0.1:5000 (chat/completions + embeddings + 🆕 images/generations)
+# Flask на http://127.0.0.1:5000 (chat/completions + embeddings + 🆕 images/generations + 🆕 vision/chat/completions)
 # 🆕 Генерация изображений: модель-селектор = qwen, авто-режим включён,
 #    браузер подключён и авторизован в chat.qwen.ai (src/image_gen.py)
+# 🆕 Vision-чат (src/vision_chat.py, импорт регистрирует маршрут в main.py):
+#    модель-селектор = qwen, авто-режим включён, браузер авторизован в chat.qwen.ai;
+#    картинки прикрепляются к чату цепочкой стратегий (paste JS → drop JS → буфер Windows+Ctrl+V
+#    → меню «+» → input[type=file]) с верификацией по DOM после каждого файла
 ```
 
 > **Python-окружения:** движок и редактор на Windows запускаются embedded-питоном
@@ -3599,7 +3841,8 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
 `approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`,
-🆕 `appearance-dossier`, 🆕 `race-dossier`, 🆕 `portrait-generate`, 🆕 `universe`
+🆕 `appearance-dossier`, 🆕 `race-dossier`, 🆕 `portrait-generate`, 🆕 `universe`,
+🆕 `fill-json`, 🆕 `backfill`, 🆕 `vision`
 Полезные сообщения пайплайна:
 
 - `Checkpoint saved: …`, `Resuming: skipping …`
@@ -3654,11 +3897,15 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[appearance-dossier] expression re-picked for <name>: <KEY> — <reason>` — точечный выбор выражения
   (`pickExpression:true`); `reason` — чем этот блок подходит персонажу
 -
+
 `[appearance-dossier] species canon "<Race>" refreshed (stale/legacy cache) → applied to N character(s) of <gameNid> (universe=<label>)` —
 канон расы был устаревшим/legacy и перегенерировался **сам**, без ручного `forceRace`
+
 -
+
 `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid> (universe=<label>, rev=2, replaced stale/legacy canon)` —
 хвост `replaced stale/legacy canon` появляется только когда старая запись была заменена
+
 - в логе ролла: `expression=<KEY>(character-fit)` — блок выбрала модель под характер;
   `expression=<KEY>(fallback)` — сработал fallback из ролла
 - в итоговом логе роута: `expression=<NAME> [picked]` — это был точечный `pickExpression`
@@ -3718,10 +3965,36 @@ bulk `forceRace`
 
 - `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
   `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
+  **🆕 Fill JSON / автодетект offsets / бэкапилл (волна 16):**
+- `[portrait-fill-json] atlas|static WxH, N image(s), prompt N chars, M field(s) in N ms (attempt K)` — итог vision-
+  вызова и нормализации; `attempt 2` = сработал коррекционный ретрай
+- `[portrait-fill-json] attempt N failed validation: …` — схема не прошла, причина уйдёт в ретрай
+- `[portrait-fill-json] atlas WxH: N field(s), blink=(x,y) smile=(x,y) (source=auto-frame|fallback)` — offsets и их
+  источник в ответе
+- `[portrait-fill-json] auto-frame failed: …` — детект упал, роут ставит канонические (24,24)/(16,40) + warning
+- `[portrait-manager] auto-frame: blink=(x,y) smile=(x,y) sources=<blink>/<mouth>` — ручной Auto-detect offsets
+-
+`[portrait-backfill] done: N portrait(s) updated, M vector(s) refreshed, K game(s) / L character(s) backfilled from dossiers` —
+итог прогона
+- `[portrait-backfill] auto-run: N portrait(s), M character(s) filled` — фоновый автозапуск после первого
+  `GET /portrait-manager/list`
+- `[portrait-backfill] chunk K LLM failed — deterministic part only: …` — батч упал, species="human" всё равно
+  проставлен
+- `[portrait-backfill] vector refresh failed for "<name>": …` / `marker write failed: …` — нефатальные сбои записей
   **🆕 Прокси генерации изображений (консоль mantella_deepseek):**
 - `image_gen: картинка готова за Nс, скачиваю оригинал` / `image_gen: скачано N байт`
 - `image_gen: транзиентная ошибка evaluate (навигация?): …` — Qwen перезагрузил страницу, опрос переживает
 - `POST /v1/images/generations` с `{bytes, elapsed}` — итог HTTP-генерации
+  **🆕 Прокси vision-чата (консоль mantella_deepseek, волна 16):**
+- `POST /v1/vision/chat/completions` с `{images:[{name,bytes}], prompt_len, schema}` — входящий запрос; **base64 и
+  data URL не логируются никогда**, только имена и размеры
+- `vision_chat: снято хвостовых вложений прошлой попытки: N` / `vision_chat: baseline вложений=N, scope=…, name_trust=…`
+- `vision_chat[clipboard-paste(JS)]: <file> → dispatch (targets=N, preventDefault=True)` — событие ушло в DOM
+- `vision_chat[<strategy>]: <file> прикреплён (count=N, items=N, imgs=N, alt=да|нет, за Nс)` — верификация по DOM
+- `vision_chat: все N вложения на месте (count=N, names=M/N, alts=[…]) за Nс` — фаза прикрепления завершена
+- `vision_chat: во вложениях N файлов вместо M — в чате остались лишние файлы, сними их вручную` — предупреждение
+- `=== ДИАГНОСТИКА VISION-ПРИКРЕПЛЕНИЯ ===` — дамп селекторов/счётчиков при провале прикрепления
+- `vision_chat: ответ готов {images, answer_len, elapsed}` — итог; ошибки браузера → `browser_automation_failed`
   **Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
   `[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
   `[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
@@ -3742,6 +4015,9 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 });
 ```
 
+🆕 **Волна 16:** embedding детерминированный (SHA-256 прокси), поэтому бэкапилл пересчитывает вектор только там,
+где текст эмбеддинга реально изменился (дописалась строка `Facial Expression:` / `Skin Color:` / `Species:`);
+`species="human"` строку не добавляет → векторы людей не инвалидируются.
 ---
 
 ## 📦 Размеры seed-data файлов
@@ -3755,8 +4031,23 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 | `portraits-male.json` | 11.7 MB | ~100 мужских портретов |
 | `scene-backgrounds.json` | 18.6 MB | Фоны сцен + векторы |
 
-**Общий размер seed-data:** ~49 MB
----## 🆕 Последние изменения (полный список волн)
+**Общий размер seed-data:** ~49 MB## 🆕 Последние изменения (полный список волн)
+
+### 🆕 Волна 16: Fill JSON через vision-LLM + полное описание + бэкапилл + content-driven автодетект
+
+| Что | Где | Зачем |
+|-----|-----|-------|
+| **Fill JSON из картинки** 🆕 | `server/routes/portrait-manager-fill-json.ts` (new), `server/routes/index.ts`, `client/.../portrait-manager.tsx` (`handleFillJson`), `client/.../portrait-dossier.tsx` (кнопки в Fields и JSON-табах), `client/.../types.ts` (`FillJsonResponse`) | Уже загруженная картинка + промпт уходят в vision-LLM и возвращают **полный** JSON метаданных; ничего не сохраняется — решение принимает человек. Кнопка disabled без картинки; спиннер + подсказка «20–60 s»; после успеха JSON-таб открывается сам с плашкой и числами offsets |
+| **Vision-эндпоинт прокси** 🆕 | `mantella_deepseek/src/vision_chat.py` (new), `mantella_deepseek/main.py` (импорт регистрирует маршрут) | Обычный `/v1/chat/completions` картинки не умеет (content-парты схлопываются в текст). Отдельный `/v1/vision/chat/completions` прикрепляет файл(ы) к чату chat.qwen.ai цепочкой стратегий (paste JS → drop JS → буфер Windows+Ctrl+V → меню «+» → `input[type=file]`), верифицирует по DOM **после каждого файла** (счётчик `vision-item-container`/`img.vision-item-image` + имя из `alt`), снимает хвосты прошлой попытки кнопкой «Удалить файл», не добавляет дубликаты; structured output валидируется по схеме клиента + 1 ретрай с повторным прикреплением. Картинки не логируются никогда |
+| **Vision возвращает ВСЕ поля** 🆕 | `server/ai/gen-portrait-metadata-from-image.ts` (new) | Прежние правила «опускай species/skinColor для людей» удалены: `species` (`"human"` для людей, синонимы нормализуются), `skinColor` (реальный видимый тон) и 🆕 `facialExpression` — **обязательные ключи** схемы и промпта; offsets модель не угадывает. Для атласа в промпт уходит карта регионов + ×4-кроп main-фрейма; статик даунскейлится ≤1024 px только для копии модели |
+| **🆕 Поле `facialExpression`** 🆕 | `server/types/portraits/portrait-metadata.ts`, `server/portrait-processing/build-portrait-embedding-text.ts`, `client/.../types.ts`, `constants.ts`, `helpers.ts`, `portrait-dossier.tsx` | Что делает лицо (брови/рот/read, 2–6 слов). Заполняют vision Fill JSON и бэкапилл; редактируемо в Fields-табе и в JSON-шаблоне; `describeAppearance` печатает `Face: …`; в эмбеддинг-текст строка дописывается **только при наличии** поля → старые векторы валидны |
+| **Бэкапилл новых полей** 🆕 | `server/portrait-processing/backfill-portrait-metadata.ts` (new), `server/routes/index.ts`, `server/deno.json` (task), `server/routes/portrait-manager.ts` (schedule из list) | Уже созданные портретЫ и персонажи получают `facialExpression`/`skinColor`/`species` без ручного редактирования: библиотека — пакетным LLM-прогоном **из существующего описания** (chunks 20, temp 0.2), игры — детерминированно из `appearanceDossier`; `species` пусто → `"human"` без LLM; маркер `data/portrait-checkpoints/portrait-metadata-backfill.json`; автозапуск один раз на процесс из `GET /portrait-manager/list` (fire-and-forget через 5 с) + `POST /portrait-manager/backfill-metadata` + `deno task portraits:backfill-metadata` |
+| **Канонический ключ вида** 🆕 | `server/portrait-processing/canonical-species.ts` (new), `client/.../helpers.ts` (`speciesKey`/`speciesLabel`) | Дубли в фильтре Species (`orc`/`Ork`/`Ork (Warboss)`, `human (no species)`+`human`) устранены: орфография и подвиды сворачиваются в один ключ, пустота и human-синонимы → `"human"`; сервер и клиент используют одну таблицу алиасов |
+| **Content-driven автодетект offsets** 🆕 | `server/portrait-processing/auto-frame-portrait.ts` (переписан) | Старый детект верил каноническим адресам `(96,48)/(96,64)` и сетке шага 8 → рот уезжал на щёку, блинк к брови. Новый: точные копии слотов вне main (рот = самая нижняя копия), глаза = точная копия над ртом ИЛИ **резкий глобальный минимум** глазного слота в полосе над ртом (runner-up ≥ ×2.5) ИЛИ кожная маска с tie-break вниз; шаг 4 + доводка шагом 1; фолбэк — канонические (24,24)/(16,40), **не нули**; возврат `blinkSource`/`mouthSource`/`notes` |
+| **Offsets гарантированы и видны** 🆕 | `server/routes/portrait-manager-fill-json.ts`, `server/routes/portrait-manager.ts` (auto-frame), `client/.../portrait-manager.tsx` | Ответ fill-json несёт offsets **и внутри metadata, и на верхнем уровне** + `offsetsSource` (`auto-frame`/`fallback`/`static`) + `note` с числами; клиент применяет offsets сервера всегда при успешном детекте — прежний `keepOffsets` (сохранявший любые ненулевые, включая библиотечные дефолты, и молча выбрасывавший детект) оставлен только для fallback/static; Auto-detect всегда перезаписывает оба offsets и показывает источник |
+| **AtlasMap упрощён** 🆕 | `client/.../components/atlas-map.tsx` | Персонажу нужны только глаза и рот: вместо семи пронумерованных регионов — контур main-кадра + ДВЕ рамки-назначения `eyes`/`mouth` + легенда с координатами; прочие слоты — еле заметная сетка; **надписи внутри рамок убраны** (перекрывали лицо) |
+| **esbuild-фикс `??`/`‖`** 🆕 | `client/.../helpers.ts`, `server/portrait-processing/canonical-species.ts` | Смешивание `??` и `||` без скобок — parse-error esbuild/TS; фолбэк сгруппирован: `?? (base || "human")` |
+| **Документация волны 16** 🆕 | `docs/parts/01,04,06,08,11,12,13` | Обновлены дерево и таблица UI (Fill JSON, AtlasMap, facialExpression, species-дедуп), конвейеры 4/5 и автодетект, эндпоинты fill-json/backfill/vision, типы (`facialExpression`, `OffsetSource`, `FillJsonResponse`, `DossierEditorApi`), логи vision/fill-json/backfill и таблица волн |
 
 ### 🆕 Волна 15: Выражение под характер + вселенной-осознанный канон расы + санитайзер summary
 
@@ -3820,7 +4111,7 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 | **Сборщик промпта больше не читает кэш расы** 🆕 | `build-portrait-prompt.ts` | Канон попадает в промпт через поле `raceTraits` досье → импорт `race-dossier-store` удалён, `normalizeGameDossiers` остаётся чистым/синхронным, `promptHash` стабилен. Контекст `gameNid`/`raceDossier` **принимается и игнорируется** — благодаря этому `db/games.ts` и `create-next-chapter.ts` править не пришлось |
 | **API: force / reroll / forceRace** 🆕 | `server/routes/appearance-dossier.ts` | Нет снапшота → ролл; `force`\|`reroll` → новый ролл с нуля; снапшот + тот же язык → отдача без LLM + выравнивание канона; другой язык → только перевод; **`forceRace` → новый канон анатомии расы + применение ко ВСЕМ её персонажам в игре**. Ответ: `{ success, cached, rerolled, seed?, dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled }` |
 | **`reroll` в генерации картинки** 🆕 | `server/routes/portrait-manager-generate.ts` | `POST /portrait-manager/generate { gameNid, unitNid, reroll? }`: `reroll:true` сначала роллит новую внешность (имя расы sticky, анатомия из канона), потом рисует по ней; иначе текущий снапшот + `refreshDossierSnapshot` **до** хэширования |
-| **Клиент:Species-UI удалён, Re-roll look** 🆕 | `CharacterDetailModal.tsx`, `CharactersPanel.tsx`, `client/src/types/game.ts` | Спойлер «Species canon» и кнопка «Generate/Regenerate species» удалены (видовая строка видна как «Species anatomy»); `AppearanceEntry = { dossier, translated }`; **ленивая дозаливка при открытии карточки удалена** (`appearanceEnsuredRef` больше нет — открытие карточки не шлёт запросов); `Regenerate` → **Re-roll look** (иконка `Dices`); при смене `portraitPrompt` превью сбрасывается в `stale`; поллинг обрабатывает `status:"idle"`; интерфейс `RaceDossier` с клиента удалён |
+| **Клиент: Species-UI удалён, Re-roll look** 🆕 | `CharacterDetailModal.tsx`, `CharactersPanel.tsx`, `client/src/types/game.ts` | Спойлер «Species canon» и кнопка «Generate/Regenerate species» удалены (видовая строка видна как «Species anatomy»); `AppearanceEntry = { dossier, translated }`; **ленивая дозаливка при открытии карточки удалена** (`appearanceEnsuredRef` больше нет — открытие карточки не шлёт запросов); `Regenerate` → **Re-roll look** (иконка `Dices`); при смене `portraitPrompt` превью сбрасывается в `stale`; поллинг обрабатывает `status:"idle"`; интерфейс `RaceDossier` с клиента удалён |
 | **Миграция старых досье (bulk `forceRace`)** 🆕 | PowerShell A/B/C-скрипт + `routes/appearance-dossier.ts` | A: `force:false` каждому без расы (раса из лора, без LLM) → B: один `forceRace:true` на расу (канон + применение ко всем её персонажам) → C: проверка `distinctTraits=1`. Проверено на `_headbutt-warlords-path` (5 персонажей): `human` — Vexx (183 симв.), `ork` — Snag/Krivach/Burzok (184), `grot` — Shnyr (200); все три **PASS**. Строка ровно в 200 симв. — не обрезка: кламп режет по границе запятой (≤198). ⚠️ **В Волне 15** канон расы лечится **сам** (штамп вселенной/ревизии), обязательны только освежение снапшота и `pickExpression` для legacy-выражений |
 | **Следствие: смена канона промпта** 🆕 | `server/data/generated-portraits/` | `promptHash` изменился → все кэш-превью штатно `stale` (янтарная подсказка «Generate portrait»). Перегенерировать досье для этого не нужно |
 | **Логи волны 13** 🆕 | `gen-appearance-dossier.ts`, `gen-race-dossier.ts`, оба роута | `rolled a new look for <name> (seed=…, race=…, species canon=shared\|own, lore constraints=N)`; `<unit>: rerolled\|snapshot\|rolled`; `species canon "<Race>" regenerated → applied to N character(s)`; `Shared species anatomy "<Race>" ready for <gameNid>`; `Attached N/M random-look dossier(s)`; `[portrait-generate] <unit>: rerolled look (seed=…)` |
@@ -3905,8 +4196,8 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 | **Автоэкспорт TS** 🆕 | `portrait-library-store.ts` | После каждой мутации (add/update/delete) — `scheduleAutoExport` (дебаунс ~800 мс) → `exportPortraitLibraryToTsSource` → запись `all-portrait-options.ts`. Безопасно благодаря `--watch-exclude=portrait-processing/all-portrait-options.ts` в `deno.json`. Серия мутаций коалесится в одну запись |
 | **`--watch-exclude` в `deno.json`** 🆕 | `server/deno.json` | `deno task server` = `deno run --allow-all --watch --watch-exclude=portrait-processing/all-portrait-options.ts server.ts` — запись TS больше не рестартит сервер |
 | **`sync-portrait-to-projects.ts`** 🆕 | `server/portrait-processing/` | Раскатка PNG+offsets в `*.ltproj` (pushToProjects из add/update; task `portraits:sync-projects` для массового sync) — после add/update портрет сразу доступен в игре без re-assign |
-| **Автодетект рот (96,64)** 🆕 | `auto-frame-portrait.ts` | Канонический источник рта — `(96,64)`, а не `(96,80)` (последний в каноне — unused-блок). Fallback на (96,80) только если (96,64) пустой/однородный (`isFlatPatch`) |
-| **AtlasMap регионы 1–7** 🆕 | `atlas-map.tsx` | Схема 128×112 (×1.5) рисует все 7 регионов с нумерацией и названиями; в edit/new — сырой атлас целиком (не кроп); разделители кадров в рядах 6/7; unused-блок (96,80) пунктиром |
+| **Автодетект рот (96,64)** 🆕 | `auto-frame-portrait.ts` | Канонический источник рта — `(96,64)`, а не `(96,80)` (последний в каноне — unused-блок). Fallback на (96,80) только если (96,64) пустой/однородный (`isFlatPatch`). ⚠️ **В Волне 16** детект переписан на content-driven: адреса больше не приоритетны, рот = самая нижняя точная копия, фолбэк — лучший score |
+| **AtlasMap регионы 1–7** 🆕 | `atlas-map.tsx` | Схема 128×112 (×1.5) рисует все 7 регионов с нумерацией и названиями; в edit/new — сырой атлас целиком (не кроп); разделители кадров в рядах 6/7; unused-блок (96,80) пунктиром. ⚠️ **В Волне 16** упрощена до контура main + двух рамок eyes/mouth без подписей внутри |
 | **`merge-docs.py` без автооткрытия** 🆕 | `docs/merge-docs.py` | Убран `os.startfile` / `subprocess` автооткрытие; `--no-open` — no-op для совместимости |
 
 ### 🆕 Волна 5: Надёжность structured-output + раса из self-описания

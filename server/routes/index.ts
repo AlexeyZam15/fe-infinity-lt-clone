@@ -94,6 +94,7 @@ export async function handleRequest(req: Request): Promise<Response> {
   }
 
   let response: Response;
+
   if (req.method === "GET" && url.pathname === "/health") {
     response = handleHealthCheck();
   } else if (req.method === "GET" && url.pathname === "/test-unit-placement/maps") {
@@ -181,6 +182,10 @@ export async function handleRequest(req: Request): Promise<Response> {
     }
   } else if (req.method === "GET" && url.pathname === "/portrait-manager/list") {
     const { handlePortraitManagerList } = await import("./portrait-manager.ts");
+    // 🆕 Автобэкапилл новых полей метаданных (один раз на процесс, fire-and-forget):
+    // species → "human" если не указан, facialExpression/skinColor — из описания.
+    const { scheduleMetadataBackfill } = await import("@/portrait-processing/backfill-portrait-metadata.ts");
+    scheduleMetadataBackfill();
     response = await handlePortraitManagerList();
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/add") {
     const { handlePortraitManagerAdd } = await import("./portrait-manager.ts");
@@ -194,6 +199,25 @@ export async function handleRequest(req: Request): Promise<Response> {
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/auto-frame") {
     const { handlePortraitManagerAutoFrame } = await import("./portrait-manager.ts");
     response = await handlePortraitManagerAutoFrame(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/fill-json") {
+    // 🆕 Fill JSON: загруженная картинка + промпт → vision-LLM → метаданные
+    const { handlePortraitManagerFillJson } = await import("./portrait-manager-fill-json.ts");
+    response = await handlePortraitManagerFillJson(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-manager/backfill-metadata") {
+    // 🆕 Ручной прогон бэкапилла новых полей (species/facialExpression/skinColor)
+    const { runBackfill } = await import("@/portrait-processing/backfill-portrait-metadata.ts");
+    try {
+      const summary = await runBackfill();
+      response = new Response(JSON.stringify({ success: true, ...summary }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch (err) {
+      response = new Response(JSON.stringify({
+        success: false,
+        error: err instanceof Error ? err.message : String(err),
+      }), { status: 500, headers: { "Content-Type": "application/json" } });
+    }
   } else if (req.method === "POST" && url.pathname === "/portrait-manager/generate") {
     const { handlePortraitManagerGenerate } = await import("./portrait-manager-generate.ts");
     response = await handlePortraitManagerGenerate(req);
@@ -223,6 +247,7 @@ export async function handleRequest(req: Request): Promise<Response> {
   headers.set("Access-Control-Allow-Origin", "*");
   headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
   headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight, Braces, Check, ChevronLeft, ChevronRight, Copy, Files, ImageIcon, Loader2,
-  Pencil, Plus, RefreshCw, SlidersHorizontal, Trash2, Upload, Wand2,
+  Pencil, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2, Upload, Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,31 +58,33 @@ export default function PortraitDossier(p: PortraitDossierProps) {
 
   useEffect(() => { setTab("fields"); setApplyMsg(null); }, [open, mode, meta?.originalName]);
 
+  useEffect(() => {
+    if (!editor.jsonFillToken || !editor.jsonFillNote) return;
+    setTab("json");
+    setApplyMsg({ kind: "success", title: "JSON filled from the image", text: editor.jsonFillNote });
+  }, [editor.jsonFillToken, editor.jsonFillNote]);
+
   const dimsSayStatic = editor.dims ? !(editor.dims.w === 128 && editor.dims.h === 112) : null;
   const isStaticPortrait = isEditing && dimsSayStatic !== null
     ? dimsSayStatic
     : meta?.staticPortrait === true;
 
-  // 🆕 Переименование: имя в форме отличается от имени записи.
   const typedName = editor.form.originalName.trim().replace(/\.png$/i, "");
   const storedName = meta?.originalName ?? "";
   const isRenaming = !isNew && isEditing && !!storedName && typedName !== storedName;
   const nameInvalid = isEditing && typedName.length > 0 && /[\/\\]|\.\.|\0/.test(typedName);
 
-  // 🆕 Строка размеров: атлас хранится как есть, статик запекается в кадр 96×80.
-  // Новая картинка (hasImageBase64) = исходник, который УЖЕ будет запечён при Save;
-  // без новой картинки 96×80 = готовый кадр из библиотеки (оригинал в originals/).
   const atlasDims = !!editor.dims && editor.dims.w === 128 && editor.dims.h === 112;
   const frameDims = !!editor.dims && editor.dims.w === 96 && editor.dims.h === 80;
   const dimsNote = !editor.dims
     ? (isNew ? "PNG is required for a new portrait." : "Image is optional — leave unchanged to keep the current PNG.")
     : atlasDims
-      ? `${editor.dims.w}×${editor.dims.h} · ✓ atlas (blink + talk frames) — stored as-is`
-      : editor.hasImageBase64
-        ? `${editor.dims.w}×${editor.dims.h} · → baked into a 96×80 game frame on save; this original is kept in originals/`
-        : frameDims
-          ? `${editor.dims.w}×${editor.dims.h} · ✓ game frame — exactly what the game renders (original in originals/)`
-          : `${editor.dims.w}×${editor.dims.h} · ✓ static portrait — re-baked to 96×80 on save`;
+    ? `${editor.dims.w}×${editor.dims.h} · ✓ atlas (blink + talk frames) — stored as-is`
+    : editor.hasImageBase64
+    ? `${editor.dims.w}×${editor.dims.h} · → baked into a 96×80 game frame on save; this original is kept in originals/`
+    : frameDims
+    ? `${editor.dims.w}×${editor.dims.h} · ✓ game frame — exactly what the game renders (original in originals/)`
+    : `${editor.dims.w}×${editor.dims.h} · ✓ static portrait — re-baked to 96×80 on save`;
 
   const canonicalJson = useMemo(() => JSON.stringify(formToFullMeta(editor.form), null, 2), [editor.form]);
   const jsonError = useMemo(() => {
@@ -91,13 +93,25 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   }, [editor.jsonText, isEditing]);
   const jsonDirty = isEditing && editor.jsonText.trim().length > 0 && editor.jsonText.trim() !== canonicalJson.trim();
 
+  const fillDisabled = !editor.hasImageBase64 || editor.fillingJson || editor.loadingImage;
+  const fillTitle = !editor.hasImageBase64
+    ? "Load a PNG first — the image itself is sent to the LLM"
+    : atlasDims
+    ? "Send the atlas + a ×4 crop of the main 96×80 frame to the LLM. Eyes/mouth offsets are detected on the server and ALWAYS applied."
+    : "Send this portrait to the LLM and fill the metadata JSON (static portrait: offsets stay 0,0)";
+  const fillHint = editor.fillingJson
+    ? "the model is looking at the picture — usually 20–60 s"
+    : !editor.hasImageBase64
+    ? "load a PNG first"
+    : atlasDims
+    ? "atlas-aware: describes the main frame, offsets applied from the server"
+    : "static portrait: describes the bust";
+
   const switchTab = (t: DossierTab) => {
     setTab(t); setApplyMsg(null);
     if (t === "json" && isEditing && !editor.jsonText.trim()) editor.setJsonText(canonicalJson);
   };
 
-  // 🆕 Имя применяется КАК ЕСТЬ. Раньше здесь стоял кламп
-  // «if (!isNew && meta) next.originalName = meta.originalName» — правка молча откатывалась.
   const applyJsonToFields = () => {
     try {
       const obj = JSON.parse(editor.jsonText) as Partial<PortraitMeta>;
@@ -129,8 +143,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const assignBusy = !!selection && (selection.assigning || !!selection.busy);
   const showFooter = isEditing || !!entry;
 
-  // 🆕 Футер вынесен из скролла: контент скроллится внутри, кнопки всегда видны
-  // снизу (и в просмотре, и в редактировании). DialogContent — flex-колонка.
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl">
@@ -155,8 +167,8 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     )}
                   </DialogTitle>
                   <DialogDescription>
-                    {isNew ? "Pick a PNG (OS dialog opens in the portraits folder) and fill the metadata. A 128×112 atlas is stored as-is; any other size is baked into a 96×80 game frame, and your original is kept in originals/."
-                      : isEditing ? "Edit the fields or the JSON tab — including the name. Saving updates the library and every project that uses this portrait."
+                    {isNew ? "Pick a PNG (OS dialog opens in the portraits folder), then fill the metadata by hand or press «Fill JSON from image». Eyes/mouth offsets are detected on the server from the pixels."
+                      : isEditing ? "Edit the fields or the JSON tab — including the name. «Fill JSON from image» reads the loaded picture; «Auto-detect offsets» always overwrites both offsets with the detected values."
                       : "Library metadata used by portrait scoring, vector search and the LLM picker."}
                   </DialogDescription>
                 </DialogHeader>
@@ -194,6 +206,15 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                           )}
                         </div>
                         <div className="text-[11px] text-muted-foreground">{dimsNote}</div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button variant="outline" size="sm" onClick={editor.fillJson} disabled={fillDisabled} title={fillTitle}>
+                            {editor.fillingJson ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                            {editor.fillingJson ? "Reading the portrait…" : "Fill JSON from image"}
+                          </Button>
+                          <span className="text-[10px] text-muted-foreground">{fillHint}</span>
+                        </div>
+
                         <div className="text-[10px] text-muted-foreground/70">Library folder: <code className="rounded bg-muted px-1">{PORTRAITS_DIR_HINT}</code></div>
                       </>
                     ) : (
@@ -205,6 +226,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         )}
                       </div>
                     )}
+
                     {entry && (
                       <div className="flex flex-wrap gap-1.5">
                         <StatusChip ok={entry.hasImage} label="image" />
@@ -213,6 +235,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         <StatusChip ok={entry.inCheckpoint} label="checkpoint" />
                       </div>
                     )}
+
                     <AtlasMap meta={liveMeta} imgSrc={isEditing ? (editor.previewUrl || detailImgSrc) : detailImgSrc}
                       imgOk={isEditing ? (!!editor.previewUrl || detailImgOk) : detailImgOk}
                       atlasSize={isEditing && editor.previewUrl ? editor.dims : null}
@@ -264,8 +287,8 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                               <EditRow label="age" required>
                                 <select className={SELECT_SM_CLS} value={editor.form.age} onChange={(e) => editor.set("age", e.target.value as PortraitMeta["age"])} aria-label="age"><option value="child">child</option><option value="young adult">young adult</option><option value="mature adult">mature adult</option><option value="elderly">elderly</option></select>
                               </EditRow>
-                              <EditRow label="species"><Input className="h-8 text-sm" value={editor.form.species} onChange={(e) => editor.set("species", e.target.value)} placeholder="orc / goblin / elf… (empty = human)" aria-label="species" /></EditRow>
-                              <EditRow label="skinColor"><Input className="h-8 text-sm" value={editor.form.skinColor} onChange={(e) => editor.set("skinColor", e.target.value)} placeholder="olive green / blue / grey…" aria-label="skinColor" /></EditRow>
+                              <EditRow label="species"><Input className="h-8 text-sm" value={editor.form.species} onChange={(e) => editor.set("species", e.target.value)} placeholder="human / orc / goblin / elf…" aria-label="species" /></EditRow>
+                              <EditRow label="skinColor"><Input className="h-8 text-sm" value={editor.form.skinColor} onChange={(e) => editor.set("skinColor", e.target.value)} placeholder="fair / tan / olive / green…" aria-label="skinColor" /></EditRow>
                             </>
                           ) : (
                             <>
@@ -283,6 +306,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             <>
                               <EditRow label="hairColor" required><Input className="h-8 text-sm" value={editor.form.hairColor} onChange={(e) => editor.set("hairColor", e.target.value)} placeholder="bald / silver / black…" aria-label="hairColor" /></EditRow>
                               <EditRow label="eyeColor" required><Input className="h-8 text-sm" value={editor.form.eyeColor} onChange={(e) => editor.set("eyeColor", e.target.value)} placeholder="dark / blue / red…" aria-label="eyeColor" /></EditRow>
+                              <EditRow label="facialExpression"><Input className="h-8 text-sm" value={editor.form.facialExpression} onChange={(e) => editor.set("facialExpression", e.target.value)} placeholder="stern frown / faint smirk / battle grin…" aria-label="facialExpression" /></EditRow>
                               <EditRow label="headgear"><Input className="h-8 text-sm" value={editor.form.headgear} onChange={(e) => editor.set("headgear", e.target.value)} aria-label="headgear" /></EditRow>
                               <EditRow label="facialHair"><Input className="h-8 text-sm" value={editor.form.facialHair} onChange={(e) => editor.set("facialHair", e.target.value)} aria-label="facialHair" /></EditRow>
                               <EditRow label="accessories"><Input className="h-8 text-sm" value={editor.form.accessories} onChange={(e) => editor.set("accessories", e.target.value)} aria-label="accessories" /></EditRow>
@@ -292,6 +316,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             <>
                               <DetailRow label="hairColor" value={meta.hairColor} />
                               <DetailRow label="eyeColor" value={meta.eyeColor} />
+                              <DetailRow label="facialExpression" value={meta.facialExpression} />
                               <DetailRow label="headgear" value={meta.headgear} />
                               <DetailRow label="facialHair" value={meta.facialHair} />
                               <DetailRow label="accessories" value={meta.accessories} />
@@ -311,17 +336,18 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                                   This PNG is not a 128×112 atlas, so it is used as a single static face: no blinking, no talking frames.
                                   Blink/smile offsets are not used and are saved as 0,0. On save the server bakes the
                                   <b className="mx-1 font-medium text-foreground/80">96×80 game frame</b>
-                                  (crop → area-average → snap to the source palette) and keeps your full-resolution upload in
-                                  <code className="mx-1 rounded bg-muted px-1">originals/</code>. Keep the background flat
-                                  <code className="mx-1 rounded bg-muted px-1">#80A080</code> or transparent so it disappears in game.
+                                  and keeps your full-resolution upload in
+                                  <code className="mx-1 rounded bg-muted px-1">originals/</code>.
                                 </div>
                               ) : (
                                 <>
-                                  <EditRow label="blink offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkX} onChange={(e) => editor.set("blinkX", e.target.value)} aria-label="blink X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkY} onChange={(e) => editor.set("blinkY", e.target.value)} aria-label="blink Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
-                                  <EditRow label="smile offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileX} onChange={(e) => editor.set("smileX", e.target.value)} aria-label="smile X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileY} onChange={(e) => editor.set("smileY", e.target.value)} aria-label="smile Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
-                                  <div className="flex items-center gap-2 pt-2">
-                                    <Button variant="outline" size="sm" onClick={editor.autoFrame} disabled={!editor.hasImageBase64 || editor.autoFraming}>{editor.autoFraming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />} Auto-detect offsets</Button>
-                                    <span className="text-[10px] text-muted-foreground">works on 128×112 atlases</span>
+                                  <EditRow label="eyes offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkX} onChange={(e) => editor.set("blinkX", e.target.value)} aria-label="blink X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.blinkY} onChange={(e) => editor.set("blinkY", e.target.value)} aria-label="blink Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
+                                  <EditRow label="mouth offset"><div className="flex items-center gap-2"><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileX} onChange={(e) => editor.set("smileX", e.target.value)} aria-label="smile X" /><Input type="number" className="h-8 w-20 text-sm" value={editor.form.smileY} onChange={(e) => editor.set("smileY", e.target.value)} aria-label="smile Y" /><span className="text-[10px] text-muted-foreground">X / Y</span></div></EditRow>
+                                  <div className="flex flex-wrap items-center gap-2 pt-2">
+                                    <Button variant="outline" size="sm" onClick={editor.autoFrame} disabled={!editor.hasImageBase64 || editor.autoFraming} title="Detect eyes/mouth placement from the atlas pixels — always overwrites both offsets">
+                                      {editor.autoFraming ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />} Auto-detect offsets
+                                    </Button>
+                                    <span className="text-[10px] text-muted-foreground">128×112 atlases · overwrites both offsets and shows their source</span>
                                   </div>
                                 </>
                               )}
@@ -331,7 +357,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                               <DetailRow label="vibe" value={meta.vibe} />
                               <DetailRow label="clothing" value={meta.clothing} />
                               <DetailRow label="type" value={isStaticPortrait ? "static portrait — 96×80 game frame (original in originals/)" : "128×112 atlas (blink + talk)"} />
-                              <DetailRow label="offsets" value={isStaticPortrait ? "not used — static portrait" : `blink (${meta.blinkingOffset.join(", ")}) · smile (${meta.smilingOffset.join(", ")})`} />
+                              <DetailRow label="offsets" value={isStaticPortrait ? "not used — static portrait" : `eyes (${meta.blinkingOffset.join(", ")}) · mouth (${meta.smilingOffset.join(", ")})`} />
                               {selection && (
                                 <DetailRow label="assigned to" value={selection.isCurrent ? `${selection.unitName} (current)` : selection.unitName} />
                               )}
@@ -349,7 +375,11 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                               : <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-medium text-emerald-600 dark:text-emerald-400">in sync</span>}
                             {isRenaming && <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-600 dark:text-amber-400">rename pending</span>}
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button variant="outline" size="sm" onClick={editor.fillJson} disabled={fillDisabled} title={fillTitle}>
+                              {editor.fillingJson ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                              {editor.fillingJson ? "Reading…" : "Fill JSON"}
+                            </Button>
                             <Button variant="outline" size="sm" onClick={() => { editor.setJsonText(canonicalJson); setApplyMsg(null); }}><RefreshCw className="h-3 w-3" /> Reset</Button>
                             <Button size="sm" onClick={applyJsonToFields} disabled={!!jsonError || !jsonDirty}><Check className="h-3 w-3" /> Apply to fields</Button>
                           </div>
@@ -358,7 +388,9 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                         <div className="text-[11px] text-muted-foreground">
                           {jsonError
                             ? jsonError
-                            : "All fields are shown (empty optional fields are omitted on save). Edit any value — including originalName — then Apply to fields. Renaming moves the PNG, metadata, vector and every project reference. staticPortrait is derived from the PNG size on the server; non-atlas images are baked to a 96×80 game frame, the upload stays in originals/."}
+                            : editor.fillingJson
+                            ? `Sending the picture to the LLM — ${fillHint}. Nothing is saved until you press Save.`
+                            : "«Fill JSON» sends the loaded picture to the LLM and returns the complete JSON. Eyes/mouth offsets are computed on the server from the atlas pixels and always applied when detection succeeds — your stored defaults no longer block them. Edit any value, then Apply to fields."}
                         </div>
                         {applyMsg && <Alert variant={applyMsg.kind === "error" ? "destructive" : "default"}><AlertTitle>{applyMsg.title}</AlertTitle>{applyMsg.text && <AlertDescription>{applyMsg.text}</AlertDescription>}</Alert>}
                       </div>
@@ -402,17 +434,18 @@ export default function PortraitDossier(p: PortraitDossierProps) {
               </div>
             </div>
 
-            {/* 🆕 Прилипнутый футер: всегда виден, не уезжает со скроллом */}
             {showFooter && (
               <div className="shrink-0 border-t border-border/50 bg-background px-6 py-3">
                 {isEditing ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs text-muted-foreground">
-                      {isNew ? "Required: name, hair, eyes, vibe, clothing + PNG." : "Image optional. Changing the name renames it everywhere."}
+                      {editor.fillingJson
+                        ? "Reading the portrait with the LLM — nothing is saved yet."
+                        : isNew ? "Required: name, hair, eyes, vibe, clothing + PNG." : "Image optional. Changing the name renames it everywhere."}
                     </div>
                     <div className="flex items-center gap-2">
                       <Button variant="outline" onClick={editor.cancel} disabled={editor.submitting}>Cancel</Button>
-                      <Button onClick={editor.submit} disabled={editor.submitting || editor.loadingImage || nameInvalid || (isEditing && !typedName)}>
+                      <Button onClick={editor.submit} disabled={editor.submitting || editor.loadingImage || editor.fillingJson || nameInvalid || (isEditing && !typedName)}>
                         {editor.submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isNew ? <Plus className="h-4 w-4" /> : isRenaming ? <ArrowRight className="h-4 w-4" /> : <Check className="h-4 w-4" />}
                         {isNew ? "Add to library" : isRenaming ? "Rename & save" : "Save changes"}
                       </Button>

@@ -100,15 +100,21 @@ deno task server
 автоэкспорт делает это сам на каждой мутации |
 | `deno task portraits:sync-projects` | 🆕 Массовая раскатка портретов из библиотеки во все `*.ltproj` (PNG +
 portraits.json). Автоматически запускается при assign из менеджера |
+| 🆕 `deno task portraits:backfill-metadata` | 🆕 **Волна 16:** ручной прогон бэкапилла новых полей метаданных
+(`facialExpression` / `skinColor` / `species`) для уже созданных портретов библиотеки и персонажей игр;
+маркер прогресса не даёт перемалывать заполненное |
 | `deno run --allow-all portrait-processing/optimize-portrait-png.ts [name] [--no-key] [--no-bake]` | 🆕 Подготовка всей
 библиотеки или одного портрета: статики запекаются в 96×80 из `originals/` (если есть) или текущего файла; атласы
 128×112 проходят lossless as-is, legacy-оригиналы атласов снимаются; `--no-key` — без правки фона; `--no-bake` — без
 bake статиков |
 | `deno run --allow-all portrait-processing/repair-portrait-refs.ts [--dry-run] [project.ltproj]` | 🆕 Починка ссылок:
 PNG+manifest в проектах, валидность PNG по содержимому, регистрация PNG-сирот; не зависит от читаемости units.json |
+| 🆕 `deno run --allow-all portrait-processing/auto-frame-portrait.ts [path.png]` | 🆕 Волна 16: прогон content-driven
+детекта offsets на конкретном атласе с печатью `{ blinkingOffset, smilingOffset, blinkSource, mouthSource, notes }` |
 | 🆕
-`deno check ai/universe-canon.ts ai/portrait-expression-library.ts ai/types/appearance-dossier.ts ai/types/race-dossier.ts ai/race-dossier-store.ts ai/build-portrait-prompt.ts ai/gen-appearance-dossier.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts` |
-Проверка типов конвейера внешности, выражений и канона вселенной после правок (🆕 запускать **из `server/`**) |
+`deno check ai/universe-canon.ts ai/portrait-expression-library.ts ai/types/appearance-dossier.ts ai/types/race-dossier.ts ai/race-dossier-store.ts ai/build-portrait-prompt.ts ai/gen-appearance-dossier.ts ai/gen-race-dossier.ts routes/appearance-dossier.ts routes/portrait-manager-generate.ts routes/portrait-manager-fill-json.ts portrait-processing/backfill-portrait-metadata.ts portrait-processing/canonical-species.ts portrait-processing/auto-frame-portrait.ts` |
+Проверка типов конвейера внешности, выражений, канона вселенной и 🆕 vision/backfill/автодетекта после правок (🆕
+запускать **из `server/`**) |
 🆕 **Миграция старых досье** — не deno-task, а вызовы поверх HTTP API. С волны 15 канон расы **лечится сам**
 (устаревший/legacy перегенерируется при первом касании `/appearance-dossier`), поэтому обязательны только два шага:
 A: любой `POST /appearance-dossier` со снапшотом (освежение расы/анатомии/expression/summary) →
@@ -125,14 +131,18 @@ npm run dev
 # HMR + http://localhost:5173
 ```
 
-### Терминал 3 — Mantella Proxy (LLM + Embeddings + 🆕 Images)
+### Терминал 3 — Mantella Proxy (LLM + Embeddings + 🆕 Images + 🆕 Vision)
 
 ```powershell
 cd P:\Users\Alexey\Desktop\mantella_deepseek
 python main.py
-# Flask на http://127.0.0.1:5000 (chat/completions + embeddings + 🆕 images/generations)
+# Flask на http://127.0.0.1:5000 (chat/completions + embeddings + 🆕 images/generations + 🆕 vision/chat/completions)
 # 🆕 Генерация изображений: модель-селектор = qwen, авто-режим включён,
 #    браузер подключён и авторизован в chat.qwen.ai (src/image_gen.py)
+# 🆕 Vision-чат (src/vision_chat.py, импорт регистрирует маршрут в main.py):
+#    модель-селектор = qwen, авто-режим включён, браузер авторизован в chat.qwen.ai;
+#    картинки прикрепляются к чату цепочкой стратегий (paste JS → drop JS → буфер Windows+Ctrl+V
+#    → меню «+» → input[type=file]) с верификацией по DOM после каждого файла
 ```
 
 > **Python-окружения:** движок и редактор на Windows запускаются embedded-питоном
@@ -151,7 +161,8 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
 `approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`,
-🆕 `appearance-dossier`, 🆕 `race-dossier`, 🆕 `portrait-generate`, 🆕 `universe`
+🆕 `appearance-dossier`, 🆕 `race-dossier`, 🆕 `portrait-generate`, 🆕 `universe`,
+🆕 `fill-json`, 🆕 `backfill`, 🆕 `vision`
 Полезные сообщения пайплайна:
 
 - `Checkpoint saved: …`, `Resuming: skipping …`
@@ -206,11 +217,15 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 - `[appearance-dossier] expression re-picked for <name>: <KEY> — <reason>` — точечный выбор выражения
   (`pickExpression:true`); `reason` — чем этот блок подходит персонажу
 -
+
 `[appearance-dossier] species canon "<Race>" refreshed (stale/legacy cache) → applied to N character(s) of <gameNid> (universe=<label>)` —
 канон расы был устаревшим/legacy и перегенерировался **сам**, без ручного `forceRace`
+
 -
+
 `[race-dossier] Shared species anatomy "<Race>" ready for <gameNid> (universe=<label>, rev=2, replaced stale/legacy canon)` —
 хвост `replaced stale/legacy canon` появляется только когда старая запись была заменена
+
 - в логе ролла: `expression=<KEY>(character-fit)` — блок выбрала модель под характер;
   `expression=<KEY>(fallback)` — сработал fallback из ролла
 - в итоговом логе роута: `expression=<NAME> [picked]` — это был точечный `pickExpression`
@@ -270,10 +285,36 @@ bulk `forceRace`
 
 - `[portrait-repair] <project> (N unit reference(s))` + `+ PNG restored: …` / `~ broken PNG replaced: …` /
   `+ portraits.json entry added: …` / `• orphan PNG registered: …` / `✗ NO VALID SOURCE PNG: …` / `i <note>`
+  **🆕 Fill JSON / автодетект offsets / бэкапилл (волна 16):**
+- `[portrait-fill-json] atlas|static WxH, N image(s), prompt N chars, M field(s) in N ms (attempt K)` — итог vision-
+  вызова и нормализации; `attempt 2` = сработал коррекционный ретрай
+- `[portrait-fill-json] attempt N failed validation: …` — схема не прошла, причина уйдёт в ретрай
+- `[portrait-fill-json] atlas WxH: N field(s), blink=(x,y) smile=(x,y) (source=auto-frame|fallback)` — offsets и их
+  источник в ответе
+- `[portrait-fill-json] auto-frame failed: …` — детект упал, роут ставит канонические (24,24)/(16,40) + warning
+- `[portrait-manager] auto-frame: blink=(x,y) smile=(x,y) sources=<blink>/<mouth>` — ручной Auto-detect offsets
+-
+`[portrait-backfill] done: N portrait(s) updated, M vector(s) refreshed, K game(s) / L character(s) backfilled from dossiers` —
+итог прогона
+- `[portrait-backfill] auto-run: N portrait(s), M character(s) filled` — фоновый автозапуск после первого
+  `GET /portrait-manager/list`
+- `[portrait-backfill] chunk K LLM failed — deterministic part only: …` — батч упал, species="human" всё равно
+  проставлен
+- `[portrait-backfill] vector refresh failed for "<name>": …` / `marker write failed: …` — нефатальные сбои записей
   **🆕 Прокси генерации изображений (консоль mantella_deepseek):**
 - `image_gen: картинка готова за Nс, скачиваю оригинал` / `image_gen: скачано N байт`
 - `image_gen: транзиентная ошибка evaluate (навигация?): …` — Qwen перезагрузил страницу, опрос переживает
 - `POST /v1/images/generations` с `{bytes, elapsed}` — итог HTTP-генерации
+  **🆕 Прокси vision-чата (консоль mantella_deepseek, волна 16):**
+- `POST /v1/vision/chat/completions` с `{images:[{name,bytes}], prompt_len, schema}` — входящий запрос; **base64 и
+  data URL не логируются никогда**, только имена и размеры
+- `vision_chat: снято хвостовых вложений прошлой попытки: N` / `vision_chat: baseline вложений=N, scope=…, name_trust=…`
+- `vision_chat[clipboard-paste(JS)]: <file> → dispatch (targets=N, preventDefault=True)` — событие ушло в DOM
+- `vision_chat[<strategy>]: <file> прикреплён (count=N, items=N, imgs=N, alt=да|нет, за Nс)` — верификация по DOM
+- `vision_chat: все N вложения на месте (count=N, names=M/N, alts=[…]) за Nс` — фаза прикрепления завершена
+- `vision_chat: во вложениях N файлов вместо M — в чате остались лишние файлы, сними их вручную` — предупреждение
+- `=== ДИАГНОСТИКА VISION-ПРИКРЕПЛЕНИЯ ===` — дамп селекторов/счётчиков при провале прикрепления
+- `vision_chat: ответ готов {images, answer_len, elapsed}` — итог; ошибки браузера → `browser_automation_failed`
   **Нативный пикер (консоль Deno):** `[portrait-picker] spawning warm powershell picker…`,
   `[portrait-picker] warm powershell picker READY`, `[portrait-picker] pick requested, initial dir: …`,
   `[portrait-picker] dialog opened — waiting for user selection`, `[portrait-picker] picked: <path> (N bytes)`,
@@ -294,6 +335,9 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 });
 ```
 
+🆕 **Волна 16:** embedding детерминированный (SHA-256 прокси), поэтому бэкапилл пересчитывает вектор только там,
+где текст эмбеддинга реально изменился (дописалась строка `Facial Expression:` / `Skin Color:` / `Species:`);
+`species="human"` строку не добавляет → векторы людей не инвалидируются.
 ---
 
 ## 📦 Размеры seed-data файлов
@@ -308,4 +352,3 @@ apiKey: Deno.env.get("EMBEDDING_API_KEY") ?? "dummy-key-for-local-proxy",
 | `scene-backgrounds.json` | 18.6 MB | Фоны сцен + векторы |
 
 **Общий размер seed-data:** ~49 MB
----

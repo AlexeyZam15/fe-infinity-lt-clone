@@ -14,13 +14,11 @@ export interface PortraitMeta {
   smilingOffset: [number, number];
   species?: string;
   skinColor?: string;
+  facialExpression?: string;
   distinctiveFeatures?: string;
   headgear?: string;
   facialHair?: string;
   accessories?: string;
-  // 🆕 Выводится сервером из размера PNG: всё, что не атлас 128×112 —
-  // статичный портрет (используется как есть, без blink/talk). Только чтение:
-  // в форме не редактируется, на сервер не отправляется.
   staticPortrait?: boolean;
 }
 
@@ -31,7 +29,6 @@ export interface PortraitEntry {
   inTsSource: boolean;
   inCheckpoint: boolean;
   addedAt?: string | null;
-  // 🆕 mtime библиотечного PNG — точечный cache-bust вместо общего listVersion
   imageMtimeMs?: number | null;
 }
 
@@ -47,20 +44,45 @@ export interface AddResponse {
   portrait?: PortraitMeta;
   width?: number;
   height?: number;
-  // 🆕 сервер подтверждает, что портрет сохранён как статичный
   staticPortrait?: boolean;
   warnings?: string[];
-  // 🆕 mtime свежезаписанного PNG
   imageMtimeMs?: number | null;
   note?: string;
   error?: string;
 }
+
+/** 🆕 Откуда взялись offsets: точная копия / резкий минимум слота / кожная маска / канон. */
+export type OffsetSource = "exact-copy" | "slot-minimum" | "band-mask" | "canonical";
+/** 🆕 Источник offsets в ответе Fill JSON (сервер — единственный источник правды). */
+export type FillJsonOffsetsSource = "auto-frame" | "fallback" | "static";
 
 export interface AutoFrameResponse {
   success: boolean;
   blinkingOffset?: [number, number];
   smilingOffset?: [number, number];
   staticPortrait?: boolean;
+  /** 🆕 Диагностика детекта. */
+  blinkSource?: OffsetSource;
+  mouthSource?: OffsetSource;
+  notes?: string[];
+  error?: string;
+}
+
+export interface FillJsonResponse {
+  success: boolean;
+  metadata?: PortraitMeta;
+  filled?: string[];
+  atlas?: boolean;
+  staticPortrait?: boolean;
+  width?: number;
+  height?: number;
+  imageCount?: number;
+  /** 🆕 Дубль offsets на верхнем уровне + источник. */
+  blinkingOffset?: [number, number];
+  smilingOffset?: [number, number];
+  offsetsSource?: FillJsonOffsetsSource;
+  note?: string;
+  warnings?: string[];
   error?: string;
 }
 
@@ -79,6 +101,7 @@ export interface FormState {
   skinColor: string;
   hairColor: string;
   eyeColor: string;
+  facialExpression: string;
   vibe: string;
   clothing: string;
   distinctiveFeatures: string;
@@ -148,11 +171,14 @@ export interface DossierEditorApi {
   dims: ImageDims | null;
   setDims: (d: ImageDims | null) => void;
   loadingImage: boolean;
-  // 🆕 OS-диалог выбора PNG в полёте (досье показывает спиннер и не кликает повторно)
   picking: boolean;
   hasImageBase64: boolean;
   autoFraming: boolean;
   autoFrame: () => void;
+  fillJson: () => void;
+  fillingJson: boolean;
+  jsonFillToken: number;
+  jsonFillNote: string | null;
   submit: () => void;
   submitting: boolean;
   cancel: () => void;
