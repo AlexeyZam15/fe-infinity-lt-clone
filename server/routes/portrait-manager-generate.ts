@@ -4,7 +4,20 @@
 //
 // Промпт строится СЕРВЕРОМ из снапшота досье + стилистики истории (tone +
 // описание мира, без доверия клиенту) → локальный прокси :5000
-// /v1/images/generations (Qwen в браузере) → сырой PNG → base64.
+// /v1/images/generations → сырой PNG → base64.
+//
+// 🆕 FIX 2026-12-22: ГЕНЕРАТОР БОЛЬШЕ НЕ ПОДМЕНЯЕТСЯ ЧАТОМ.
+// Раньше в теле уходило `model: "qwen-image"` без `generator`. У прокси
+// (src/image_gen.py::_generator_from_request) правило: «generator важнее
+// model; без него — по model, иначе выбор GUI», а алиас qwen* → qwen_chat.
+// Итог: выбранный в GUI qwen_studio игнорировался и картинка рисовалась в чате.
+// Теперь:
+//   • `model` НЕ отправляется вообще;
+//   • `generator` берётся из PORTRAIT_IMAGE_GENERATOR (env-override) либо из
+//     GET-пробы /v1/images/generations (текущий выбор GUI) и уходит явно;
+//   • проба недоступна → поле опускаем, прокси сам возьмёт выбор GUI;
+//   • фактический генератор из ответа логируется, возвращается клиенту и
+//     пишется в кэш; расхождение «запросили ≠ получили» — warning.
 //
 // 🆕 v20.3: промпт БЛОЧНЫЙ (LIGHTING / EYES / EXPRESSION / Subject / SKIN TONE /
 // DETAILS / RENDERING), кадр = tight head-and-shoulders 4:3 1K, бюст без
@@ -12,14 +25,15 @@
 // выравнивает raceTraits по канону расы (без LLM) и пересобирает промпт.
 // reroll:true = сначала НОВЫЙ случайный ролл внешности (раса sticky).
 //
-// 🆕 UNIVERSE CANON: вселенная игры пробрасывается в ролл — биология вида,
-// материалы и головное снаряжение обязаны быть франшизными.
+// 🆕 UNIVERSE CANON: вселенная игры пробрасывается в ролл и в освежение снапшота.
 //
-// 🆕 АСПЕКТ: прокси (src/image_gen.py) поле size ИГНОРИРУЕТ — 4:3 и 1K заданы
-// В САМОМ ПРОМПТЕ; REQUEST_SIZE = 1024x768 держим согласованным с каноном.
+// 🆕 АСПЕКТ: прокси поле size ИГНОРИРУЕТ — 4:3 и 1K заданы В САМОМ ПРОМПТЕ;
+// REQUEST_SIZE = 1024x768 держим согласованным с каноном. Studio форсит 1K×1.
 //
 // КЭШ ПРИВЯЗАН К ПРОМПТУ: в .json пишется promptHash; новый ролл → новый
 // промпт → старое превью штатно становится stale.
+// 🆕 CACHE_VERSION: превью, сделанные прежним (чатовым) путём, помечаются stale,
+// чтобы после фикса кнопка не показывала старую картинку как готовую.
 // Возвращается ПОЛНОРАЗМЕРНЫЙ оригинал: /portrait-manager/add кладёт его в
 // originals/ и запекает библиотечный кадр 96×80 (optimize-portrait-png.ts).
 // ============================================================================
@@ -34,10 +48,20 @@ import { resolveUniverse, universeLabel } from "@/ai/universe-canon.ts";
 
 const PROXY_URL = Deno.env.get("IMAGE_PROXY_URL") ?? "http://127.0.0.1:5000/v1/images/generations";
 const FETCH_TIMEOUT_MS = 320_000;
+const PROBE_TIMEOUT_MS = 6_000;
 const CACHE_DIR = getPathWithinServer("data/generated-portraits");
 
 // 🆕 4:3 (1024 / 768 = 1.333) — совпадает с каноном промпта v20.3.
 const REQUEST_SIZE = "1024x768";
+
+/**
+ * 🆕 Явный override генератора: "qwen_studio" | "qwen_chat" (алиасы прокси тоже
+ * понимает: wan / studio / chat / qwen). Пусто/не задано → уважаем выбор GUI.
+ */
+const GENERATOR_OVERRIDE = (Deno.env.get("PORTRAIT_IMAGE_GENERATOR") ?? "").trim() || null;
+
+/** 🆕 Версия формата кэша: 2 = генератор-aware (после фикса подмены чатом). */
+const CACHE_VERSION = 2;
 
 interface Job {
   status: "running" | "done" | "error";
@@ -46,6 +70,7 @@ interface Job {
   width?: number;
   height?: number;
   promptHash?: string;
+  generator?: string;
   error?: string;
 }
 
@@ -93,6 +118,33 @@ async function hashPrompt(text: string): Promise<string> {
   }
 }
 
+/**
+ * 🆕 Какой генератор использовать.
+ *   1) env PORTRAIT_IMAGE_GENERATOR — жёсткий override;
+ *   2) GET-проба прокси → текущий выбор GUI (qwen_studio / qwen_chat);
+ *   3) null — поле generator не отправляем, прокси решит сам по GUI.
+ * Проба дешёвая (без генерации) и нефатальная.
+ */
+async function resolveGenerator(): Promise<{ generator: string | null; source: "env" | "gui-probe" | "proxy-default" }> {
+  if (GENERATOR_OVERRIDE) return { generator: GENERATOR_OVERRIDE, source: "env" };
+  try {
+    const res = await fetch(PROXY_URL, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      // deno-lint-ignore no-explicit-any
+      const probe: any = await res.json().catch(() => null);
+      const g = typeof probe?.generator === "string" ? probe.generator.trim() : "";
+      if (g) return { generator: g, source: "gui-probe" };
+    }
+  } catch {
+    /* прокси не ответил на пробу — не фатально, положимся на выбор GUI */
+  }
+  return { generator: null, source: "proxy-default" };
+}
+
 /** Текущий канонический промпт персонажа (null — игру/персонажа не прочитать). */
 function currentPrompt(gameNid: string, unitNid: string): string | null {
   try {
@@ -115,6 +167,7 @@ async function saveCache(
   w: number,
   h: number,
   promptHash: string,
+  generator: string,
 ): Promise<void> {
   try {
     await ensureDir(CACHE_DIR);
@@ -122,7 +175,14 @@ async function saveCache(
     await Deno.writeFile(`${base}.png`, bytes);
     await Deno.writeTextFile(
       `${base}.json`,
-      JSON.stringify({ width: w, height: h, promptHash, savedAt: Date.now() }),
+      JSON.stringify({
+        version: CACHE_VERSION,
+        width: w,
+        height: h,
+        promptHash,
+        generator,
+        savedAt: Date.now(),
+      }),
     );
   } catch (e) {
     console.warn("[portrait-generate] cache write failed:", e);
@@ -132,7 +192,14 @@ async function saveCache(
 async function readCache(
   g: string,
   u: string,
-): Promise<{ imageBase64: string; width: number; height: number; promptHash: string } | null> {
+): Promise<{
+  imageBase64: string;
+  width: number;
+  height: number;
+  promptHash: string;
+  generator: string;
+  version: number;
+} | null> {
   try {
     const base = join(CACHE_DIR, safeFile(g, u));
     const bytes = await Deno.readFile(`${base}.png`);
@@ -142,6 +209,8 @@ async function readCache(
       width: meta.width ?? 0,
       height: meta.height ?? 0,
       promptHash: typeof meta.promptHash === "string" ? meta.promptHash : "",
+      generator: typeof meta.generator === "string" ? meta.generator : "",
+      version: typeof meta.version === "number" ? meta.version : 1,
     };
   } catch {
     return null;
@@ -166,11 +235,22 @@ export async function handlePortraitManagerGenerateResult(req: Request): Promise
     if (hash && job.promptHash && job.promptHash !== hash) {
       return json({ success: true, status: "idle", stale: true });
     }
-    return json({ success: true, status: "done", imageBase64: job.imageBase64, width: job.width, height: job.height });
+    return json({
+      success: true,
+      status: "done",
+      imageBase64: job.imageBase64,
+      width: job.width,
+      height: job.height,
+      generator: job.generator,
+    });
   }
 
   const cached = await readCache(g, u);
   if (cached) {
+    // 🆕 Превью старого формата (сделано до фикса генератора) — не «готово».
+    if (cached.version !== CACHE_VERSION) {
+      return json({ success: true, status: "idle", stale: true });
+    }
     if (hash && cached.promptHash !== hash) {
       return json({ success: true, status: "idle", stale: true });
     }
@@ -180,6 +260,7 @@ export async function handlePortraitManagerGenerateResult(req: Request): Promise
       imageBase64: cached.imageBase64,
       width: cached.width,
       height: cached.height,
+      generator: cached.generator,
     });
   }
 
@@ -199,7 +280,7 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
   const k = keyOf(gameNid, unitNid);
   const existing = jobs.get(k);
   if (existing?.status === "running") {
-    // Дедуп: не шлём второй запрос в Qwen, клиент поллит generate-result.
+    // Дедуп: не шлём второй запрос в генератор, клиент поллит generate-result.
     return json({ success: true, running: true });
   }
 
@@ -264,6 +345,8 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
       worldDescription,
       tone: game.tone,
       targetLanguage: character.appearanceDossier_lang,
+      // 🆕 Канон расы выравнивается по вселенной игры, а не по «общей» прозе.
+      universe: universe?.label ?? null,
     });
     dossier = refresh.dossier;
     if (refresh.changed) {
@@ -285,27 +368,36 @@ export async function handlePortraitManagerGenerate(req: Request): Promise<Respo
 
   const prompt = buildPortraitPrompt(dossier, promptContextForCharacter(character, game));
   const promptHash = await hashPrompt(prompt);
+
+  // 🆕 Генератор: env-override → выбор GUI (проба) → пусть решает сам прокси.
+  const { generator: requestedGenerator, source: generatorSource } = await resolveGenerator();
+  console.log(
+    `[portrait-generate] ${unitNid}: generator=${requestedGenerator ?? "(proxy GUI default)"} [${generatorSource}], prompt ${prompt.length} chars`,
+  );
+
   const job: Job = { status: "running", startedAt: Date.now(), promptHash };
   jobs.set(k, job);
 
   try {
+    // 🆕 `model` НЕ отправляем: у прокси он перебивает выбор GUI и уводит в чат.
+    const requestBody: Record<string, unknown> = {
+      prompt: `Generate an image.\n${prompt}`,
+      n: 1,
+      size: REQUEST_SIZE,
+      response_format: "b64_json",
+    };
+    if (requestedGenerator) requestBody.generator = requestedGenerator;
+
     let res: Response;
     try {
       res = await fetch(PROXY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          prompt: `Generate an image.
-${prompt}`,
-          model: "qwen-image",
-          n: 1,
-          size: REQUEST_SIZE,
-          response_format: "b64_json",
-        }),
+        body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
     } catch (err) {
-      throw new Error(`Image proxy not reachable at ${PROXY_URL}. Start it: python main.py (mantella_deepseek), model=qwen. ${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(`Image proxy not reachable at ${PROXY_URL}. Start it: python main.py (mantella_deepseek), auto-mode ON. ${err instanceof Error ? err.message : String(err)}`);
     }
 
     // deno-lint-ignore no-explicit-any
@@ -314,12 +406,29 @@ ${prompt}`,
 
     if (!res.ok) {
       const msg = payload?.message || payload?.error?.message || (typeof payload?.error === "string" ? payload.error : "") || `HTTP ${res.status}`;
-      const hint = res.status === 409 ? " (proxy GUI: model=qwen, auto-mode ON, no other generation running)" : res.status === 503 ? " (proxy GUI: browser connected & logged into chat.qwen.ai)" : "";
+      const hint = res.status === 409
+        ? " (proxy GUI: auto-mode ON, no other generation running; qwen_chat also needs model=qwen)"
+        : res.status === 429
+          ? " (quota: chat limit or Studio credits exhausted)"
+          : res.status === 503
+            ? " (proxy GUI: browser connected & logged into chat.qwen.ai; Studio enters via the «Создать» button)"
+            : "";
       throw new Error(`Image generation failed: ${msg}${hint}`);
     }
 
     const b64 = payload?.data?.[0]?.b64_json;
     if (typeof b64 !== "string" || !b64) throw new Error("Proxy returned no image data");
+
+    // 🆕 Фактический генератор/модель из ответа прокси — источник правды.
+    const usedGenerator = typeof payload?.generator === "string" && payload.generator.trim()
+      ? payload.generator.trim()
+      : (requestedGenerator ?? "unknown");
+    const usedModel = typeof payload?.model === "string" ? payload.model : "";
+    if (requestedGenerator && usedGenerator !== "unknown" && usedGenerator !== requestedGenerator) {
+      console.warn(
+        `[portrait-generate] ${unitNid}: generator mismatch — requested "${requestedGenerator}", proxy used "${usedGenerator}"`,
+      );
+    }
 
     let bytes: Uint8Array;
     try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); }
@@ -332,7 +441,7 @@ ${prompt}`,
         if (!frame) throw new Error("no decodable frame");
         bytes = new Uint8Array(await frame.encode());
       } catch (err) {
-        throw new Error(`Qwen returned a non-PNG image and conversion failed: ${err instanceof Error ? err.message : String(err)}`);
+        throw new Error(`The generator returned a non-PNG image and conversion failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
@@ -346,12 +455,15 @@ ${prompt}`,
     job.width = width;
     job.height = height;
     job.promptHash = promptHash;
-    await saveCache(gameNid, unitNid, bytes, width, height, promptHash);
+    job.generator = usedGenerator;
+    await saveCache(gameNid, unitNid, bytes, width, height, promptHash, usedGenerator);
 
     const ratio = width && height ? (width / height).toFixed(3) : "?";
-    console.log(`[portrait-generate] ${unitNid}: ${width}x${height} (aspect ${ratio}, want 1.333), ${(bytes.length / 1024).toFixed(0)} KB, prompt ${prompt.length} chars (cached)`);
+    console.log(
+      `[portrait-generate] ${unitNid}: ${width}x${height} (aspect ${ratio}, want 1.333), ${(bytes.length / 1024).toFixed(0)} KB, generator=${usedGenerator}${usedModel ? ` (${usedModel})` : ""} — cached`,
+    );
 
-    return json({ success: true, imageBase64, width, height });
+    return json({ success: true, imageBase64, width, height, generator: usedGenerator });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     job.status = "error";

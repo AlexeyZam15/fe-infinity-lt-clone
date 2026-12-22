@@ -129,10 +129,8 @@ function mergeCharacters(
     const nid = characterNid(c);
     if (nid && !indexByNid.has(nid)) indexByNid.set(nid, i);
   });
-
   let added = 0;
   let updated = 0;
-
   for (const nc of incoming) {
     const nid = characterNid(nc);
     if (!nid) continue;
@@ -150,7 +148,6 @@ function mergeCharacters(
       updated++;
     }
   }
-
   return { characters, added, updated };
 }
 
@@ -190,17 +187,14 @@ function extractTranslatableStrings(events: any[]): string[] {
 
 function applyTranslationsToEvents(events: any[], translations: string[], lang: string): void {
   let translationIndex = 0;
-
   // Безопасный take: если переводов не хватает — оставляем оригинал
   const take = (fallback: string): string => {
     const value = translations[translationIndex++];
     return value !== undefined && value !== "" ? value : fallback;
   };
-
   for (const event of events) {
     if (!event._translations) event._translations = {};
     event._translations[lang] = [];
-
     if (event._source) {
       for (const cmd of event._source) {
         if (typeof cmd === 'string') {
@@ -251,7 +245,6 @@ export async function createNextChapter(params: {
 }): Promise<void> {
   const { projectNameEndingInDotLtProj, gameNid, chapterPrompt, targetLanguage, nonlinear = false } = params;
   const logger = getCurrentLogger();
-
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   const stopHeartbeat = () => {
     if (heartbeat !== undefined) {
@@ -262,10 +255,8 @@ export async function createNextChapter(params: {
 
   try {
     chapterGenerationProgress.set(gameNid, { step: 0, message: UI_STEP_MESSAGES[0] });
-
     const game = getGameByNid(gameNid);
     if (!game) throw new Error("Game not found");
-
     chapterGenerationProgress.set(gameNid, { step: 1, message: UI_STEP_MESSAGES[1] });
 
     // 🆕 КАНОН ВСЕЛЕННОЙ: явное поле → детект по концепту/миру/тону.
@@ -288,14 +279,11 @@ export async function createNextChapter(params: {
 
     const isPrologue = game.chapters.length === 0;
     const chapterNumber = game.chapters.length;
-
     const promptKey = `${(chapterPrompt ?? "").trim()}\n[linearity:${nonlinear ? "nonlinear" : "linear"}]`;
-
     setCurrentLogger({ projectName: projectNameEndingInDotLtProj, chapterNumber });
-
     const cacheContext = { gameNid, chapterNumber, promptKey };
-    const cachedCalls = await countCachedCalls(cacheContext);
 
+    const cachedCalls = await countCachedCalls(cacheContext);
     if (cachedCalls > 0) {
       logger.info("Resuming chapter generation — cached AI calls available", {
         gameNid, chapterNumber, cachedCalls,
@@ -312,7 +300,6 @@ export async function createNextChapter(params: {
       // === Шаг 1: генерация (или продолжение из сохранённого результата) ===
       let result: GenChapterResult | null = null;
       const pending = await loadPendingChapter(gameNid);
-
       if (pending && pending.chapterNumber === chapterNumber && pending.chapterPrompt === promptKey) {
         logger.info("Resuming from saved generated chapter — skipping LLM generation", {
           gameNid, chapterNumber, savedAt: pending.savedAt,
@@ -324,7 +311,6 @@ export async function createNextChapter(params: {
         result = pending.result;
       } else {
         chapterGenerationProgress.set(gameNid, { step: 3, message: UI_STEP_MESSAGES[3] });
-
         result = await genChapter({
           projectNameEndingInDotLtProj,
           worldSummary: game.worldSummary!,
@@ -343,7 +329,6 @@ export async function createNextChapter(params: {
             stopHeartbeat();
             const uiStep = GEN_STEP_TO_UI[step] ?? 4;
             chapterGenerationProgress.set(gameNid, { step: uiStep, message });
-
             const phase = GEN_HEARTBEAT[step];
             if (phase) {
               let current = phase.start;
@@ -358,7 +343,6 @@ export async function createNextChapter(params: {
             }
           },
         });
-
         stopHeartbeat();
 
         // 🆕 Подробные AI-досье внешности новых персонажей (display-only).
@@ -381,6 +365,31 @@ export async function createNextChapter(params: {
           });
         } catch (err) {
           logger.error("Appearance dossier generation failed — continuing without dossiers", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+
+        // 🆕 ПРОЦЕНТЫ СООТВЕТСТВИЯ ПОРТРЕТОВ: каждый новый персонаж получает
+        // fit-оценку (0–100) назначенного портрета против лора + досье внешности.
+        // Один батч-LLM-вызов (кэшируется per-call кэшем главы), при отказе —
+        // детерминированный fallback. Нефатально: глава генерируется и без оценок.
+        // Записи пишутся ДО savePendingChapter → при resume проценты уже на диске.
+        try {
+          chapterGenerationProgress.set(gameNid, {
+            step: 16,
+            message: "Scoring portrait fit",
+          });
+          const { scoreChapterPortraitMatches } = await import("@/ai/portrait-match.ts");
+          const fit = await scoreChapterPortraitMatches({
+            gameNid,
+            characters: result.chapter.newCharacters ?? [],
+            tone: game.tone,
+            worldName: game.worldSummary?.worldName,
+            universe: universeCanon?.label,
+          });
+          logger.info("Portrait fit pass finished", { gameNid, ...fit });
+        } catch (err) {
+          logger.error("Portrait fit scoring failed — continuing without percentages", {
             error: err instanceof Error ? err.message : String(err),
           });
         }
@@ -410,7 +419,6 @@ export async function createNextChapter(params: {
             error: err instanceof Error ? err.message : String(err),
           });
         }
-
         try {
           await translateCharacterLore(chapter.newCharacters ?? [], targetLanguage);
         } catch (err) {
@@ -422,18 +430,15 @@ export async function createNextChapter(params: {
 
       // === Шаг 3: запись в движок ===
       chapterGenerationProgress.set(gameNid, { step: 16, message: "Writing chapter to game engine" });
-
       const musicToCopyAll = isPrologue
         ? [...(game.previousChapterMusic || []).flat(), ...musicToCopy]
         : [...musicToCopy];
-
       await writeChapter({
         projectNameEndingInDotLtProj,
         chapter,
         music: musicToCopyAll,
         targetLanguage,
       });
-
       if (isPrologue) {
         chapterGenerationProgress.set(gameNid, { step: 16, message: "Creating next chapter stub" });
         await writeStubChapter({
@@ -445,7 +450,6 @@ export async function createNextChapter(params: {
 
       // === Шаг 4: обновление игры в БД ===
       game.chapters.push(chapter);
-
       // 🆕 Ростер сливается по nid, а не конкатенируется.
       const merged = mergeCharacters(
         game.characters ?? [],
@@ -459,22 +463,17 @@ export async function createNextChapter(params: {
         updated: merged.updated,
         total: game.characters.length,
       });
-
       game.usedPortraits = Array.from(new Set(usedPortraits));
-
       if (!isPrologue) {
         game.previousChapterMusic = [...(game.previousChapterMusic || []), musicToCopy];
       }
-
       insertGame(game);
       await clearPendingChapter(gameNid);
     });
 
     await clearLlmCacheNamespace(cacheContext);
-
     chapterGenerationProgress.set(gameNid, { step: 16, message: "Chapter generation complete" });
     setTimeout(() => { chapterGenerationProgress.delete(gameNid); }, 5000);
-
     if (isPrologue) {
       runGame(projectNameEndingInDotLtProj);
     }
@@ -482,13 +481,11 @@ export async function createNextChapter(params: {
     stopHeartbeat();
     const message = error instanceof Error ? error.message : String(error);
     logger.error("Error in createNextChapter", { error: message, universe: undefined });
-
     chapterGenerationProgress.set(gameNid, {
       step: -1,
       message: `Error: ${message}`,
       error: true,
     });
-
     // Ни pending-кэш, ни per-call кэш НЕ чистим — повтор продолжит с сохранённого
     throw error;
   }

@@ -10,6 +10,9 @@ import {
   Heart,
   Swords,
   ChevronDown,
+  Gauge,
+  Loader2,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +26,9 @@ import type {
   ClassInfo,
   GameRoster,
   AppearanceDossier,
+  PortraitMatchRecord,
+  PortraitMatchListResponse,
+  PortraitMatchScoreChapterResponse,
 } from "@/types/game";
 import CharacterDetailModal from "./CharacterDetailModal";
 import UnitDetailModal from "./UnitDetailModal";
@@ -34,6 +40,7 @@ import {
   prettifyNid,
   levelRangeLabel,
   teamLabel,
+  chapterLabel,
 } from "@/lib/unit-display";
 
 interface CharactersPanelProps {
@@ -45,6 +52,8 @@ interface CharactersPanelProps {
 
 type GenderFilter = "all" | "male" | "female";
 type RoleGroup = "protagonist" | "ally" | "npc" | "enemy" | "fallen";
+/** 🆕 Скоуп главы: "all" = весь ростер, число = персонажи этой главы. */
+type ChapterFilter = "all" | number;
 
 /**
  * Формирует URL портрета так же, как LT Maker / Lex Talionis.
@@ -89,6 +98,28 @@ function getUnitNid(c: Character): string {
 /** Tolerant-резолв nid павшего (сервер хранит {name, role}, клиент {characterNid,...}) */
 function getDeadNid(d: DeadCharacterRecord): string | undefined {
   return d.characterNid || d.name || d.firstName;
+}
+
+function normPortraitNid(v?: string | null): string {
+  return (v ?? "").trim().replace(/\.png$/i, "").toLowerCase();
+}
+
+/** Фактический портрет персонажа (как в createGetPortraitUrl). */
+function effectivePortraitNid(c: Character): string {
+  return (
+    c.unitData?.portrait_nid ||
+    c.characterIdea?.firstName ||
+    c.portraitMetadata?.originalName ||
+    c.unitData?.nid ||
+    ""
+  );
+}
+
+/** 🆕 Цвет бейджа процента по диапазону соответствия. */
+function fitBadgeClass(score: number): string {
+  if (score >= 80) return "bg-emerald-500/90 text-white";
+  if (score >= 55) return "bg-amber-500/90 text-black";
+  return "bg-rose-500/90 text-white";
 }
 
 /**
@@ -173,7 +204,6 @@ interface GroupedCharacters {
 // ============================================================================
 // Ростер всех юнитов уровня (дженерики + именованные без профиля)
 // ============================================================================
-
 /** Группа одинаковых дженериков: klass + faction + team */
 interface GenericGroup {
   key: string;
@@ -227,6 +257,8 @@ export default function CharactersPanel({
   const [selectedUnit, setSelectedUnit] = useState<UnitSelection | null>(null);
   const [genderFilter, setGenderFilter] = useState<GenderFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  // 🆕 Фильтр по главе: и скоуп отображения, и скоуп массового скоринга.
+  const [chapterFilter, setChapterFilter] = useState<ChapterFilter>("all");
   // 🆕 Вся панель — спойлер: клик по заголовку сворачивает/раскрывает ростер.
   const [panelOpen, setPanelOpen] = useState(true);
   // 🆕 Свежесгенерированные досье внешности (по nid) — поверх БД-снапшота,
@@ -234,6 +266,14 @@ export default function CharactersPanel({
   const [appearanceByNid, setAppearanceByNid] = useState<
     Record<string, AppearanceEntry>
   >({});
+  // 🆕 Проценты соответствия портретов (GET /portrait-match). Пишутся сервером
+  // при генерации главы, при auto-pick/assign из карточки и при массовом скоринге.
+  const [matchesByNid, setMatchesByNid] = useState<Record<string, PortraitMatchRecord>>({});
+  const [matchesVersion, setMatchesVersion] = useState(0);
+  // 🆕 Массовый скоринг портретов персонажей главы / всего ростера.
+  const [scoringBusy, setScoringBusy] = useState(false);
+  const [scoringMsg, setScoringMsg] = useState<string | null>(null);
+  const [scoringError, setScoringError] = useState<string | null>(null);
   // Ростер проекта: units.json + classes.json + метаданные фактических портретов
   const [roster, setRoster] = useState<GameRoster | null>(null);
   // Bump после замены портрета → перезапрос ростера (гидратация подтянет
@@ -262,6 +302,20 @@ export default function CharactersPanel({
       cancelled = true;
     };
   }, [game.directory, chapters.length, rosterVersion]);
+
+  // 🆕 Загрузка процентов соответствия: при монтировании, после новой главы,
+  // после assign (rosterVersion) и после явного обновления из карточки.
+  useEffect(() => {
+    let cancelled = false;
+    apiCall<PortraitMatchListResponse>(
+      `portrait-match?gameNid=${encodeURIComponent(game.nid)}`
+    )
+      .then((res) => {
+        if (!cancelled && res.success) setMatchesByNid(res.matches ?? {});
+      })
+      .catch(() => { /* проценты — display-only, не фатально */ });
+    return () => { cancelled = true; };
+  }, [game.nid, chapters.length, rosterVersion, matchesVersion]);
 
   // Колбэк из карточки персонажа после успешной замены портрета:
   // перезапрашиваем ростер + бампаем версию URL (гарантированный cache-bust)
@@ -353,9 +407,9 @@ export default function CharactersPanel({
     return uniqueCharacters.map((c) => {
       const nid = getUnitNid(c);
       const liveUnit = liveUnitByNid.get(nid);
-      const effectivePortraitNid =
+      const effectivePortraitNidValue =
         liveUnit?.portrait_nid || c.unitData?.portrait_nid || nid;
-      const liveMeta = roster.portraits?.[effectivePortraitNid];
+      const liveMeta = roster.portraits?.[effectivePortraitNidValue];
       if (!liveUnit && !liveMeta) return c;
       return {
         ...c,
@@ -399,6 +453,95 @@ export default function CharactersPanel({
     [deadCharacters]
   );
 
+  // 🆕 Атрибуция персонажа главе: introducedInChapter → newCharacters главы.
+  const chapterNidMap = useMemo(() => {
+    const m = new Map<number, Set<string>>();
+    for (const ch of chapters) {
+      const s = new Set<string>();
+      for (const c of ch.newCharacters ?? []) {
+        const nid = getUnitNid(c);
+        if (nid) s.add(nid);
+      }
+      m.set(ch.number, s);
+    }
+    return m;
+  }, [chapters]);
+
+  const chapterOf = useCallback(
+    (c: Character): number | undefined => {
+      if (typeof c.introducedInChapter === "number") return c.introducedInChapter;
+      const nid = getUnitNid(c);
+      for (const [num, nids] of chapterNidMap) {
+        if (nids.has(nid)) return num;
+      }
+      return undefined;
+    },
+    [chapterNidMap]
+  );
+
+  // 🆕 Скоуп главы: фильтрует и отображение, и массовый скоринг.
+  const scopedCharacters = useMemo(() => {
+    if (chapterFilter === "all") return hydratedCharacters;
+    return hydratedCharacters.filter((c) => chapterOf(c) === chapterFilter);
+  }, [hydratedCharacters, chapterFilter, chapterOf]);
+
+  // 🆕 Процент для карточки: только если запись скорена для ФАКТИЧЕСКОГО
+  // портрета (после ручного assign через пикер старая запись не показывается).
+  const matchFor = useCallback(
+    (c: Character): PortraitMatchRecord | null => {
+      const rec = matchesByNid[getUnitNid(c)];
+      if (!rec) return null;
+      return normPortraitNid(rec.portraitNid) === normPortraitNid(effectivePortraitNid(c))
+        ? rec
+        : null;
+    },
+    [matchesByNid]
+  );
+
+  // 🆕 Массовый скоринг: один запрос считает % для всех портретов скоупа.
+  const runScorePortraits = useCallback(async (force: boolean) => {
+    if (scoringBusy) return;
+    setScoringBusy(true);
+    setScoringError(null);
+    setScoringMsg(null);
+    try {
+      const res = await apiCall<PortraitMatchScoreChapterResponse>(
+        "portrait-match/score-chapter",
+        {
+          method: "POST",
+          body: {
+            gameNid: game.nid,
+            chapterNumber: chapterFilter === "all" ? undefined : chapterFilter,
+            force,
+          },
+        }
+      );
+      if (!res.success) throw new Error(res.error || "Portrait scoring failed");
+      if (res.matches) setMatchesByNid(res.matches);
+      const scopeLabel = chapterFilter === "all"
+        ? "all chapters"
+        : chapterLabel(chapterFilter);
+      const scored = res.scored ?? 0;
+      const skipped = res.skipped ?? 0;
+      if (scored === 0) {
+        setScoringMsg(
+          `Nothing to score in ${scopeLabel}: ${skipped} character(s) skipped ` +
+          `(no portrait, or scores already up to date — use Re-score to refresh).`
+        );
+      } else {
+        setScoringMsg(
+          `Scored ${scored} portrait(s) in ${scopeLabel} · average fit ${res.average ?? 0}% · ` +
+          `${res.llm ? "LLM-judged" : "metadata estimate (LLM unavailable)"}` +
+          (skipped > 0 ? ` · ${skipped} skipped` : "") + "."
+        );
+      }
+    } catch (e) {
+      setScoringError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setScoringBusy(false);
+    }
+  }, [scoringBusy, game.nid, chapterFilter]);
+
   const grouped = useMemo<GroupedCharacters>(() => {
     const result: GroupedCharacters = {
       protagonist: [],
@@ -407,7 +550,7 @@ export default function CharactersPanel({
       enemy: [],
       fallen: [],
     };
-    for (const c of hydratedCharacters) {
+    for (const c of scopedCharacters) {
       const matchesGender =
         genderFilter === "all" ||
         c.portraitMetadata?.gender === genderFilter ||
@@ -427,7 +570,7 @@ export default function CharactersPanel({
       result[group].push(c);
     }
     return result;
-  }, [hydratedCharacters, genderFilter, searchQuery, protagonistNid, deadNids]);
+  }, [scopedCharacters, genderFilter, searchQuery, protagonistNid, deadNids]);
 
   // Агрегация дженериков из всех глав (БД хранит полный level.units)
   const genericGroups = useMemo<GenericGroup[]>(() => {
@@ -491,27 +634,31 @@ export default function CharactersPanel({
 
   const filteredGenericGroups = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return genericGroups;
-    return genericGroups.filter(
-      (g) =>
+    return genericGroups.filter((g) => {
+      if (chapterFilter !== "all" && !g.chapters.includes(chapterFilter)) return false;
+      if (!q) return true;
+      return (
         g.klass.toLowerCase().includes(q) ||
         (classByNid.get(g.klass)?.name ?? "").toLowerCase().includes(q) ||
         (g.faction ?? "").toLowerCase().includes(q) ||
         (g.faction ? factionByNid.get(g.faction)?.name ?? "" : "")
           .toLowerCase()
           .includes(q)
-    );
-  }, [genericGroups, searchQuery, classByNid, factionByNid]);
+      );
+    });
+  }, [genericGroups, searchQuery, classByNid, factionByNid, chapterFilter]);
 
   const filteredExtraUnits = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return extraUnits;
-    return extraUnits.filter(
-      (e) =>
+    return extraUnits.filter((e) => {
+      if (chapterFilter !== "all" && !e.chapters.includes(chapterFilter)) return false;
+      if (!q) return true;
+      return (
         e.nid.toLowerCase().includes(q) ||
         (e.unitData?.klass ?? "").toLowerCase().includes(q)
-    );
-  }, [extraUnits, searchQuery]);
+      );
+    });
+  }, [extraUnits, searchQuery, chapterFilter]);
 
   // Выбранный персонаж мог быть сохранён в state ДО загрузки ростера —
   // всегда берём его гидратированную версию по nid
@@ -553,6 +700,13 @@ export default function CharactersPanel({
     [genericGroups]
   );
 
+  // 🆕 Сколько персонажей в текущем скоупе попадёт под массовый скоринг.
+  const scorableCount = scopedCharacters.length;
+  const scoredInScope = useMemo(
+    () => scopedCharacters.filter((c) => matchFor(c) !== null).length,
+    [scopedCharacters, matchFor]
+  );
+
   if (
     hydratedCharacters.length === 0 &&
     genericGroups.length === 0 &&
@@ -574,7 +728,7 @@ export default function CharactersPanel({
   return (
     <>
       <div className="space-y-4 p-4 bg-card rounded-lg border shadow-sm">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b pb-3">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 border-b pb-3">
           {/* 🆕 Шапка-спойлер: счётчики видны и в свёрнутом виде */}
           <button
             type="button"
@@ -617,29 +771,87 @@ export default function CharactersPanel({
             </h3>
           </button>
           {panelOpen && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="relative">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-8 h-8 w-44 text-sm"
-                />
+            <div className="flex flex-col gap-2 sm:items-end">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="relative">
+                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="pl-8 h-8 w-44 text-sm"
+                  />
+                </div>
+                <div className="flex gap-1">
+                  {(["all", "male", "female"] as GenderFilter[]).map((g) => (
+                    <Button
+                      key={g}
+                      size="sm"
+                      variant={genderFilter === g ? "default" : "outline"}
+                      onClick={() => setGenderFilter(g)}
+                      className="h-8 px-3 text-xs capitalize"
+                    >
+                      {g}
+                    </Button>
+                  ))}
+                </div>
+                {/* 🆕 Скоуп главы: фильтрует ростер и задаёт область скоринга */}
+                <select
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs [&>option]:bg-popover [&>option]:text-popover-foreground"
+                  value={chapterFilter === "all" ? "all" : String(chapterFilter)}
+                  onChange={(e) =>
+                    setChapterFilter(e.target.value === "all" ? "all" : Number(e.target.value))
+                  }
+                  title="Show and score characters of one chapter, or the whole roster"
+                >
+                  <option value="all">All chapters</option>
+                  {chapters.map((ch) => (
+                    <option key={ch.number} value={String(ch.number)}>
+                      {chapterLabel(ch.number)}{ch.title ? ` — ${ch.title}` : ""}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div className="flex gap-1">
-                {(["all", "male", "female"] as GenderFilter[]).map((g) => (
-                  <Button
-                    key={g}
-                    size="sm"
-                    variant={genderFilter === g ? "default" : "outline"}
-                    onClick={() => setGenderFilter(g)}
-                    className="h-8 px-3 text-xs capitalize"
-                  >
-                    {g}
-                  </Button>
-                ))}
+
+              {/* 🆕 Массовый подсчёт процентов для всех портретов скоупа */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <Button
+                  size="sm"
+                  onClick={() => runScorePortraits(false)}
+                  disabled={scoringBusy || scorableCount === 0}
+                  title={`Score the assigned portrait of every character in scope (${scorableCount}) against their lore and appearance dossier. Fresh scores are skipped.`}
+                >
+                  {scoringBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />
+                  ) : (
+                    <Gauge className="h-3.5 w-3.5 mr-1" />
+                  )}
+                  {scoringBusy ? "Scoring portraits…" : "Score portraits"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => runScorePortraits(true)}
+                  disabled={scoringBusy || scorableCount === 0}
+                  title="Re-score every character in scope even if the stored score is up to date"
+                >
+                  <RefreshCw className="h-3.5 w-3.5 mr-1" /> Re-score
+                </Button>
+                <span className="text-[11px] text-muted-foreground">
+                  {scoredInScope}/{scorableCount} scored
+                  {chapterFilter !== "all" && <> · {chapterLabel(chapterFilter)}</>}
+                </span>
               </div>
+              {scoringMsg && (
+                <p className="text-[11px] leading-relaxed text-emerald-600 dark:text-emerald-400 sm:text-right">
+                  {scoringMsg}
+                </p>
+              )}
+              {scoringError && (
+                <p className="text-[11px] leading-relaxed text-red-500 sm:text-right">
+                  {scoringError}
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -660,6 +872,7 @@ export default function CharactersPanel({
                       key={getUnitNid(c)}
                       character={c}
                       variant="protagonist"
+                      match={matchFor(c)}
                       onClick={() => setSelectedCharacter(c)}
                       getPortraitUrl={getPortraitUrl}
                     />
@@ -667,7 +880,6 @@ export default function CharactersPanel({
                 </div>
               </RoleSection>
             )}
-
             {grouped.ally.length > 0 && (
               <RoleSection
                 title="Main Party"
@@ -682,6 +894,7 @@ export default function CharactersPanel({
                       key={getUnitNid(c)}
                       character={c}
                       variant="ally"
+                      match={matchFor(c)}
                       onClick={() => setSelectedCharacter(c)}
                       getPortraitUrl={getPortraitUrl}
                     />
@@ -689,7 +902,6 @@ export default function CharactersPanel({
                 </div>
               </RoleSection>
             )}
-
             {grouped.npc.length > 0 && (
               <RoleSection
                 title="Allies & NPCs"
@@ -704,6 +916,7 @@ export default function CharactersPanel({
                       key={getUnitNid(c)}
                       character={c}
                       variant="npc"
+                      match={matchFor(c)}
                       onClick={() => setSelectedCharacter(c)}
                       getPortraitUrl={getPortraitUrl}
                     />
@@ -711,7 +924,6 @@ export default function CharactersPanel({
                 </div>
               </RoleSection>
             )}
-
             {grouped.enemy.length > 0 && (
               <RoleSection
                 title="Enemies & Bosses"
@@ -726,6 +938,7 @@ export default function CharactersPanel({
                       key={getUnitNid(c)}
                       character={c}
                       variant="enemy"
+                      match={matchFor(c)}
                       onClick={() => setSelectedCharacter(c)}
                       getPortraitUrl={getPortraitUrl}
                     />
@@ -733,7 +946,6 @@ export default function CharactersPanel({
                 </div>
               </RoleSection>
             )}
-
             {grouped.fallen.length > 0 && (
               <RoleSection
                 title="Fallen"
@@ -748,6 +960,7 @@ export default function CharactersPanel({
                       key={getUnitNid(c)}
                       character={c}
                       variant="fallen"
+                      match={matchFor(c)}
                       onClick={() => setSelectedCharacter(c)}
                       getPortraitUrl={getPortraitUrl}
                     />
@@ -840,6 +1053,8 @@ export default function CharactersPanel({
           }
           appearanceDossier={selectedAppearance?.dossier}
           appearanceDossierTranslated={selectedAppearance?.translated}
+          portraitMatch={matchFor(selectedCharacterLive)}
+          onPortraitMatchUpdated={() => setMatchesVersion((v) => v + 1)}
           onGenerateAppearance={(force) =>
             handleGenerateAppearance(getUnitNid(selectedCharacterLive), force)
           }
@@ -965,11 +1180,13 @@ type CardVariant = "protagonist" | "ally" | "npc" | "enemy" | "fallen";
 function CharacterCard({
   character,
   variant,
+  match,
   onClick,
   getPortraitUrl,
 }: {
   character: Character;
   variant: CardVariant;
+  match?: PortraitMatchRecord | null;
   onClick: () => void;
   getPortraitUrl: (character: Character) => string;
 }) {
@@ -987,6 +1204,11 @@ function CharacterCard({
     fallen: "ring-gray-500/30 hover:ring-gray-500/60",
   };
   const portraitUrl = getPortraitUrl(character);
+  const fitTitle = match
+    ? `Portrait fit ${match.score}% (${match.source === "llm" ? "LLM-judged" : "metadata estimate"})` +
+      (match.verdict ? ` — ${match.verdict}` : "") +
+      (match.reasons.length ? `\n${match.reasons.map((r) => `• ${r}`).join("\n")}` : "")
+    : undefined;
   return (
     <button
       onClick={onClick}
@@ -1004,6 +1226,15 @@ function CharacterCard({
           containerClassName="w-full h-full group-hover:scale-105 transition-transform"
           className="transition-transform"
         />
+        {/* 🆕 Процент соответствия портрета описанию персонажа */}
+        {match && (
+          <span
+            title={fitTitle}
+            className={`absolute left-1 top-1 z-10 rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums shadow ${fitBadgeClass(match.score)}`}
+          >
+            {match.score}%
+          </span>
+        )}
       </div>
       <div className="w-full min-w-0">
         <div

@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-22T11:19:12.621Z",
+  "matches": {
+    "Snag": {
+      "unitNid": "Snag",
+      "portraitNid": "Snag",
+      "score": 95,
+      "reasons": [
+        "Ork species and young adult age match perfectly",
+        "Pale cool green skin with fungal mottling matches dossier exactly",
+        "Copper cropped stubble and welded scrap skullcap align perfectly",
+        "Rusted scrap plate and fungal leather clothing match description"
+      ],
+      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "source": "llm",
+      "scoredAt": "2026-12-22T11:16:42.489Z",
+      "inputHash": "6ec500381b183787fa03d89edd5feb73ec9f71172467f7334170adb19d411448"
+    },
+    "Vexx": {
+      "unitNid": "Vexx",
+      "portraitNid": "Vexx",
+      "score": 95,
+      "reasons": [
+        "Human species and mature adult age match perfectly",
+        "Weathered tan skin and dark brown cropped hair align exactly",
+        "Rebreather mask and scorched carapace armor match hard lore facts",
+        "Prominent vertical burn scar matches hard lore appearance fact"
+      ],
+      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "source": "llm",
+      "scoredAt": "2026-12-22T11:19:12.620Z",
+      "inputHash": "09e81d0e67c31a84fdbf4e526f7680db5fce0f7f1415dc6eb22d92224fc163ea"
+    },
+    "Krivach": {
+      "unitNid": "Krivach",
+      "portraitNid": "Krivach",
+      "score": 95,
+      "reasons": [
+        "Ork Nob species and mature adult age match perfectly",
+        "Dirty white shaved skull with topknot matches exactly",
+        "Welded iron plates and rebreather mask on brow align perfectly",
+        "Gruff authoritative vibe and moss-green skin match dossier"
+      ],
+      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "source": "llm",
+      "scoredAt": "2026-12-22T11:15:35.749Z",
+      "inputHash": "95f9830d6c5d0c5a4402ca6e9b565ae90a5fefa4f0579877bf47041474079c70"
+    },
+    "Burzok": {
+      "unitNid": "Burzok",
+      "portraitNid": "Burzok",
+      "score": 95,
+      "reasons": [
+        "Ork Warboss species and mature adult age match perfectly",
+        "Chestnut cropped stubble and green hide match exactly",
+        "Welded scrap skullcap and rusted scrap plate armor align",
+        "Wide split scar on right cheek matches hard lore fact"
+      ],
+      "verdict": "Near-perfect match including hard lore scar trait.",
+      "source": "llm",
+      "scoredAt": "2026-12-22T11:15:35.749Z",
+      "inputHash": "f57408d5e84b1068579cb3f4c4fa7cc50efefc82229b0140a28ae0cc38fea8dd"
+    },
+    "Shnyr": {
+      "unitNid": "Shnyr",
+      "portraitNid": "Shnyr",
+      "score": 95,
+      "reasons": [
+        "Grot species and elderly age match perfectly",
+        "Straw yellow shaved skull with topknot matches exactly",
+        "Iron nose ring and scar cluster match hard lore facts",
+        "Welded iron plates and sly bureaucratic vibe align perfectly"
+      ],
+      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "source": "llm",
+      "scoredAt": "2026-12-22T11:17:30.893Z",
+      "inputHash": "87465e9efb8b1ff521f057db299f684c65e058bfda8b387a14f8d35b05e11673"
+    }
+  }
+}

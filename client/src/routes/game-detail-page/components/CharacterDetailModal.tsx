@@ -1,20 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+// client/src/routes/game-detail-page/components/CharacterDetailModal.tsx
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   X, User, Sparkles, Sword, Shield, Heart, Skull, Target, Crown, Users, BookOpen,
   Quote, Activity, ScrollText, RefreshCw, Palette, Wand2, Copy, Check, Loader2,
-  ImagePlus, Save, Dices, Smile, ChevronDown,
+  ImagePlus, Save, Dices, Smile, ChevronDown, Layers, Gauge,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import apiCall from "@/lib/api-call";
 import type {
   Character, DeadCharacterRecord, ClassInfo, AppearanceDossier,
+  PortraitMatchRecord, PortraitMatchCandidate, PortraitMatchResponse,
+  PortraitMatchListResponse, PortraitMatchRecordResponse,
+  PortraitMatchScoreChapterResponse,
 } from "@/types/game";
 import PortraitImage from "@/components/ui/portrait-image";
 import PortraitPickerDialog from "./PortraitPickerDialog";
 import {
   STAT_KEYS, getUsableWeaponRanks, prettifyNid, inferRace, tierLabel, chapterLabel,
 } from "@/lib/unit-display";
-import { splitHairDescription } from "@/routes/portrait-manager/helpers";
+import { splitHairDescription, bytesToBase64, backendOrigin } from "@/routes/portrait-manager/helpers";
+import { buildAutoAtlas } from "@/routes/portrait-manager/atlas/auto-atlas";
 
 interface CharacterDetailModalProps {
   character: Character;
@@ -30,16 +35,14 @@ interface CharacterDetailModalProps {
   factionDesc?: string;
   appearanceDossier?: AppearanceDossier;
   appearanceDossierTranslated?: Partial<AppearanceDossier>;
-  /** force = новый случайный ролл внешности (характер/лор не меняются). */
+  portraitMatch?: PortraitMatchRecord | null;
+  onPortraitMatchUpdated?: () => void;
   onGenerateAppearance?: (force?: boolean) => Promise<void>;
-  /**
-   * 🆕 Волна 15: точечный выбор выражения под характер (LLM меняет ТОЛЬКО
-   * expression). Возвращает reason модели — чем этот блок подходит персонажу.
-   */
   onRepickExpression?: () => Promise<string | undefined>;
 }
 
 type GeneratedImage = { base64: string; width: number; height: number };
+
 type GenResult = {
   success: boolean;
   status?: "idle" | "running" | "done" | "error";
@@ -48,8 +51,20 @@ type GenResult = {
   width?: number;
   height?: number;
   error?: string;
-  /** результат есть, но сделан по устаревшему канону промпта */
   stale?: boolean;
+  generator?: string;
+};
+
+type BuiltAtlas = {
+  base64: string;
+  dataUrl: string;
+  mainPreview: string;
+  blinkOffset: [number, number];
+  smileOffset: [number, number];
+  mirrored: boolean;
+  eyeCoverage: number;
+  mouthCoverage: number;
+  notes: string[];
 };
 
 function mapAge(raw?: string): "child" | "young adult" | "mature adult" | "elderly" {
@@ -62,7 +77,6 @@ function mapAge(raw?: string): "child" | "young adult" | "mature adult" | "elder
   return "young adult";
 }
 
-/** Разбор палитры "#RRGGBB name, …" для свотчей (hex берётся из EN-канона). */
 function parsePalette(text?: string): { hex: string; name: string }[] {
   const out: { hex: string; name: string }[] = [];
   for (const part of (text ?? "").split(/[,;]/)) {
@@ -78,17 +92,55 @@ function parsePalette(text?: string): { hex: string; name: string }[] {
   return out;
 }
 
-/** 🆕 v20.3: accessories = только головной убор; 'none' не пишем в метаданные. */
 function headwearValue(raw?: string): string | undefined {
   const v = (raw ?? "").trim();
   if (!v || /^(none|nothing|n\/a|—|-)$/i.test(v)) return undefined;
   return v;
 }
 
+function normPortraitNid(v?: string | null): string {
+  return (v ?? "").trim().replace(/\.png$/i, "").toLowerCase();
+}
+
+function fitTextClass(score: number): string {
+  if (score >= 80) return "text-emerald-600 dark:text-emerald-400";
+  if (score >= 55) return "text-amber-600 dark:text-amber-400";
+  return "text-rose-600 dark:text-rose-400";
+}
+function fitBarClass(score: number): string {
+  if (score >= 80) return "bg-gradient-to-r from-emerald-500 to-teal-400";
+  if (score >= 55) return "bg-gradient-to-r from-amber-500 to-yellow-400";
+  return "bg-gradient-to-r from-rose-500 to-red-400";
+}
+function fitBadgeClass(score: number): string {
+  if (score >= 80) return "bg-emerald-500/90 text-white";
+  if (score >= 55) return "bg-amber-500/90 text-black";
+  return "bg-rose-500/90 text-white";
+}
+function fitLabel(score: number): string {
+  if (score >= 90) return "near-perfect fit";
+  if (score >= 80) return "strong fit";
+  if (score >= 55) return "usable fit";
+  if (score >= 30) return "weak fit";
+  return "poor fit";
+}
+
+function FitBar({ score }: { score: number }) {
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+      <div
+        className={`h-full rounded-full transition-all duration-500 ${fitBarClass(score)}`}
+        style={{ width: `${Math.max(2, Math.min(100, score))}%` }}
+      />
+    </div>
+  );
+}
+
 export default function CharacterDetailModal({
   character, deadRecord, isProtagonist, classInfo, onClose, getPortraitUrl,
   gameNid, directory, onPortraitChanged, factionName, factionDesc,
   appearanceDossier, appearanceDossierTranslated,
+  portraitMatch, onPortraitMatchUpdated,
   onGenerateAppearance, onRepickExpression,
 }: CharacterDetailModalProps) {
   const { characterIdea, unitData, portraitMetadata } = character;
@@ -96,7 +148,6 @@ export default function CharacterDetailModal({
   const name = characterIdea?.firstName || unitData?.nid || "Unknown";
   const isDead = !!deadRecord;
   const portraitUrl = getPortraitUrl(character);
-  // Канон расы из досье приоритетнее эвристики по лору (inferRace — fallback).
   const loreRace = inferRace(character);
   const race = appearanceDossier?.race?.trim() || loreRace;
   const affinity = unitData?.affinity || characterIdea?.affinity;
@@ -107,17 +158,15 @@ export default function CharacterDetailModal({
   const showInGameDesc = !!(ideaT?.inGameDescription || inGameDescOriginal);
   const allSkills = [...(unitData?.starting_skills ?? []), ...(unitData?.learned_skills ?? [])];
   const [pickerOpen, setPickerOpen] = useState(false);
-  // 🆕 Портрет может отсутствовать: сервер отдаёт прозрачный 1×1 (PNG не найден)
-  // или картинка не грузится. Показываем явный плейсхолдер; кнопка
-  // «Assign portrait» при этом доступна ВСЕГДА — независимо от наличия портрета.
+
   const [portraitMissing, setPortraitMissing] = useState(false);
   useEffect(() => { setPortraitMissing(false); }, [portraitUrl]);
+
   const unitNid = unitData?.nid || characterIdea?.firstName || "";
   const currentPortraitNid = portraitMetadata?.originalName || unitData?.portrait_nid;
   const [appearanceBusy, setAppearanceBusy] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
-  // 🆕 Точечный выбор выражения: отдельный спиннер + reason от модели.
   const [expressionBusy, setExpressionBusy] = useState(false);
   const [expressionReason, setExpressionReason] = useState<string | null>(null);
   const [genBusy, setGenBusy] = useState(false);
@@ -126,6 +175,203 @@ export default function CharacterDetailModal({
   const [genImage, setGenImage] = useState<GeneratedImage | null>(null);
   const [genSavedMsg, setGenSavedMsg] = useState<string | null>(null);
   const [genStale, setGenStale] = useState(false);
+  const [genGenerator, setGenGenerator] = useState<string | null>(null);
+
+  // ==========================================================================
+  // Офлайн-сборка атласа 128×112 после генерации.
+  // ==========================================================================
+  const [atlasBusy, setAtlasBusy] = useState(false);
+  const [atlasProgress, setAtlasProgress] = useState<string | null>(null);
+  const [atlas, setAtlas] = useState<BuiltAtlas | null>(null);
+  const [atlasError, setAtlasError] = useState<string | null>(null);
+  const atlasTokenRef = useRef(0);
+  const atlasBuiltForRef = useRef<string | null>(null);
+
+  const resetAtlas = useCallback(() => {
+    atlasTokenRef.current++;
+    atlasBuiltForRef.current = null;
+    setAtlasBusy(false);
+    setAtlasProgress(null);
+    setAtlas(null);
+    setAtlasError(null);
+  }, []);
+
+  const startAtlasBuild = useCallback((image: GeneratedImage) => {
+    const token = ++atlasTokenRef.current;
+    atlasBuiltForRef.current = image.base64;
+    setAtlasBusy(true);
+    setAtlasProgress("Loading the portrait…");
+    setAtlas(null);
+    setAtlasError(null);
+    void (async () => {
+      try {
+        const res = await buildAutoAtlas(
+          { dataUrl: `data:image/png;base64,${image.base64}`, name: unitNid || name },
+          (m) => { if (atlasTokenRef.current === token) setAtlasProgress(m); },
+        );
+        if (atlasTokenRef.current !== token) return;
+        const base64 = bytesToBase64(new Uint8Array(await res.file.arrayBuffer()));
+        if (atlasTokenRef.current !== token) return;
+        setAtlas({
+          base64,
+          dataUrl: res.dataUrl,
+          mainPreview: res.mainPreview,
+          blinkOffset: res.blinkOffset,
+          smileOffset: res.smileOffset,
+          mirrored: res.mirrored,
+          eyeCoverage: res.eyeCoverage,
+          mouthCoverage: res.mouthCoverage,
+          notes: res.notes,
+        });
+      } catch (e) {
+        if (atlasTokenRef.current !== token) return;
+        setAtlasError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (atlasTokenRef.current === token) {
+          setAtlasBusy(false);
+          setAtlasProgress(null);
+        }
+      }
+    })();
+  }, [unitNid, name]);
+
+  // ==========================================================================
+  // Portrait fit / auto-pick
+  // ==========================================================================
+  const [fitBusy, setFitBusy] = useState(false);
+  const [fitError, setFitError] = useState<string | null>(null);
+  const [fitMsg, setFitMsg] = useState<string | null>(null);
+  const [fitCandidates, setFitCandidates] = useState<PortraitMatchCandidate[] | null>(null);
+  const [fitAssigning, setFitAssigning] = useState<string | null>(null);
+  // 🆕 Пересчёт процента для ТЕКУЩЕГО портрета (после Save & assign / вручную).
+  const [fitScoring, setFitScoring] = useState(false);
+  const [liveMatch, setLiveMatch] = useState<PortraitMatchRecord | null>(portraitMatch ?? null);
+  const [localAssigned, setLocalAssigned] = useState<string | null>(null);
+  const fitTokenRef = useRef(0);
+  const fitScoreTokenRef = useRef(0);
+
+  useEffect(() => { setLiveMatch(portraitMatch ?? null); }, [portraitMatch]);
+  useEffect(() => {
+    fitTokenRef.current++;
+    fitScoreTokenRef.current++;
+    setFitCandidates(null);
+    setFitError(null);
+    setFitMsg(null);
+    setFitAssigning(null);
+    setFitScoring(false);
+    setLocalAssigned(null);
+  }, [unitNid]);
+  useEffect(() => {
+    if (localAssigned && normPortraitNid(currentPortraitNid) === normPortraitNid(localAssigned)) {
+      setLocalAssigned(null);
+    }
+  }, [currentPortraitNid, localAssigned]);
+  useEffect(() => () => { fitTokenRef.current++; fitScoreTokenRef.current++; }, []);
+
+  const effectiveCurrentNid = localAssigned ?? currentPortraitNid;
+  const matchIsCurrent = !!liveMatch &&
+    normPortraitNid(liveMatch.portraitNid) === normPortraitNid(effectiveCurrentNid);
+  // 🆕 Запись есть, но она про ДРУГОЙ портрет — честно говорим об этом.
+  const matchIsStale = !!liveMatch && !matchIsCurrent;
+
+  const refreshLiveMatch = useCallback(async () => {
+    try {
+      const res = await apiCall<PortraitMatchListResponse>(
+        `portrait-match?gameNid=${encodeURIComponent(gameNid)}`,
+      );
+      if (res.success) setLiveMatch(res.matches?.[unitNid] ?? null);
+    } catch { /* display-only */ }
+  }, [gameNid, unitNid]);
+
+  /**
+   * 🆕 Пересчитать процент для ТЕКУЩЕГО (живого) портрета.
+   * Сервер берёт portrait_nid из units.json и скорит именно его; force=true
+   * обходит «уже посчитано» — иначе после assign оставался старый процент.
+   */
+  const scoreCurrentPortrait = useCallback(async (): Promise<void> => {
+    const token = ++fitScoreTokenRef.current;
+    setFitScoring(true);
+    try {
+      const res = await apiCall<PortraitMatchScoreChapterResponse>(
+        "portrait-match/score-chapter",
+        { method: "POST", body: { gameNid, unitNid, force: true } },
+      );
+      if (fitScoreTokenRef.current !== token) return;
+      if (res.success) {
+        const rec = res.matches?.[unitNid] ?? null;
+        setLiveMatch(rec);
+        onPortraitMatchUpdated?.();
+        if (rec) {
+          setFitMsg(`Portrait «${rec.portraitNid}» scored: ${rec.score}% (${rec.source === "llm" ? "LLM-judged" : "metadata estimate"}).`);
+        }
+      }
+    } catch (e) {
+      if (fitScoreTokenRef.current !== token) return;
+      setFitError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (fitScoreTokenRef.current === token) setFitScoring(false);
+    }
+  }, [gameNid, unitNid, onPortraitMatchUpdated]);
+
+  const runAutoPick = useCallback(async () => {
+    if (fitBusy || fitAssigning) return;
+    const token = ++fitTokenRef.current;
+    setFitBusy(true);
+    setFitError(null);
+    setFitMsg(null);
+    try {
+      const res = await apiCall<PortraitMatchResponse>("portrait-match", {
+        method: "POST",
+        body: { gameNid, unitNid, limit: 8 },
+      });
+      if (fitTokenRef.current !== token) return;
+      if (!res.success) throw new Error(res.error || "Auto-pick failed");
+      setFitCandidates(res.candidates ?? []);
+      if (res.recordedCurrent) await refreshLiveMatch();
+      onPortraitMatchUpdated?.();
+      const best = (res.candidates ?? [])[0];
+      setFitMsg(best
+        ? `Scored ${res.candidates!.length} library portrait(s). Best fit: «${best.portrait.originalName}» — ${best.score}%.`
+        : "No candidates survived the prefilter — the library has no portrait of this gender.");
+    } catch (e) {
+      if (fitTokenRef.current !== token) return;
+      setFitError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (fitTokenRef.current === token) setFitBusy(false);
+    }
+  }, [fitBusy, fitAssigning, gameNid, unitNid, refreshLiveMatch, onPortraitMatchUpdated]);
+
+  const assignFitCandidate = useCallback(async (c: PortraitMatchCandidate) => {
+    if (fitAssigning || c.isCurrent) return;
+    const token = fitTokenRef.current;
+    setFitAssigning(c.portrait.originalName);
+    setFitError(null);
+    try {
+      await apiCall("portrait-manager/assign", {
+        method: "POST",
+        body: { directory, gameNid, unitNid, portraitName: c.portrait.originalName },
+      });
+      const rec = await apiCall<PortraitMatchRecordResponse>("portrait-match/record", {
+        method: "POST",
+        body: {
+          gameNid, unitNid,
+          portraitNid: c.portrait.originalName,
+          score: c.score, reasons: c.reasons, verdict: c.verdict, source: c.source,
+        },
+      });
+      if (fitTokenRef.current !== token) return;
+      if (rec.success && rec.record) setLiveMatch(rec.record);
+      setLocalAssigned(c.portrait.originalName);
+      setFitMsg(`«${c.portrait.originalName}» (${c.score}%) assigned to ${name} — the face updates live.`);
+      onPortraitChanged();
+      onPortraitMatchUpdated?.();
+    } catch (e) {
+      if (fitTokenRef.current !== token) return;
+      setFitError(e instanceof Error ? e.message : String(e));
+    } finally {
+      if (fitTokenRef.current === token) setFitAssigning(null);
+    }
+  }, [fitAssigning, directory, gameNid, unitNid, name, onPortraitChanged, onPortraitMatchUpdated]);
 
   const runGenerateAppearance = async (force: boolean) => {
     if (!onGenerateAppearance) return;
@@ -137,7 +383,6 @@ export default function CharacterDetailModal({
     finally { setAppearanceBusy(false); }
   };
 
-  /** 🆕 Меняется ТОЛЬКО выражение: лицо/волосы/одежда/палитра остаются как есть. */
   const runRepickExpression = async () => {
     if (!onRepickExpression || expressionBusy) return;
     setExpressionBusy(true);
@@ -162,7 +407,6 @@ export default function CharacterDetailModal({
     } catch { /* clipboard недоступен */ }
   };
 
-  // Новый ролл ИЛИ новое выражение = новый промпт: старое превью уже не то лицо.
   const promptKeyRef = useRef<string | null>(null);
   useEffect(() => {
     const key = appearanceDossier?.portraitPrompt ?? "";
@@ -173,9 +417,11 @@ export default function CharacterDetailModal({
     setGenImage(null);
     setGenError(null);
     setGenSavedMsg(null);
+    setFitCandidates(null);
+    setFitMsg(null);
+    setFitError(null);
   }, [appearanceDossier?.portraitPrompt, genImage]);
 
-  // Восстановление после закрытия карточки: при открытии читаем статус/результат.
   useEffect(() => {
     let stop = false;
     setExpressionReason(null);
@@ -187,6 +433,7 @@ export default function CharacterDetailModal({
         if (stop) return;
         if (r.status === "done" && r.imageBase64) {
           setGenImage({ base64: r.imageBase64, width: r.width ?? 0, height: r.height ?? 0 });
+          setGenGenerator(r.generator ?? null);
         } else if (r.status === "running") {
           setGenBusy(true);
         } else if (r.status === "error") {
@@ -199,7 +446,6 @@ export default function CharacterDetailModal({
     return () => { stop = true; };
   }, [gameNid, unitNid]);
 
-  // Пока genBusy — поллим результат (генерация живёт на сервере, не в модалке).
   useEffect(() => {
     if (!genBusy) return;
     let stop = false;
@@ -211,12 +457,12 @@ export default function CharacterDetailModal({
         if (stop) return;
         if (r.status === "done" && r.imageBase64) {
           setGenImage({ base64: r.imageBase64, width: r.width ?? 0, height: r.height ?? 0 });
+          setGenGenerator(r.generator ?? null);
           setGenBusy(false);
         } else if (r.status === "error") {
           setGenError(r.error ?? "Generation failed");
           setGenBusy(false);
         } else if (r.status === "idle") {
-          // job исчез (рестарт сервера) или промпт сменился новым роллом
           setGenBusy(false);
           if (r.stale) setGenStale(true);
         }
@@ -225,15 +471,25 @@ export default function CharacterDetailModal({
     return () => { stop = true; window.clearInterval(timer); };
   }, [genBusy, gameNid, unitNid]);
 
+  useEffect(() => {
+    if (!genImage) { resetAtlas(); return; }
+    if (atlasBuiltForRef.current === genImage.base64) return;
+    startAtlasBuild(genImage);
+  }, [genImage, startAtlasBuild, resetAtlas]);
+
+  useEffect(() => () => { atlasTokenRef.current++; }, []);
+
   const runGeneratePortrait = async () => {
-    if (genBusy || genSaving) return;
+    if (genBusy || genSaving || atlasBusy) return;
     setGenBusy(true); setGenError(null); setGenSavedMsg(null); setGenStale(false);
+    autoSavedForRef.current = null;
     try {
       const res = await apiCall<GenResult>("portrait-manager/generate", {
         method: "POST", body: { gameNid, unitNid },
       });
       if (res.imageBase64) {
         setGenImage({ base64: res.imageBase64, width: res.width ?? 0, height: res.height ?? 0 });
+        setGenGenerator(res.generator ?? null);
         setGenBusy(false);
       } else if (res.running) {
         // уже генерится на сервере — поллинг подхватит
@@ -246,39 +502,48 @@ export default function CharacterDetailModal({
     }
   };
 
-  const saveGeneratedPortrait = async () => {
-    if (!genImage || genSaving || !appearanceDossier) return;
+  const retryAtlasBuild = () => {
+    if (!genImage || genBusy || genSaving || atlasBusy) return;
+    autoSavedForRef.current = null;
+    startAtlasBuild(genImage);
+  };
+
+  // ==========================================================================
+  // SAVE & ASSIGN — автоматически после генерации + сборки атласа.
+  // 🆕 Сразу после assign пересчитываем процент для НОВОГО портрета.
+  // ==========================================================================
+  const autoSavedForRef = useRef<string | null>(null);
+
+  const saveGeneratedPortrait = useCallback(async () => {
+    if (!genImage || genBusy || genSaving || atlasBusy || !appearanceDossier) return;
     setGenSaving(true); setGenError(null);
     try {
       const d = appearanceDossier;
       const raceVal = race && race.toLowerCase() !== "human" ? race : undefined;
-      // 🆕 Причёска ОТДЕЛЬНО от цвета: dossier.hair формата RANDOM ROLL
-      // («jet black, greasy shoulder-length mane») сплитится на цвет + стрижку.
-      // hairColor больше не хранит всю строку — hairstyle получает стилевую часть.
       const hair = splitHairDescription(d.hair);
+      const usedAtlas = atlas;
+      const imageBase64 = usedAtlas ? usedAtlas.base64 : genImage.base64;
       const baseMeta = {
         gender: (characterIdea?.gender === "female" ? "female" : "male") as "male" | "female",
         age: mapAge(characterIdea?.age),
         hairColor: hair.color || "unspecified",
         hairstyle: hair.style || undefined,
-        // 🆕 v20.3: глаза залочены — сплошной тёмный круг, цвета радужки нет.
         eyeColor: "dark",
         vibe: d.vibe?.trim() || "unspecified",
         clothing: d.clothing?.trim() || "unspecified",
-        blinkingOffset: [0, 0] as [number, number],
-        smilingOffset: [0, 0] as [number, number],
+        blinkingOffset: (usedAtlas ? usedAtlas.blinkOffset : [0, 0]) as [number, number],
+        smilingOffset: (usedAtlas ? usedAtlas.smileOffset : [0, 0]) as [number, number],
         species: raceVal,
         skinColor: d.skin?.trim() || undefined,
         distinctiveFeatures: d.distinctiveFeatures?.trim() || undefined,
-        // accessories досье = головной убор/украшение на голове, не снаряга.
         headgear: headwearValue(d.accessories),
       };
       const base = (unitNid || name).replace(/\.png$/i, "").replace(/[\/\\]/g, "_").replace(/\.\./g, "_") || "portrait";
-      const candidates = [base, `${base}_ai`, `${base}_ai2`, `${base}_ai3`, `${base}_ai4`];
+      const candidates = [base, `${base}_ai`, `${base}_ai2`, `${base}_ai3`, `${base}_ai4`, `${base}_ai5`];
       let savedName: string | null = null;
       for (const cand of candidates) {
         try {
-          await apiCall("portrait-manager/add", { method: "POST", body: { metadata: { ...baseMeta, originalName: cand }, imageBase64: genImage.base64 } });
+          await apiCall("portrait-manager/add", { method: "POST", body: { metadata: { ...baseMeta, originalName: cand }, imageBase64 } });
           savedName = cand; break;
         } catch (e) {
           if (/already exists/i.test(e instanceof Error ? e.message : String(e))) continue;
@@ -289,13 +554,33 @@ export default function CharacterDetailModal({
       await apiCall("portrait-manager/assign", { method: "POST", body: { directory, gameNid, unitNid, portraitName: savedName } });
       setGenImage(null);
       setGenStale(false);
-      setGenSavedMsg(`Portrait «${savedName}» saved & assigned to ${name}: the library holds the baked 96×80 game frame, the full-resolution original stays in originals/. The face updates live.`);
+      setLocalAssigned(savedName);
+      setLiveMatch(null);
+      setFitCandidates(null);
+      setFitMsg(null);
+      setGenSavedMsg(usedAtlas
+        ? `Saved «${savedName}» to the library and assigned it to ${name}: animated 128×112 atlas (blink + talk + smile), stored losslessly. Eyes (${usedAtlas.blinkOffset.join(", ")}) · mouth (${usedAtlas.smileOffset.join(", ")}). The face is already updated.`
+        : `Saved «${savedName}» to the library and assigned it to ${name}: baked 96×80 game frame, full-resolution original kept in originals/. The face is already updated.`);
       onPortraitChanged();
-    } catch (e) { setGenError(e instanceof Error ? e.message : String(e)); }
-    finally { setGenSaving(false); }
-  };
+      // 🆕 Prozent НЕ должен остаться от прежнего портрета: считаем заново.
+      void scoreCurrentPortrait();
+    } catch (e) {
+      setGenError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setGenSaving(false);
+    }
+  }, [genImage, genBusy, genSaving, atlasBusy, appearanceDossier, atlas, race, characterIdea?.gender, characterIdea?.age, unitNid, name, directory, gameNid, onPortraitChanged, scoreCurrentPortrait]);
+
+  useEffect(() => {
+    if (!genImage || genBusy || genSaving || atlasBusy || !appearanceDossier) return;
+    if (!atlas && !atlasError) return;
+    if (autoSavedForRef.current === genImage.base64) return;
+    autoSavedForRef.current = genImage.base64;
+    void saveGeneratedPortrait();
+  }, [genImage, genBusy, genSaving, atlasBusy, atlas, atlasError, appearanceDossier, saveGeneratedPortrait]);
 
   const dT = appearanceDossierTranslated;
+  const genActive = genBusy || !!genImage || !!genError || !!genSavedMsg || genStale || fitScoring;
 
   return (
     <>
@@ -320,6 +605,19 @@ export default function CharacterDetailModal({
                     <span className="text-[11px] font-medium">No portrait</span>
                   </div>
                 )}
+                {matchIsCurrent && liveMatch && !portraitMissing && (
+                  <span
+                    title={`Portrait fit ${liveMatch.score}% — ${fitLabel(liveMatch.score)}${liveMatch.verdict ? `: ${liveMatch.verdict}` : ""}`}
+                    className={`absolute bottom-2 left-2 z-10 rounded px-2 py-0.5 text-xs font-bold tabular-nums shadow-lg ${fitBadgeClass(liveMatch.score)}`}
+                  >
+                    {liveMatch.score}% fit
+                  </span>
+                )}
+                {fitScoring && !portraitMissing && (
+                  <span className="absolute bottom-2 left-2 z-10 inline-flex items-center gap-1 rounded bg-background/90 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground shadow-lg">
+                    <Loader2 className="h-3 w-3 animate-spin" /> scoring…
+                  </span>
+                )}
                 {isProtagonist && !isDead && (
                   <div className="absolute top-2 left-2 bg-yellow-500 text-white rounded-full p-1.5 shadow-lg"><Crown className="h-5 w-5" /></div>
                 )}
@@ -332,22 +630,160 @@ export default function CharacterDetailModal({
                   </div>
                 )}
               </div>
-              {/* 🆕 Отдельная кнопка назначения портрета — вместо hover-оверлея
-                  «Replace» на картинке. Видима и работает ВСЕГДА, в том числе
-                  когда портрета у персонажа нет. */}
+
               <Button
-                type="button"
-                variant="outline"
-                size="sm"
+                type="button" variant="outline" size="sm"
                 className="mt-2 w-full max-w-[280px]"
                 onClick={() => setPickerOpen(true)}
                 title="Pick a portrait from the library for this character. Always available — including when the character has no portrait yet."
               >
                 <ImagePlus className="h-3.5 w-3.5 mr-1" /> Assign portrait
               </Button>
+              <Button
+                type="button" size="sm"
+                className="mt-1.5 w-full max-w-[280px]"
+                onClick={runAutoPick}
+                disabled={fitBusy || !!fitAssigning}
+                title="Score existing library portraits against this character's lore and appearance dossier (LLM, 0–100% with reasons), then assign the best fit in one click."
+              >
+                {fitBusy ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Gauge className="h-3.5 w-3.5 mr-1" />}
+                {fitBusy ? "Scoring portraits…" : "Auto-pick portrait"}
+              </Button>
+              <Button
+                type="button" size="sm"
+                className="mt-1.5 w-full max-w-[280px]"
+                onClick={runGeneratePortrait}
+                disabled={genBusy || genSaving || atlasBusy || appearanceBusy || expressionBusy || !appearanceDossier}
+                title={!appearanceDossier
+                  ? "First roll an appearance in the Appearance (AI) section — the image prompt is built from that look snapshot."
+                  : "Generate the image via the local proxy, build the 128×112 atlas offline, SAVE it to the library, ASSIGN it to this character and re-score its fit % automatically."}
+              >
+                {genBusy ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5 mr-1" />}
+                {genBusy ? "Generating…" : "Generate portrait"}
+              </Button>
+
+              {genActive && (
+                <div className="mt-2 w-full max-w-[280px] space-y-2 rounded-md border bg-background p-2.5">
+                  <div className="flex flex-wrap items-center gap-1 text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+                    <span>Pipeline</span>
+                    {genGenerator && (
+                      <span className="rounded bg-muted px-1 py-0.5 normal-case tracking-normal">{genGenerator}</span>
+                    )}
+                    {atlas ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1 py-0.5 normal-case tracking-normal text-emerald-600 dark:text-emerald-400">
+                        <Layers className="h-3 w-3" /> atlas 128×112
+                      </span>
+                    ) : atlasBusy ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-1 py-0.5 normal-case tracking-normal text-primary">
+                        <Loader2 className="h-3 w-3 animate-spin" /> atlas…
+                      </span>
+                    ) : genImage ? (
+                      <span className="rounded bg-amber-500/15 px-1 py-0.5 normal-case tracking-normal text-amber-600 dark:text-amber-400">static fallback</span>
+                    ) : null}
+                  </div>
+
+                  {genBusy && (
+                    <div className="flex items-start gap-2 text-[11px] leading-snug text-muted-foreground">
+                      <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
+                      <span>Generating via the proxy — 1–3 min. You can close the card: the result is kept on the server.</span>
+                    </div>
+                  )}
+                  {atlasBusy && (
+                    <div className="flex items-start gap-2 text-[11px] leading-snug text-muted-foreground">
+                      <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
+                      <span>{atlasProgress ?? "Building the atlas…"} <span className="opacity-70">(offline)</span></span>
+                    </div>
+                  )}
+                  {genSaving && (
+                    <div className="flex items-start gap-2 text-[11px] leading-snug text-muted-foreground">
+                      <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
+                      <span>Saving to the library & assigning to {name}…</span>
+                    </div>
+                  )}
+                  {fitScoring && (
+                    <div className="flex items-start gap-2 text-[11px] leading-snug text-muted-foreground">
+                      <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
+                      <span>Re-scoring the fit % for the new portrait…</span>
+                    </div>
+                  )}
+
+                  {genStale && !genImage && !genBusy && (
+                    <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+                      The cached image was made for an older look/prompt. Press <b>Generate portrait</b> to render the current one.
+                    </p>
+                  )}
+                  {genError && (
+                    <p className="whitespace-pre-line text-[11px] leading-snug text-red-500">{genError}</p>
+                  )}
+                  {genSavedMsg && (
+                    <p className="text-[11px] leading-snug text-emerald-600 dark:text-emerald-400">{genSavedMsg}</p>
+                  )}
+
+                  {genImage && !genBusy && (
+                    <>
+                      <img
+                        src={atlas ? atlas.mainPreview : `data:image/png;base64,${genImage.base64}`}
+                        alt={atlas ? "Atlas main frame" : "Generated portrait"}
+                        className={`w-full rounded border ${atlas ? "[image-rendering:pixelated]" : ""}`}
+                      />
+                      <div className="text-[10px] text-muted-foreground">
+                        {atlas
+                          ? "Main 96×80 frame — what the game renders"
+                          : `Source ${genImage.width}×${genImage.height}`}
+                      </div>
+                      {atlas && (
+                        <>
+                          <img src={atlas.dataUrl} alt="Full atlas" className="w-full rounded border [image-rendering:pixelated]" />
+                          <div className="flex flex-wrap gap-1 text-[10px]">
+                            <span className="rounded border bg-muted px-1 py-0.5">eyes ({atlas.blinkOffset[0]}, {atlas.blinkOffset[1]})</span>
+                            <span className="rounded border bg-muted px-1 py-0.5">mouth ({atlas.smileOffset[0]}, {atlas.smileOffset[1]})</span>
+                            {atlas.mirrored && <span className="rounded border border-sky-400/40 bg-sky-500/10 px-1 py-0.5 text-sky-600 dark:text-sky-400">mirrored</span>}
+                          </div>
+                          {(atlas.eyeCoverage < 1 || atlas.mouthCoverage < 1) && (
+                            <p className="text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+                              ⚠ coverage: eyes {Math.round(atlas.eyeCoverage * 100)}% · mouth {Math.round(atlas.mouthCoverage * 100)}% (patch is fixed 32×16)
+                            </p>
+                          )}
+                          {atlas.notes.length > 0 && (
+                            <details className="rounded border bg-muted/20 p-1.5">
+                              <summary className="cursor-pointer select-none text-[10px] uppercase tracking-wide text-muted-foreground">
+                                Atlas notes ({atlas.notes.length})
+                              </summary>
+                              <ul className="mt-1 list-disc space-y-0.5 pl-3 text-[10px] leading-snug text-muted-foreground">
+                                {atlas.notes.map((n, i) => (<li key={i}>{n}</li>))}
+                              </ul>
+                            </details>
+                          )}
+                        </>
+                      )}
+                      {atlasError && (
+                        <p className="text-[10px] leading-snug text-amber-600 dark:text-amber-400">
+                          Atlas not built ({atlasError}) — saving as a static portrait.
+                        </p>
+                      )}
+                      <div className="flex flex-wrap gap-1.5">
+                        <Button size="sm" className="flex-1" onClick={saveGeneratedPortrait} disabled={genSaving || atlasBusy}
+                          title="Save this image to the library, assign it and re-score its fit % (runs automatically after generation).">
+                          {genSaving ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Save className="h-3.5 w-3.5 mr-1" />}
+                          Save & assign
+                        </Button>
+                        {!atlas && !atlasBusy && (
+                          <Button size="sm" variant="outline" onClick={retryAtlasBuild} disabled={genSaving} title="Retry the offline atlas build">
+                            <Layers className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                        <Button size="sm" variant="outline" onClick={() => { setGenImage(null); setGenStale(false); setGenError(null); }} disabled={genSaving} title="Discard this image">
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
               {portraitMissing && (
                 <p className="mt-1 max-w-[280px] text-center text-[11px] leading-snug text-amber-600 dark:text-amber-400">
-                  No portrait found for this character — assign one from the library.
+                  No portrait found for this character — assign one from the library or run Auto-pick.
                 </p>
               )}
               <div className="mt-4 text-center w-full">
@@ -379,6 +815,7 @@ export default function CharacterDetailModal({
                 )}
               </div>
             </div>
+
             <div className="space-y-4 min-w-0">
               {isDead && (
                 <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-md">
@@ -393,6 +830,7 @@ export default function CharacterDetailModal({
                   </div>
                 </div>
               )}
+
               {characterIdea?.firstSeenAs && (
                 <Section title="Role" icon={<Users className="h-4 w-4" />}>
                   <div className="flex flex-wrap gap-2">
@@ -414,6 +852,7 @@ export default function CharacterDetailModal({
                   </div>
                 </Section>
               )}
+
               <Section title="Character" icon={<User className="h-4 w-4" />}>
                 <InfoGrid>
                   {race && <InfoItem label="Race" value={dT?.race || race} />}
@@ -430,28 +869,170 @@ export default function CharacterDetailModal({
                   </div>
                 )}
               </Section>
+
               {characterIdea?.personality && (
                 <Section title="Personality" icon={<Sparkles className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.personality} original={characterIdea.personality} className="text-sm text-foreground/90 leading-relaxed italic" />
                 </Section>
               )}
+
               {characterIdea?.physicalDescription && (
                 <Section title="Physical Description" icon={<ScrollText className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.physicalDescription} original={characterIdea.physicalDescription} className="text-sm text-foreground/90 leading-relaxed" />
                 </Section>
               )}
+
+              <Section title="Portrait fit (AI)" icon={<Gauge className="h-4 w-4" />}>
+                <div className="space-y-3">
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    How well the portrait matches this character: the deterministic prefilter shortlists library portraits
+                    by species, age, colors and vibe, then the <b className="font-medium text-foreground/80">LLM judges each fit 0–100%</b> with
+                    concrete reasons against the lore and the current appearance dossier.
+                    <b className="font-medium text-foreground/80"> Generation re-scores the new portrait automatically</b>; chapter generation
+                    scores every new character — the % badge is visible on roster cards.
+                  </p>
+
+                  {matchIsCurrent && liveMatch ? (
+                    <div className="rounded-md border bg-background p-3 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
+                          Current portrait · <code className="rounded bg-muted px-1 normal-case">{liveMatch.portraitNid}</code>
+                        </span>
+                        <span className={`text-lg font-bold tabular-nums ${fitTextClass(liveMatch.score)}`}>{liveMatch.score}%</span>
+                      </div>
+                      <FitBar score={liveMatch.score} />
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span className={`rounded px-1.5 py-0.5 font-semibold ${fitBadgeClass(liveMatch.score)}`}>{fitLabel(liveMatch.score)}</span>
+                        <span className="rounded border bg-muted px-1.5 py-0.5 text-muted-foreground">
+                          {liveMatch.source === "llm" ? "LLM-judged" : "metadata estimate"}
+                        </span>
+                        {liveMatch.verdict && <span className="text-muted-foreground italic">{liveMatch.verdict}</span>}
+                      </div>
+                      {liveMatch.reasons.length > 0 && (
+                        <ul className="list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-muted-foreground">
+                          {liveMatch.reasons.map((r, i) => (<li key={i}>{r}</li>))}
+                        </ul>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-md border border-dashed p-3 text-[11px] leading-relaxed text-muted-foreground">
+                      {matchIsStale && liveMatch ? (
+                        <>
+                          The stored <b className="font-semibold">{liveMatch.score}%</b> belongs to the previous portrait
+                          {" "}<code className="rounded bg-muted px-1">{liveMatch.portraitNid}</code>, not to
+                          {" "}<code className="rounded bg-muted px-1">{effectiveCurrentNid || "the current face"}</code>.
+                          Press <b className="font-medium text-foreground/80">Score current portrait</b> to refresh it.
+                        </>
+                      ) : effectiveCurrentNid ? (
+                        <>The current portrait <code className="rounded bg-muted px-1">{effectiveCurrentNid}</code> hasn't been scored yet. Press <b className="font-medium text-foreground/80">Score current portrait</b>, or run Auto-pick to compare it against the library.</>
+                      ) : (
+                        <>This character has no portrait yet. Run <b className="font-medium text-foreground/80">Auto-pick</b> to find the best-fitting face in the library.</>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="outline" onClick={scoreCurrentPortrait}
+                      disabled={fitScoring || fitBusy || !!fitAssigning || !effectiveCurrentNid}
+                      title="Re-score the fit % for the portrait that is actually assigned right now (reads portrait_nid from units.json)">
+                      {fitScoring ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5 mr-1" />}
+                      {fitScoring ? "Scoring current…" : "Score current portrait"}
+                    </Button>
+                    <Button size="sm" onClick={runAutoPick} disabled={fitBusy || !!fitAssigning}
+                      title="Shortlist + LLM-score existing library portraits (0–100%) with reasons. Nothing is assigned until you press «Use this portrait».">
+                      {fitBusy ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Gauge className="h-3.5 w-3.5 mr-1" />}
+                      {fitBusy ? "Scoring library…" : fitCandidates ? "Re-score & find candidates" : "Auto-pick from library"}
+                    </Button>
+                    {(fitBusy || fitScoring) && (
+                      <span className="text-[11px] text-muted-foreground">
+                        LLM fit judgment — usually 10–40 s. Nothing is assigned by scoring.
+                      </span>
+                    )}
+                  </div>
+
+                  {fitError && <p className="text-xs text-red-500 whitespace-pre-line">{fitError}</p>}
+                  {fitMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{fitMsg}</p>}
+
+                  {fitCandidates && fitCandidates.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {fitCandidates.map((c) => {
+                        const isCurrent = c.isCurrent ||
+                          normPortraitNid(c.portrait.originalName) === normPortraitNid(effectiveCurrentNid);
+                        const assigning = fitAssigning === c.portrait.originalName;
+                        return (
+                          <div key={c.portrait.originalName}
+                            className={`rounded-md border p-2.5 space-y-2 transition-colors ${isCurrent ? "border-emerald-500/50 bg-emerald-500/5" : "bg-background hover:bg-accent/30"}`}>
+                            <div className="flex items-start gap-2.5">
+                              <img
+                                src={`${backendOrigin()}/portrait-manager/image?crop=1&name=${encodeURIComponent(c.portrait.originalName)}`}
+                                alt={c.portrait.originalName}
+                                className="h-20 w-auto shrink-0 rounded border bg-muted [image-rendering:pixelated]"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="truncate text-xs font-semibold">{c.portrait.originalName}</span>
+                                  <span className={`text-sm font-bold tabular-nums shrink-0 ${fitTextClass(c.score)}`}>{c.score}%</span>
+                                </div>
+                                <FitBar score={c.score} />
+                                <div className="mt-1 flex flex-wrap gap-1 text-[9px]">
+                                  <span className={`rounded px-1 py-0.5 font-semibold ${fitBadgeClass(c.score)}`}>{fitLabel(c.score)}</span>
+                                  {isCurrent && <span className="rounded bg-emerald-500/15 px-1 py-0.5 font-semibold text-emerald-600 dark:text-emerald-400">current</span>}
+                                  {c.usedByOther && !isCurrent && (
+                                    <span className="rounded bg-amber-500/15 px-1 py-0.5 font-semibold text-amber-600 dark:text-amber-400" title="Already assigned to another character in this game — assigning reuses the same face.">
+                                      used by another
+                                    </span>
+                                  )}
+                                  <span className="rounded border bg-muted px-1 py-0.5 text-muted-foreground">
+                                    {c.source === "llm" ? "LLM" : "estimate"}
+                                  </span>
+                                </div>
+                                <div className="mt-1 text-[10px] text-muted-foreground truncate">
+                                  {[c.portrait.species || "human", c.portrait.age, c.portrait.hairColor, c.portrait.vibe].filter(Boolean).join(" · ")}
+                                </div>
+                              </div>
+                            </div>
+                            {c.verdict && <p className="text-[11px] italic text-muted-foreground leading-snug">{c.verdict}</p>}
+                            {c.reasons.length > 0 && (
+                              <details className="text-[11px]">
+                                <summary className="cursor-pointer select-none text-[10px] uppercase tracking-wide text-muted-foreground font-medium hover:text-foreground">
+                                  Why {c.score}% ({c.reasons.length})
+                                </summary>
+                                <ul className="mt-1 list-disc space-y-0.5 pl-4 leading-relaxed text-muted-foreground">
+                                  {c.reasons.map((r, i) => (<li key={i}>{r}</li>))}
+                                </ul>
+                              </details>
+                            )}
+                            <Button
+                              size="sm"
+                              variant={isCurrent ? "outline" : "default"}
+                              className="w-full"
+                              disabled={isCurrent || !!fitAssigning || fitBusy}
+                              onClick={() => assignFitCandidate(c)}
+                            >
+                              {assigning ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Check className="h-3.5 w-3.5 mr-1" />}
+                              {isCurrent ? "Current portrait" : assigning ? "Assigning…" : "Use this portrait"}
+                            </Button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {fitCandidates && fitCandidates.length === 0 && !fitBusy && (
+                    <p className="text-[11px] text-muted-foreground">
+                      No library portrait matches this character's gender — add portraits in the Portrait Manager first.
+                    </p>
+                  )}
+                </div>
+              </Section>
+
               <Section title="Appearance (AI)" icon={<Palette className="h-4 w-4" />}>
                 {appearanceDossier ? (
                   <div className="space-y-2">
                     <p className="text-[11px] leading-relaxed text-muted-foreground">
                       Snapshot of the last <b className="font-medium text-foreground/80">random look roll</b> under the
-                      <b className="font-medium text-foreground/80"> v20.3 portrait canon</b>: bust only (head, neck, shoulders),
-                      locked plain dark round eyes, emotion carried by brows and mouth from a fixed expression library.
-                      The <b className="font-medium text-foreground/80">EXPRESSION block is cast to fit this character</b> —
-                      personality, role and lore decide it, not the dice.
-                      <b className="font-medium text-foreground/80"> Re-pick expression</b> re-casts that block alone;
-                      <b className="font-medium text-foreground/80"> Re-roll look</b> re-rolls the whole face.
-                      Only explicit appearance facts from the lore are binding.
+                      <b className="font-medium text-foreground/80"> v20.3 portrait canon</b>. The image itself is generated,
+                      atlas-built, <b className="font-medium text-foreground/80">saved, assigned and re-scored automatically</b> by the
+                      <b className="font-medium text-foreground/80"> Generate portrait</b> button under the portrait on the left.
                     </p>
                     <DossierRow label="Summary" translated={dT?.summary} original={appearanceDossier.summary} />
                     <DossierRow label="Race" translated={dT?.race} original={appearanceDossier.race} />
@@ -476,23 +1057,22 @@ export default function CharacterDetailModal({
                       </p>
                     </details>
                     <div className="flex flex-wrap items-center gap-2 pt-1">
-                      <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}
-                        title="Copy the English portrait prompt: v20.3 blocks (flat frontal light, locked dark round eyes, library EXPRESSION block with STRICTLY FORBIDDEN list, bust-only 4:3 1K frame, strictly 14 muted CRT colors, flat RGB(128,160,128) sage background)">
+                      <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}>
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
                       </Button>
-                      <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || appearanceBusy || expressionBusy}
-                        title="Generate the portrait image via the local proxy (Qwen in browser). The prompt is rebuilt server-side from this look snapshot and the story's tone/world. Closing the card no longer loses the result.">
+                      <Button size="sm" onClick={runGeneratePortrait} disabled={genBusy || genSaving || atlasBusy || appearanceBusy || expressionBusy}
+                        title="Generate → build atlas → save to library → assign → re-score fit %. Status appears under the portrait on the left.">
                         {genBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<ImagePlus className="h-3.5 w-3.5 mr-1" />)}
-                        {genImage ? "Regenerate image" : "Generate portrait"}
+                        Generate portrait
                       </Button>
                       <Button size="sm" variant="outline" disabled={expressionBusy || appearanceBusy || !onRepickExpression}
                         onClick={runRepickExpression}
-                        title="Ask the model to cast the ONE expression block that best fits this character's personality, role and lore. Only the expression changes — face, hair, eye setting, skin, clothing, headwear, marks and palette stay exactly as they are. The portrait preview becomes stale, because the EXPRESSION block inside the prompt changed.">
+                        title="Re-cast only the EXPRESSION block to fit this character. Everything else stays identical.">
                         {expressionBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Smile className="h-3.5 w-3.5 mr-1" />)}
                         Re-pick expression
                       </Button>
                       <Button size="sm" variant="outline" disabled={appearanceBusy || expressionBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(true)}
-                        title="Roll a brand-new random appearance (hair, eye setting, skin, face, build, expression block, clothing, marks, palette). Character, personality and lore are untouched; only explicit appearance facts written in the lore are kept. No weapons or props are ever rolled — the frame is bust-only.">
+                        title="Roll a brand-new random appearance. Character, personality and lore are untouched.">
                         {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Dices className="h-3.5 w-3.5 mr-1" />)}
                         Re-roll look
                       </Button>
@@ -501,60 +1081,16 @@ export default function CharacterDetailModal({
                     {expressionReason && (
                       <p className="text-[11px] leading-relaxed text-emerald-600 dark:text-emerald-400">
                         <b className="font-semibold">Expression cast for this character:</b> {expressionReason}
-                        {" "}Everything except the expression is unchanged — press <b className="font-semibold">Generate portrait</b> to render it.
+                        {" "}Press <b className="font-semibold">Generate portrait</b> to render and assign it.
                       </p>
-                    )}
-                    {genError && <p className="text-xs text-red-500 whitespace-pre-line">{genError}</p>}
-                    {genSavedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{genSavedMsg}</p>}
-                    {genStale && !genImage && !genBusy && (
-                      <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] leading-relaxed text-amber-700 dark:text-amber-300">
-                        <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>
-                          An earlier image exists for this character, but it was made for a previous look roll, a different
-                          expression block or an older prompt canon. Press <b className="font-semibold">Generate portrait</b> to render the current one
-                          (v20.3: bust-only 4:3 1K, strictly 14 muted colors, locked dark round eyes).
-                        </span>
-                      </div>
-                    )}
-                    {genBusy && (
-                      <div className="flex items-center gap-2 rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                        Generating via Qwen (proxy :5000 → browser). Can take 1–3 minutes. You can close this card — the result is kept on the server and will reappear when you reopen it.
-                      </div>
-                    )}
-                    {genImage && !genBusy && (
-                      <div className="rounded-md border bg-background p-3 space-y-2">
-                        <div className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium">
-                          Generated {genImage.width}×{genImage.height} — source image (kept in originals/)
-                        </div>
-                        <img src={`data:image/png;base64,${genImage.base64}`} alt="Generated portrait" className="max-h-64 w-auto rounded border" />
-                        <p className="text-[11px] leading-relaxed text-muted-foreground">
-                          On <b className="font-medium text-foreground/80">Save & assign</b> the server bakes the
-                          96×80 game frame from this 4:3 source (crop → area-average → snap to its own palette, flat
-                          <code className="mx-1 rounded bg-muted px-1">#80A080</code> background, bust flush to the bottom edge,
-                          no background-colored fringe). The library, the site and the game all show that frame; this
-                          full-resolution original stays in <code className="mx-1 rounded bg-muted px-1">assets/portraits/originals/</code>.
-                          {" "}Metadata stores hair colour and <b className="font-medium text-foreground/80">hairstyle</b> separately.
-                        </p>
-                        <div className="flex items-center gap-2">
-                          <Button size="sm" onClick={saveGeneratedPortrait} disabled={genSaving}>
-                            {genSaving ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Save className="h-3.5 w-3.5 mr-1" />)}
-                            Save & assign
-                          </Button>
-                          <Button size="sm" variant="outline" onClick={() => { setGenImage(null); setGenStale(false); }} disabled={genSaving}>
-                            <X className="h-3.5 w-3.5 mr-1" /> Discard
-                          </Button>
-                        </div>
-                      </div>
                     )}
                   </div>
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      Roll a random appearance for this character: race and species anatomy, face, an EXPRESSION block from
-                      the fixed library cast to fit the character, skin with undertones, eye setting, hair, clothing, headwear,
-                      right-cheek marks and a muted 14-color palette — plus the deterministic v20.3 block prompt (bust only,
-                      4:3 1K, flat sage background). Only explicit appearance facts from the lore are kept — the rest is random.
+                      Roll a random appearance for this character: race and species anatomy, face, an EXPRESSION block cast
+                      to fit the character, skin, eye setting, hair, clothing, headwear, marks and a muted 14-color palette —
+                      plus the deterministic v20.3 block prompt. Then press <b>Generate portrait</b> on the left.
                     </p>
                     <Button size="sm" disabled={appearanceBusy || !onGenerateAppearance} onClick={() => runGenerateAppearance(false)}>
                       {appearanceBusy ? (<Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" />) : (<Wand2 className="h-3.5 w-3.5 mr-1" />)}
@@ -564,26 +1100,31 @@ export default function CharacterDetailModal({
                   </div>
                 )}
               </Section>
+
               {showInGameDesc && (
                 <Section title="In-Game Description" icon={<Quote className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.inGameDescription} original={inGameDescOriginal} className="text-sm text-muted-foreground italic border-l-2 border-muted-foreground/30 pl-3" />
                 </Section>
               )}
+
               {characterIdea?.description && (
                 <Section title="Description" icon={<Sparkles className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.description} original={characterIdea.description} className="text-sm text-foreground/90 leading-relaxed" />
                 </Section>
               )}
+
               {characterIdea?.backstory && (
                 <Section title="Backstory" icon={<Heart className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.backstory} original={characterIdea.backstory} className="text-sm text-foreground/90 leading-relaxed italic" />
                 </Section>
               )}
+
               {characterIdea?.motivation && (
                 <Section title="Motivation" icon={<Target className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.motivation} original={characterIdea.motivation} className="text-sm text-foreground/90 leading-relaxed" />
                 </Section>
               )}
+
               {classInfo && (
                 <Section title="Class" icon={<BookOpen className="h-4 w-4" />}>
                   <div className="space-y-1.5">
@@ -610,11 +1151,13 @@ export default function CharacterDetailModal({
                   </div>
                 </Section>
               )}
+
               {showStats && (
                 <Section title="Stats" icon={<Activity className="h-4 w-4" />}>
                   <StatsGrid bases={unitData!.bases!} growths={unitData?.growths} capMods={unitData?.stat_cap_modifiers} basesTitle="Base stats" growthsTitle="Growth rates" />
                 </Section>
               )}
+
               {weaponRanks.length > 0 && (
                 <Section title="Weapon Proficiency" icon={<Sword className="h-4 w-4" />}>
                   <div className="flex flex-wrap gap-1.5">
@@ -624,6 +1167,7 @@ export default function CharacterDetailModal({
                   </div>
                 </Section>
               )}
+
               {(allSkills.length > 0 || unitData?.starting_items?.length) && (
                 <Section title="Combat" icon={<Sword className="h-4 w-4" />}>
                   {allSkills.length > 0 && (
@@ -648,6 +1192,7 @@ export default function CharacterDetailModal({
                   )}
                 </Section>
               )}
+
               {characterIdea?.deathQuote && (
                 <Section title="Death Quote" icon={<Quote className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.deathQuote} original={characterIdea.deathQuote} quote
@@ -667,11 +1212,6 @@ export default function CharacterDetailModal({
   );
 }
 
-/**
- * 🆕 Секция карточки = спойлер: клик по шапке сворачивает/раскрывает содержимое.
- * По умолчанию раскрыта. Состояние живёт в самой секции — сворачивание не
- * размонтирует логику карточки (поллинг генерации продолжает работать).
- */
 function Section({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   const [open, setOpen] = useState(true);
   return (
@@ -685,9 +1225,7 @@ function Section({ title, icon, children }: { title: string; icon: React.ReactNo
         <h3 className="text-sm font-semibold flex items-center gap-1.5 text-foreground/90 min-w-0">
           {icon}{title}
         </h3>
-        <ChevronDown
-          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`}
-        />
+        <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && <div>{children}</div>}
     </div>
@@ -718,7 +1256,6 @@ function DossierRow({ label, translated, original }: { label: string; translated
   );
 }
 
-/** Палитра: свотчи из EN-канона (hex не переводится) + строка описания. */
 function PaletteRow({ label, translated, original }: { label: string; translated?: string; original?: string }) {
   if (!original && !translated) return null;
   const swatches = parsePalette(original);

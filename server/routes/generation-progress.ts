@@ -40,8 +40,10 @@ export async function handleGetChapterGenerationProgress(
             );
         }
 
-        // If no test progress, check for real progress
-        const progress = getChapterGenerationProgress(gameNid);
+        // If no test progress, check for real progress.
+        // 🆕 getChapterGenerationProgress() возвращает Map<gameNid, event>
+        // (0 аргументов) — берём запись конкретной игры через .get(gameNid).
+        const progress = getChapterGenerationProgress().get(gameNid) ?? null;
 
         // 🚨 FIX: Return null (not fake object) when no progress exists
         return new Response(

@@ -6226,5 +6226,114 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "skinColor": "green",
     "facialExpression": "stern frown",
     "distinctiveFeatures": "lower tusks, pointed ears"
+  },
+  {
+    "originalName": "Krivach",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "dirty white",
+    "hairstyle": "shaved skull with single matted topknot",
+    "eyeColor": "dark",
+    "vibe": "gruff authoritative opportunistic",
+    "clothing": "welded iron plates bolted unevenly over oilcloth rags, high collar stained with grease and rust",
+    "smilingOffset": [
+      40,
+      52
+    ],
+    "blinkingOffset": [
+      42,
+      30
+    ],
+    "headgear": "rebreather mask pushed up onto the brow",
+    "species": "Ork (Nob)",
+    "skinColor": "weathered moss-green base with oily sheen, pitted scarring across forehead and cheeks, muted olive undertones",
+    "distinctiveFeatures": "none"
+  },
+  {
+    "originalName": "Burzok",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "chestnut",
+    "hairstyle": "cropped bristly stubble reading as dark brown and tan clusters",
+    "eyeColor": "dark",
+    "vibe": "boisterous brutal warlord",
+    "clothing": "rusted scrap plate riveted over stained fungal leather, iron grey and rust brown tones",
+    "smilingOffset": [
+      18,
+      50
+    ],
+    "blinkingOffset": [
+      30,
+      32
+    ],
+    "headgear": "welded scrap skullcap bolted to head",
+    "species": "Ork (Warboss)",
+    "skinColor": "weathered mid-contrast waxy smooth green hide with olive undertones and faint fungal sheen",
+    "distinctiveFeatures": "wide split scar on right cheek as bold pixel cluster clear of eye"
+  },
+  {
+    "originalName": "Snag",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "copper cropped bristly stubble",
+    "hairstyle": "uneven wiry tufts matted with sticky spore gel",
+    "eyeColor": "dark",
+    "vibe": "brash instinctively violent ambitious",
+    "clothing": "rusted scrap plate riveted over fungal leather, asymmetrical ragged collar, oil-stained shoulder pauldrons",
+    "smilingOffset": [
+      35,
+      44
+    ],
+    "blinkingOffset": [
+      26,
+      29
+    ],
+    "headgear": "welded scrap skullcap",
+    "species": "Ork",
+    "skinColor": "pale cool green base with low saturation, fresh fungal mottling in yellow-green patches, wet organic sheen like burst spore casing",
+    "distinctiveFeatures": "none"
+  },
+  {
+    "originalName": "Shnyr",
+    "gender": "male",
+    "age": "elderly",
+    "hairColor": "straw yellow",
+    "hairstyle": "shaved skull with single stiff topknot",
+    "eyeColor": "dark",
+    "vibe": "sly bureaucratic runt",
+    "clothing": "welded iron plates bolted unevenly over oilcloth rags, rusted grey and brown, collar high and stiff",
+    "smilingOffset": [
+      27,
+      54
+    ],
+    "blinkingOffset": [
+      22,
+      34
+    ],
+    "headgear": "iron nose ring through left nostril",
+    "species": "Grot",
+    "skinColor": "deep desaturated waxy green hide, muted olive undertones, smooth texture despite species norm, aged and thin",
+    "distinctiveFeatures": "one old scar cluster across the right cheekbone, bold wide pixel marks"
+  },
+  {
+    "originalName": "Vexx",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "Closely cropped dark brown hair matted with sweat and grime; receding at temples from years under hot helmets",
+    "hairstyle": "with grey streaks indicating veteran status.",
+    "eyeColor": "dark",
+    "vibe": "Grim industrial soldier hardened by endless war against biological horrors; disciplined zealot who sees fire as sacred cleansing rather than mere weapon.",
+    "clothing": "Scorched olive-drab carapace armor with blackened edges; heavy flamer fuel tanks mounted on back with brass fittings; tattered Imperial insignia patch on left shoulder showing Steel Legion emblem faded by heat.",
+    "smilingOffset": [
+      26,
+      42
+    ],
+    "blinkingOffset": [
+      27,
+      29
+    ],
+    "headgear": "Rebreather mask with filtered hoses connecting to chest unit; leather ammunition bandolier across torso; iron helmet dented from combat; utility belt with canteen and trench knife sheath.",
+    "skinColor": "Weathered tan complexion with embedded ash particles; visible burn scars on neck and cheeks from repeated exposure to flamethrower backblast and fungal spore fires.",
+    "distinctiveFeatures": "Prominent vertical burn scar running from right temple to jawline; armor plates welded unevenly from field repairs; faint smell of promethium fuel clinging to gear even when stationary."
   }
 ];

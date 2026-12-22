@@ -1,7 +1,6 @@
 // ============================================================================
 // Portrait & Character types (aligned with server/types)
 // ============================================================================
-
 export type FirstSeenAs =
   | "ally"
   | "allied NPC"
@@ -33,9 +32,71 @@ export interface PortraitMetadata {
   species?: string;
   skinColor?: string;
   distinctiveFeatures?: string;
+  facialExpression?: string;
   blinkingOffset: [number, number];
   smilingOffset: [number, number];
   staticPortrait?: boolean;
+}
+
+// ============================================================================
+// 🆕 Portrait fit: процент соответствия портрета описанию персонажа.
+// Сервер: server/ai/portrait-match.ts + роуты /portrait-match.
+// ============================================================================
+export interface PortraitMatchRecord {
+  unitNid: string;
+  portraitNid: string;
+  /** 0..100 */
+  score: number;
+  reasons: string[];
+  verdict?: string;
+  source: "llm" | "heuristic";
+  scoredAt: string;
+  inputHash: string;
+}
+
+export interface PortraitMatchCandidate {
+  portrait: PortraitMetadata;
+  score: number;
+  reasons: string[];
+  verdict?: string;
+  source: "llm" | "heuristic";
+  prefilterScore: number;
+  usedByOther: boolean;
+  isCurrent: boolean;
+}
+
+export interface PortraitMatchResponse {
+  success: boolean;
+  unitNid?: string;
+  currentPortraitNid?: string;
+  candidates?: PortraitMatchCandidate[];
+  recordedCurrent?: boolean;
+  error?: string;
+}
+
+export interface PortraitMatchListResponse {
+  success: boolean;
+  matches: Record<string, PortraitMatchRecord>;
+  updatedAt?: string;
+  error?: string;
+}
+
+export interface PortraitMatchRecordResponse {
+  success: boolean;
+  record?: PortraitMatchRecord;
+  error?: string;
+}
+
+/** 🆕 Ответ массового скоринга персонажей главы / всего ростера. */
+export interface PortraitMatchScoreChapterResponse {
+  success: boolean;
+  scored?: number;
+  skipped?: number;
+  llm?: boolean;
+  average?: number;
+  total?: number;
+  matches?: Record<string, PortraitMatchRecord>;
+  error?: string;
 }
 
 export interface CharacterIdea {
@@ -139,7 +200,6 @@ export interface DeadCharacterRecord {
 // ============================================================================
 // World & Story (phase 1 generation artifacts)
 // ============================================================================
-
 export interface WorldSummary {
   worldName: string;
   description: string;
@@ -157,7 +217,6 @@ export interface WorldSummary {
 // ============================================================================
 // Game
 // ============================================================================
-
 export interface Game {
   nid: string;
   title: string;
@@ -186,7 +245,6 @@ export interface Game {
 // ============================================================================
 // Chapter & Level
 // ============================================================================
-
 export interface EnemyFactionInfo {
   nid: string;
   name: string;
@@ -281,7 +339,6 @@ export interface Event {
 // ============================================================================
 // Class info & project roster (GET /game-roster)
 // ============================================================================
-
 export interface ClassInfo {
   nid: string;
   name: string;

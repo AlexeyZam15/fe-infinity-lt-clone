@@ -13,6 +13,18 @@ import { handleTranslateJson } from "@/routes/translate-json.ts";
 // 🆕 Прогрев пикера переехал в server.ts (после serve()): top-level вызов на
 // импорте модулей конкурировал с инициализацией БД/библиотеки и ловил таймаут.
 import { handleNativePortraitPick } from "@/lib/native-portrait-picker.ts";
+// 🆕 ГОРЯЧИЕ роуты страницы игры — СТАТИЧЕСКИЕ импорты.
+// Deno 2.9.8: конкурентные динамические import() с пересекающимися графами
+// (game-roster + portrait-match летят одновременно при монтировании панели)
+// роняют рантайм с паникой module map «RefCell already borrowed».
+// Статический импорт строит граф один раз при старте — ре-ентранса нет.
+import { handleGetGameRoster } from "@/routes/get-game-roster.ts";
+import {
+  handlePortraitMatch,
+  handlePortraitMatchGet,
+  handlePortraitMatchRecord,
+  handlePortraitMatchScoreChapter,
+} from "@/routes/portrait-match.ts";
 
 async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
   try {
@@ -115,7 +127,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     const { handleGetGame } = await import("./get-game.ts");
     response = await handleGetGame(req);
   } else if (req.method === "GET" && url.pathname === "/game-roster") {
-    const { handleGetGameRoster } = await import("./get-game-roster.ts");
+    // 🆕 статический импорт (см. шапку) — без динамического import() в рантайме
     response = await handleGetGameRoster(req);
   } else if (req.method === "GET" && url.pathname === "/test-similarity-search") {
     const { handleTestSimilaritySearch } = await import("./test-similarity-search.ts");
@@ -168,6 +180,19 @@ export async function handleRequest(req: Request): Promise<Response> {
   } else if (req.method === "POST" && url.pathname === "/appearance-dossier") {
     const { handleAppearanceDossier } = await import("./appearance-dossier.ts");
     response = await handleAppearanceDossier(req);
+  } else if (req.method === "GET" && url.pathname === "/portrait-match") {
+    // 🆕 Сохранённые проценты соответствия портретов персонажам игры
+    // (статический импорт — горячий путь панели, без динамического import())
+    response = handlePortraitMatchGet(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-match") {
+    // 🆕 Auto-pick: LLM-ранжирование существующих портретов по % соответствия
+    response = await handlePortraitMatch(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-match/record") {
+    // 🆕 Фиксация процента после назначения портрета из карточки
+    response = await handlePortraitMatchRecord(req);
+  } else if (req.method === "POST" && url.pathname === "/portrait-match/score-chapter") {
+    // 🆕 Массовый скоринг портретов всех персонажей главы (или всего ростера)
+    response = await handlePortraitMatchScoreChapter(req);
   } else if (req.method === "POST" && url.pathname === "/repair-game") {
     try {
       const { handleRepairGame } = await import("./repair-game.ts");
