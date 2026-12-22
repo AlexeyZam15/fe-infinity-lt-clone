@@ -1,5 +1,3 @@
-### C:\fe-infinity-lt-clone\fe-infinity-lt\docs\parts\01-structure-ui.md
-
 # Project Structure Documentation
 
 Документ описывает **текущее состояние** системы. История изменений не ведётся.
@@ -24,14 +22,15 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 ### Документация: `docs/parts/`
 
 Правки вносятся в части, склейка **перезаписывает `PROJECT_STRUCTURE.md`** (второго полного файла нет).
+
 | Часть | Содержание |
 |-------|------------|
 | `01-structure-ui.md` | Деревья репо/client/server, World & Lore, спойлеры страницы |
 | `02-fidelity-i18n.md` | Верность концепту, переводы, валидация классов |
 | `03-engine-fonts-dialogs.md` | Кириллица/TTF, меню, диалоги, шрифтовая тулза |
-| `04-portraits-conveyors.md` | Конвейеры портретов, class icons, статики, hairstyle |
+| `04-portraits-conveyors.md` | Конвейеры портретов, class icons, статики, hairstyle, 🆕 офлайн-сборка атласа |
 | `05-roster-dossier.md` | Ростер юнитов, AI-досье внешности, карточка/спойлеры |
-| `06-portrait-manager.md` | Менеджер, живое обновление, нативный пикер |
+| `06-portrait-manager.md` | Менеджер, живое обновление, нативный пикер, 🆕 Build atlas |
 | `07-desktop-ltmaker.md` | Electron, Landing, LT Maker Fork |
 | `08-api-portraits.md` | API Endpoints, GET /portraits |
 | `09-ai-pipeline-chapter.md` | AI Pipeline, генерация главы, канон вселенной |
@@ -63,7 +62,22 @@ client/src/
 │   │   ├── portrait-manager.tsx         # оркестратор: CRUD, фильтры, selection, rename
 │   │   ├── types.ts / constants.ts / helpers.ts   # helpers: splitHairDescription, speciesKey
 │   │   ├── optimize-portrait-png.ts     # passthrough: IHDR, лимит 24 МБ, исходные байты
-│   │   └── components/                  # portrait-card / portrait-dossier / atlas-map / rows
+│   │   ├── atlas/                       # 🆕 офлайн-сборка атласа 128×112 (порт движка страницы)
+│   │   │   ├── auto-atlas.ts            # оркестратор: зеркало → детект → кадры → атлас → File
+│   │   │   ├── frames.ts                # buildPixelAnimations: 3 анимации из кадров
+│   │   │   ├── smile-side.ts            # smileSideForFace: сторона улыбки у повёрнутого лица
+│   │   │   ├── index.ts                 # публичные реэкспорты модуля
+│   │   │   ├── core/                    # num.ts (clamp/боксы) · canvas.ts (I/O, normalizeSource,
+│   │   │   │                            #   downscaleArea137/downscaleExact) · color.ts (пробы/предикаты)
+│   │   │   ├── face/                    # px.ts (интеграл/компоненты) · offline-face.ts (детектор)
+│   │   │   │                            #   · analyze.ts (кэш детекта, санитайз, зеркало)
+│   │   │   ├── eyes/                    # refine · aperture · wedge · glow · cleanup · paint
+│   │   │   ├── mouth/                   # anchors · ctx · closed · ticks · lens · paint
+│   │   │   │                            #   · erase-old-line.ts (🆕 стирание остатков линии губ)
+│   │   │   └── atlas/                   # crisp.ts (анти-мыло) · key-background.ts (🆕 кейинг)
+│   │   │                                #   · patch-window.ts (🆕 окна патчей) · assemble.ts
+│   │   └── components/                  # portrait-card / portrait-dossier (🆕 Build atlas) /
+│   │                                    # atlas-map / rows
 │   └── game-detail-page/
 │       ├── GameDetailPage.tsx           # Header → Story Overview (спойлер) → World & Lore → Actions + Characters
 │       ├── useGameDetail.ts             # состояние, фазы chapter prompt, retry, polling
@@ -86,8 +100,10 @@ client/src/
 ```
 
 Поведение компонентов описано в профильных частях: панель персонажей и карточка — «🪖 Ростер всех юнитов»;
-менеджер и пикер — «🎨 Portrait Manager»; фазы концепта — «✏️ Генерация главы»; retry — «💾 Уровни кэша»;
+менеджер и пикер — «🎨 Portrait Manager»; 🆕 офлайн-сборка атласа — «🎨 Портреты: конвейеры» → «Конвейер 7»;
+фазы концепта — «✏️ Генерация главы»; retry — «💾 Уровни кэша»;
 incomplete-состояния — «🎮 Incomplete Games».
+
 Специфика рендера:
 
 - **`portrait-image.tsx`** — `<img>` с fallback `<User/>`, `?v=sessionVersion` + DOM-bump шины;
@@ -130,11 +146,12 @@ World & Lore  [Universe: <label>]  [Pre-prologue badge]
 ```text
 server/
 ├── main.ts / server.ts / deno.json      # вход, роутер, tasks (--watch-exclude=all-portrait-options.ts)
+│                                        # 🆕 server.ts прогревает нативный пикер ПОСЛЕ serve()
 ├── create-next-chapter.ts               # пайплайн главы (см. «💾 Уровни кэша»)
 ├── run-game.ts / run-editor.ts          # embedded Python, fire-and-forget
 ├── _logs/ltproj/0.log                   # JSON-логи
 ├── routes/
-│   ├── index.ts                         # роутер
+│   ├── index.ts                         # роутер (🆕 без top-level прогрева пикера)
 │   ├── create-game.ts                   # create/resume + checkpoint'ы + прогресс
 │   ├── get-portrait.ts / get-game-roster.ts
 │   ├── portrait-manager.ts              # list/add/update/delete/assign/auto-frame/image/pick-file
@@ -187,7 +204,8 @@ server/
 │   └── write-character/                 # write-character(s), append-portraits-json, append-units
 ├── types/                               # game, chapter, character/, events/event, level, portraits/, fe8-class
 ├── db/games.ts                          # SQLite + normalizeGameDossiers при каждом чтении
-├── lib/                                 # native-portrait-picker, sluggify, current-logger, friendly-error, …
+├── lib/                                 # native-portrait-picker (🆕 EncodedCommand + ретраи прогрева),
+│                                        # sluggify, current-logger, friendly-error, …
 └── assets/
     ├── portraits/<name>.png             # атлас 128×112 as-is ИЛИ готовый кадр 96×80 (статик)
     ├── portraits/originals/<name>.png   # только нетронутые аплоады статиков
@@ -195,4 +213,3 @@ server/
 ```
 
 ⚠️ Кириллического TTF в `server/assets` нет — единственный источник шрифта: `*.ltproj/resources/fonts/`.
----

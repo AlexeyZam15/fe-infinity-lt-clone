@@ -10,9 +10,9 @@ import {
 } from "@/routes/test-unit-placement.ts";
 import { handleTranslateLocale } from "@/routes/translate-locale.ts";
 import { handleTranslateJson } from "@/routes/translate-json.ts";
-import { warmNativePortraitPicker, handleNativePortraitPick } from "@/lib/native-portrait-picker.ts";
-
-warmNativePortraitPicker();
+// 🆕 Прогрев пикера переехал в server.ts (после serve()): top-level вызов на
+// импорте модулей конкурировал с инициализацией БД/библиотеки и ловил таймаут.
+import { handleNativePortraitPick } from "@/lib/native-portrait-picker.ts";
 
 async function processApiKeys(ctx: Context, next: () => Promise<unknown>) {
   try {

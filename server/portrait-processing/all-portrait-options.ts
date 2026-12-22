@@ -6148,12 +6148,12 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "serious, determined, stoic",
     "clothing": "grey tactical armor with high collar",
     "smilingOffset": [
-      24,
-      40
+      31,
+      46
     ],
     "blinkingOffset": [
-      24,
-      24
+      28,
+      32
     ],
     "headgear": "goggles pushed up on forehead",
     "accessories": "black goggles",

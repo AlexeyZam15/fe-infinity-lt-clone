@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, Braces, Check, ChevronLeft, ChevronRight, Copy, Files, ImageIcon, Loader2,
+  ArrowRight, Braces, Check, ChevronLeft, ChevronRight, Copy, Files, ImageIcon, Layers, Loader2,
   Pencil, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2, Upload, Wand2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { describeAppearance, formatAddedDate, formToFullMeta, formToMeta, metaTo
 import type { DossierEditorApi, EditorMode, FormState, PortraitEntry, PortraitMeta, StatusMessage } from "../types";
 import AtlasMap from "./atlas-map";
 import { DetailRow, EditRow, StatusChip } from "./rows";
+import { buildAutoAtlas } from "../atlas/auto-atlas";
 
 type DossierTab = "fields" | "json";
 
@@ -55,9 +56,10 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const liveMeta = isEditing ? formToMeta(editor.form) : meta;
   const [tab, setTab] = useState<DossierTab>("fields");
   const [applyMsg, setApplyMsg] = useState<StatusMessage | null>(null);
+  const [atlasBusy, setAtlasBusy] = useState(false);
+  const [atlasMsg, setAtlasMsg] = useState<StatusMessage | null>(null);
 
-  useEffect(() => { setTab("fields"); setApplyMsg(null); }, [open, mode, meta?.originalName]);
-
+  useEffect(() => { setTab("fields"); setApplyMsg(null); setAtlasMsg(null); }, [open, mode, meta?.originalName]);
   useEffect(() => {
     if (!editor.jsonFillToken || !editor.jsonFillNote) return;
     setTab("json");
@@ -68,23 +70,21 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const isStaticPortrait = isEditing && dimsSayStatic !== null
     ? dimsSayStatic
     : meta?.staticPortrait === true;
-
   const typedName = editor.form.originalName.trim().replace(/\.png$/i, "");
   const storedName = meta?.originalName ?? "";
   const isRenaming = !isNew && isEditing && !!storedName && typedName !== storedName;
   const nameInvalid = isEditing && typedName.length > 0 && /[\/\\]|\.\.|\0/.test(typedName);
-
   const atlasDims = !!editor.dims && editor.dims.w === 128 && editor.dims.h === 112;
   const frameDims = !!editor.dims && editor.dims.w === 96 && editor.dims.h === 80;
   const dimsNote = !editor.dims
     ? (isNew ? "PNG is required for a new portrait." : "Image is optional — leave unchanged to keep the current PNG.")
     : atlasDims
-    ? `${editor.dims.w}×${editor.dims.h} · ✓ atlas (blink + talk frames) — stored as-is`
-    : editor.hasImageBase64
-    ? `${editor.dims.w}×${editor.dims.h} · → baked into a 96×80 game frame on save; this original is kept in originals/`
-    : frameDims
-    ? `${editor.dims.w}×${editor.dims.h} · ✓ game frame — exactly what the game renders (original in originals/)`
-    : `${editor.dims.w}×${editor.dims.h} · ✓ static portrait — re-baked to 96×80 on save`;
+      ? `${editor.dims.w}×${editor.dims.h} · ✓ atlas (blink + talk frames) — stored as-is`
+      : editor.hasImageBase64
+        ? `${editor.dims.w}×${editor.dims.h} · → baked into a 96×80 game frame on save; this original is kept in originals/`
+        : frameDims
+          ? `${editor.dims.w}×${editor.dims.h} · ✓ game frame — exactly what the game renders (original in originals/)`
+          : `${editor.dims.w}×${editor.dims.h} · ✓ static portrait — re-baked to 96×80 on save`;
 
   const canonicalJson = useMemo(() => JSON.stringify(formToFullMeta(editor.form), null, 2), [editor.form]);
   const jsonError = useMemo(() => {
@@ -97,21 +97,76 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const fillTitle = !editor.hasImageBase64
     ? "Load a PNG first — the image itself is sent to the LLM"
     : atlasDims
-    ? "Send the atlas + a ×4 crop of the main 96×80 frame to the LLM. Eyes/mouth offsets are detected on the server and ALWAYS applied."
-    : "Send this portrait to the LLM and fill the metadata JSON (static portrait: offsets stay 0,0)";
+      ? "Send the atlas + a ×4 crop of the main 96×80 frame to the LLM. Eyes/mouth offsets are detected on the server and ALWAYS applied."
+      : "Send this portrait to the LLM and fill the metadata JSON (static portrait: offsets stay 0,0)";
   const fillHint = editor.fillingJson
     ? "the model is looking at the picture — usually 20–60 s"
     : !editor.hasImageBase64
-    ? "load a PNG first"
+      ? "load a PNG first"
+      : atlasDims
+        ? "atlas-aware: describes the main frame, offsets applied from the server"
+        : "static portrait: describes the bust";
+
+  // 🆕 Окна патчей считает сборка атласа по фактической перекраске глаз/рта.
+  const atlasDisabled = !editor.previewUrl || editor.loadingImage || editor.picking || atlasBusy || editor.submitting;
+  const atlasTitle = !editor.previewUrl
+    ? "Load a PNG first — the atlas is built from the loaded picture"
     : atlasDims
-    ? "atlas-aware: describes the main frame, offsets applied from the server"
-    : "static portrait: describes the bust";
+      ? "Rebuild the atlas from its main 96×80 frame (offline face detector + pixel repaint, no network)"
+      : "Offline: face detector → blink/talk/smile frames → 128×112 atlas, right in the browser";
+  const buildAtlas = async () => {
+    if (atlasDisabled || !editor.previewUrl) return;
+    setAtlasBusy(true);
+    setAtlasMsg(null);
+    try {
+      const res = await buildAutoAtlas(
+        { dataUrl: editor.previewUrl, name: typedName || storedName || "portrait" },
+        (m) => setAtlasMsg({ kind: "success", title: "Building the atlas…", text: m }),
+      );
+      editor.onFile(res.file);
+      const [bx, by] = res.blinkOffset;
+      const [sx, sy] = res.smileOffset;
+      editor.set("blinkX", String(bx));
+      editor.set("blinkY", String(by));
+      editor.set("smileX", String(sx));
+      editor.set("smileY", String(sy));
+      const cut = [
+        res.eyeCoverage < 1 ? "eyes patch covers only part of the repaint" : "",
+        res.mouthCoverage < 1 ? "mouth patch covers only part of the repaint" : "",
+      ].filter(Boolean).join("; ");
+      setAtlasMsg({
+        kind: "success",
+        title: "Atlas 128×112 built",
+        text:
+          (res.mirrored ? "The character faced right — the picture was mirrored to face left. " : "") +
+          `Patch windows fitted to the actual repaint: eyes → (${bx}, ${by}), mouth → (${sx}, ${sy}). ` +
+          "Each frame is clipped to its window, so the patch replaces the whole painted area — no second mouth line. " +
+          (cut ? `⚠ ${cut} (the engine's patch is 32×16). ` : "") +
+          "Review the atlas map and save — the server stores the atlas losslessly.",
+      });
+    } catch (e) {
+      setAtlasMsg({ kind: "error", title: "Atlas was not built", text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setAtlasBusy(false);
+    }
+  };
+  const atlasButton = (
+    <Button variant="outline" size="sm" onClick={buildAtlas} disabled={atlasDisabled} title={atlasTitle}>
+      {atlasBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Layers className="h-3 w-3" />}
+      {atlasBusy ? "Building atlas…" : "Build atlas 128×112"}
+    </Button>
+  );
+  const atlasAlert = atlasMsg && (
+    <Alert variant={atlasMsg.kind === "error" ? "destructive" : "default"}>
+      <AlertTitle>{atlasMsg.title}</AlertTitle>
+      {atlasMsg.text && <AlertDescription>{atlasMsg.text}</AlertDescription>}
+    </Alert>
+  );
 
   const switchTab = (t: DossierTab) => {
     setTab(t); setApplyMsg(null);
     if (t === "json" && isEditing && !editor.jsonText.trim()) editor.setJsonText(canonicalJson);
   };
-
   const applyJsonToFields = () => {
     try {
       const obj = JSON.parse(editor.jsonText) as Partial<PortraitMeta>;
@@ -132,14 +187,12 @@ export default function PortraitDossier(p: PortraitDossierProps) {
       setApplyMsg({ kind: "error", title: "Invalid JSON", text: e instanceof Error ? e.message : String(e) });
     }
   };
-
   const tabBtn = (t: DossierTab, label: string, icon: React.ReactNode, badge?: boolean) => (
     <button type="button" role="tab" aria-selected={tab === t} onClick={() => switchTab(t)}
       className={`relative inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
       {icon}{label}{badge && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-400" />}
     </button>
   );
-
   const assignBusy = !!selection && (selection.assigning || !!selection.busy);
   const showFooter = isEditing || !!entry;
 
@@ -167,8 +220,8 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     )}
                   </DialogTitle>
                   <DialogDescription>
-                    {isNew ? "Pick a PNG (OS dialog opens in the portraits folder), then fill the metadata by hand or press «Fill JSON from image». Eyes/mouth offsets are detected on the server from the pixels."
-                      : isEditing ? "Edit the fields or the JSON tab — including the name. «Fill JSON from image» reads the loaded picture; «Auto-detect offsets» always overwrites both offsets with the detected values."
+                    {isNew ? "Pick a PNG (OS dialog opens in the portraits folder), then fill the metadata by hand or press «Fill JSON from image». «Build atlas 128×112» turns the picture into an animated atlas offline and fits the eye/mouth patch windows to the actual repaint."
+                      : isEditing ? "Edit the fields or the JSON tab — including the name. «Fill JSON from image» reads the loaded picture; «Build atlas 128×112» builds blink/talk/smile frames offline and sets the offsets from the fitted patch windows."
                       : "Library metadata used by portrait scoring, vector search and the LLM picker."}
                   </DialogDescription>
                 </DialogHeader>
@@ -211,8 +264,10 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             {editor.fillingJson ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                             {editor.fillingJson ? "Reading the portrait…" : "Fill JSON from image"}
                           </Button>
-                          <span className="text-[10px] text-muted-foreground">{fillHint}</span>
+                          {atlasButton}
                         </div>
+                        <div className="text-[10px] text-muted-foreground">{fillHint} · atlas build is fully offline (no LLM)</div>
+                        {atlasAlert}
                         <div className="text-[10px] text-muted-foreground/70">Library folder: <code className="rounded bg-muted px-1">{PORTRAITS_DIR_HINT}</code></div>
                       </>
                     ) : (
@@ -247,7 +302,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     {tab === "fields" ? (
                       <>
                         <div className="rounded-md border-l-2 border-primary bg-muted/30 p-3 text-sm leading-relaxed">{describeAppearance(liveMeta)}</div>
-
                         <div>
                           <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Identity</div>
                           {isEditing ? (
@@ -297,7 +351,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             </>
                           )}
                         </div>
-
                         <div>
                           <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Features</div>
                           {isEditing ? (
@@ -324,7 +377,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                             </>
                           )}
                         </div>
-
                         <div>
                           <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Presentation</div>
                           {isEditing ? (
@@ -339,6 +391,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                                   <b className="mx-1 font-medium text-foreground/80">96×80 game frame</b>
                                   and keeps your full-resolution upload in
                                   <code className="mx-1 rounded bg-muted px-1">originals/</code>.
+                                  Press <b className="mx-1 font-medium text-foreground/80">Build atlas 128×112</b> above to turn it into an animated atlas offline.
                                 </div>
                               ) : (
                                 <>
@@ -381,6 +434,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                               {editor.fillingJson ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                               {editor.fillingJson ? "Reading…" : "Fill JSON"}
                             </Button>
+                            {atlasButton}
                             <Button variant="outline" size="sm" onClick={() => { editor.setJsonText(canonicalJson); setApplyMsg(null); }}><RefreshCw className="h-3 w-3" /> Reset</Button>
                             <Button size="sm" onClick={applyJsonToFields} disabled={!!jsonError || !jsonDirty}><Check className="h-3 w-3" /> Apply to fields</Button>
                           </div>
@@ -390,9 +444,10 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                           {jsonError
                             ? jsonError
                             : editor.fillingJson
-                            ? `Sending the picture to the LLM — ${fillHint}. Nothing is saved until you press Save.`
-                            : "«Fill JSON» sends the loaded picture to the LLM and returns the complete JSON. Eyes/mouth offsets are computed on the server from the atlas pixels and always applied when detection succeeds — your stored defaults no longer block them. Edit any value, then Apply to fields."}
+                              ? `Sending the picture to the LLM — ${fillHint}. Nothing is saved until you press Save.`
+                              : "«Fill JSON» sends the loaded picture to the LLM and returns the complete JSON. «Build atlas 128×112» works offline: it detects the face, paints blink/talk/smile frames, fits the 32×16 patch windows to the actual repaint and replaces the image with a game-ready atlas. Edit any value, then Apply to fields."}
                         </div>
+                        {atlasAlert}
                         {applyMsg && <Alert variant={applyMsg.kind === "error" ? "destructive" : "default"}><AlertTitle>{applyMsg.title}</AlertTitle>{applyMsg.text && <AlertDescription>{applyMsg.text}</AlertDescription>}</Alert>}
                       </div>
                     ) : (
@@ -408,7 +463,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                 </div>
 
                 {isEditing && error && <Alert variant="destructive"><AlertTitle>{error.title}</AlertTitle>{error.text && <AlertDescription>{error.text}</AlertDescription>}</Alert>}
-
                 {isEditing && isRenaming && (
                   <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
                     <ArrowRight className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -421,7 +475,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     </span>
                   </div>
                 )}
-
                 {!isEditing && selection?.justAssigned && entry && (
                   <div className="flex items-start gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
                     <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -434,7 +487,6 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                 )}
               </div>
             </div>
-
             {showFooter && (
               <div className="shrink-0 border-t border-border/50 bg-background px-6 py-3">
                 {isEditing ? (
@@ -442,11 +494,13 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                     <div className="text-xs text-muted-foreground">
                       {editor.fillingJson
                         ? "Reading the portrait with the LLM — nothing is saved yet."
-                        : isNew ? "Required: name, hair, eyes, vibe, clothing + PNG." : "Image optional. Changing the name renames it everywhere."}
+                        : atlasBusy
+                          ? "Building the atlas offline — nothing is saved yet."
+                          : isNew ? "Required: name, hair, eyes, vibe, clothing + PNG." : "Image optional. Changing the name renames it everywhere."}
                     </div>
                     <div className="flex items-center gap-2">
-                      <Button variant="outline" onClick={editor.cancel} disabled={editor.submitting}>Cancel</Button>
-                      <Button onClick={editor.submit} disabled={editor.submitting || editor.loadingImage || editor.fillingJson || nameInvalid || (isEditing && !typedName)}>
+                      <Button variant="outline" onClick={editor.cancel} disabled={editor.submitting || atlasBusy}>Cancel</Button>
+                      <Button onClick={editor.submit} disabled={editor.submitting || editor.loadingImage || editor.fillingJson || atlasBusy || nameInvalid || (isEditing && !typedName)}>
                         {editor.submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isNew ? <Plus className="h-4 w-4" /> : isRenaming ? <ArrowRight className="h-4 w-4" /> : <Check className="h-4 w-4" />}
                         {isNew ? "Add to library" : isRenaming ? "Rename & save" : "Save changes"}
                       </Button>

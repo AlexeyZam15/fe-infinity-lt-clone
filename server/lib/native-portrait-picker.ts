@@ -13,6 +13,24 @@
 //    запроса (req.signal) — очередь больше не клинит намертво.
 //  - ?probe=1 — проверка готовности БЕЗ открытия диалога.
 //
+// 🆕 FIX «warm failed: picker response timeout» + «powershell exited, code: 1»:
+//  - ПРОГРЕВ БОЛЬШЕ НЕ НА ИМПОРТЕ. Ран warmNativePortraitPicker() вызывался
+//    top-level в routes/index.ts, т.е. во время построения графа модулей и
+//    инициализации БД/библиотеки портретов. Event loop был занят синхронной
+//    работой, READY из дочернего PowerShell не успевал прочитаться, и
+//    watchdog ронял прогрев по таймауту, а resetChild() убивал процесс
+//    (отсюда «exited, code: 1»). Теперь прогрев зовёт server.ts ПОСЛЕ serve(),
+//    а сам прогрев ретраится с паузами и не считается фатальным.
+//  - СКРИПТ ЧЕРЕЗ -EncodedCommand (UTF-16LE → base64): многострочный скрипт с
+//    кириллицей больше не зависит от квотинга аргументов Windows/PowerShell.
+//    Именно этот способ проверен диагностикой (READY за ~1.4 с).
+//  - -NonInteractive + -ExecutionPolicy Bypass + $ProgressPreference =
+//    SilentlyContinue: CLIXML-запись «Подготовка модулей к первому
+//    использованию» больше не засоряет stderr дочернего процесса.
+//  - READY логируется с фактической задержкой; сброс закрывает stdin и
+//    помечает kill ожидаемым (в консоли нет пугающего «exited, code: 1»).
+//  - unload/SIGINT убивают дочерний PowerShell — осиротевшие процессы не копятся.
+//
 // Тёплый процесс: один PowerShell с WinForms живёт при сервере; каждый вызов =
 // строка в stdin → OpenFileDialog → строка ответа в stdout.
 // Non-Windows → { unsupported:true } (клиент падает обратно на FS API).
@@ -23,12 +41,17 @@ const PORTRAITS_DIR = getPathWithinServer("assets/portraits");
 const enc = new TextEncoder();
 const decStream = new TextDecoder();
 
-const WARM_TIMEOUT_MS = 30_000;
-const OPEN_TIMEOUT_MS = 20_000;   // сколько ждём маркер OPEN (запуск диалога)
+// Первый запуск PowerShell после старта машины/обновления AV бывает медленным
+// (холодный .NET + скан антивирусом). Прогрев щедрый и с ретраями; на клик
+// пользователя процесс уже тёплый, там задержка ~1 с.
+const WARM_TIMEOUT_MS = 45_000;
+const OPEN_TIMEOUT_MS = 20_000;    // сколько ждём маркер OPEN (запуск диалога)
 const PICK_TIMEOUT_MS = 5 * 60_000; // сколько ждём выбор пользователя
+const WARM_RETRY_DELAYS_MS = [3_000, 10_000];
 
 const WARM_SCRIPT = `
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
 Add-Type -AssemblyName System.Windows.Forms | Out-Null
 Add-Type -AssemblyName System.Drawing | Out-Null
@@ -89,6 +112,11 @@ let stdoutReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
 let buffer = "";
 let starting: Promise<void> | null = null;
 let inFlight = false;
+let warmStarted = false;
+let shutdownHookInstalled = false;
+
+/** Kill'ы, инициированные нами (reset/abort/shutdown) — не «падение» в логе. */
+const intentionalKills = new WeakSet<Deno.ChildProcess>();
 
 function log(...args: unknown[]): void {
   console.log("[portrait-picker]", ...args);
@@ -107,6 +135,21 @@ function b64encode(s: string): string {
 function b64decode(s: string): string {
   const bin = atob(s);
   return new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)));
+}
+
+/**
+ * 🆕 PowerShell -EncodedCommand ждёт base64 UTF-16LE. Кодируем вручную:
+ * charCodeAt даёт UTF-16 code units (суррогатные пары тоже раскладываются
+ * корректно), каждый пишем двумя байтами little-endian.
+ */
+function encodePowerShellCommand(script: string): string {
+  const u16 = new Uint8Array(script.length * 2);
+  for (let i = 0; i < script.length; i++) {
+    const code = script.charCodeAt(i);
+    u16[i * 2] = code & 0xff;
+    u16[i * 2 + 1] = (code >> 8) & 0xff;
+  }
+  return bytesToBase64(u16);
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
@@ -141,21 +184,51 @@ async function readLine(timeoutMs: number): Promise<string> {
 function resetChild(): void {
   const c = child;
   const r = stdoutReader;
+  const w = stdin;
   child = null;
   stdin = null;
   stdoutReader = null;
   buffer = "";
   try { r?.cancel().catch(() => {}); } catch { /* ignore */ }
-  try { c?.kill(); } catch { /* ignore */ }
+  // 🆕 stdin закрываем явно — иначе writer держит pipe мёртвого процесса.
+  try { w?.close().catch(() => {}); } catch { /* ignore */ }
+  if (c) {
+    intentionalKills.add(c);
+    try { c.kill(); } catch { /* ignore */ }
+  }
+}
+
+/** 🆕 Убиваем ребёнка при выходе сервера — PowerShell не остаётся сиротой. */
+function installShutdownHook(): void {
+  if (shutdownHookInstalled) return;
+  shutdownHookInstalled = true;
+  try {
+    globalThis.addEventListener("unload", () => { resetChild(); });
+  } catch { /* ignore */ }
+  try {
+    Deno.addSignalListener("SIGINT", () => {
+      resetChild();
+      Deno.exit(130);
+    });
+  } catch { /* SIGINT listener недоступен в этом окружении */ }
 }
 
 async function ensureChild(timeoutMs: number): Promise<void> {
   if (child && stdin && stdoutReader) return;
   if (starting) return starting;
-  starting = (async () => {
+
+  const task = (async () => {
+    installShutdownHook();
+    const t0 = Date.now();
     log("spawning warm powershell picker…");
     const cmd = new Deno.Command("powershell.exe", {
-      args: ["-NoProfile", "-STA", "-Command", WARM_SCRIPT],
+      args: [
+        "-NoProfile",
+        "-NonInteractive",
+        "-STA",
+        "-ExecutionPolicy", "Bypass",
+        "-EncodedCommand", encodePowerShellCommand(WARM_SCRIPT),
+      ],
       stdin: "piped",
       stdout: "piped",
       stderr: "piped",
@@ -164,6 +237,7 @@ async function ensureChild(timeoutMs: number): Promise<void> {
     child = c;
     stdin = c.stdin.getWriter();
     stdoutReader = c.stdout.getReader();
+
     (async () => {
       const r = c.stderr.getReader();
       const d = new TextDecoder();
@@ -174,27 +248,63 @@ async function ensureChild(timeoutMs: number): Promise<void> {
         if (s) console.error("[portrait-picker][powershell]", s);
       }
     })().catch(() => {});
+
     c.status
-      .then((st) => { log("powershell exited, code:", st.code); if (child === c) resetChild(); })
+      .then((st) => {
+        if (intentionalKills.has(c)) log("powershell stopped (server reset)");
+        else log("powershell exited, code:", st.code);
+        if (child === c) resetChild();
+      })
       .catch(() => { if (child === c) resetChild(); });
+
     const ready = await readLine(timeoutMs);
     if (ready !== "READY") throw new Error("picker did not become ready: " + ready);
-    log("warm powershell picker READY");
+    log(`warm powershell picker READY (${Date.now() - t0} ms)`);
   })();
+
+  starting = task;
   try {
-    await starting;
+    await task;
+  } catch (err) {
+    // 🆕 Состояние чистим здесь же: иначе полумёртвый child оставался бы
+    // «готовым» для следующего ensureChild.
+    resetChild();
+    throw err;
   } finally {
     starting = null;
   }
 }
 
-/** Прогрев при старте сервера, чтобы первый клик уже был быстрым. */
+/**
+ * Прогрев, чтобы первый клик уже был быстрым.
+ * 🆕 Вызывается ИЗ server.ts ПОСЛЕ старта HTTP (не на импорте модулей) и
+ * ретраится: разовый медленный запуск PowerShell больше не оставляет пикер
+ * «холодным» до первого клика.
+ */
 export function warmNativePortraitPicker(): void {
   if (Deno.build.os !== "windows") return;
-  ensureChild(WARM_TIMEOUT_MS).catch((err) => {
-    console.warn("[portrait-picker] warm failed (will retry on demand):", String(err));
-    resetChild();
-  });
+  if (warmStarted) return;
+  warmStarted = true;
+  void (async () => {
+    for (let attempt = 0; attempt <= WARM_RETRY_DELAYS_MS.length; attempt++) {
+      try {
+        await ensureChild(WARM_TIMEOUT_MS);
+        return;
+      } catch (err) {
+        resetChild();
+        const last = attempt === WARM_RETRY_DELAYS_MS.length;
+        console.warn(
+          `[portrait-picker] warm attempt ${attempt + 1} failed${last ? "" : " (retrying)"}:`,
+          String(err),
+        );
+        if (last) {
+          console.warn("[portrait-picker] warm gave up — the picker will start on demand.");
+          return;
+        }
+        await new Promise((r) => setTimeout(r, WARM_RETRY_DELAYS_MS[attempt]));
+      }
+    }
+  })();
 }
 
 function json(body: unknown, status = 200): Response {
@@ -237,13 +347,20 @@ export async function handleNativePortraitPick(req: Request): Promise<Response> 
   req.signal.addEventListener("abort", onAbort);
 
   try {
+    if (req.signal.aborted) return json({ success: true, canceled: true });
     await ensureChild(WARM_TIMEOUT_MS);
+    if (req.signal.aborted) { resetChild(); return json({ success: true, canceled: true }); }
+
     log("pick requested, initial dir:", PORTRAITS_DIR);
     await stdin!.write(enc.encode(b64encode(PORTRAITS_DIR) + "\n"));
 
     // Первый ответ — маркер OPEN (диалог вызван). Если его нет — проблема
     // со stdin/запуском, а не с видимостью.
-    let line = await withTimeout(readLine(OPEN_TIMEOUT_MS), OPEN_TIMEOUT_MS, "PowerShell did not start the dialog (OPEN marker missing)");
+    let line = await withTimeout(
+      readLine(OPEN_TIMEOUT_MS),
+      OPEN_TIMEOUT_MS,
+      "PowerShell did not start the dialog (OPEN marker missing)",
+    );
     if (line === "OPEN") {
       log("dialog opened — waiting for user selection");
       line = await readLine(PICK_TIMEOUT_MS);
@@ -253,6 +370,7 @@ export async function handleNativePortraitPick(req: Request): Promise<Response> 
       log("pick canceled");
       return json({ success: true, canceled: true });
     }
+
     if (line.startsWith("OK ")) {
       const filePath = b64decode(line.slice(3));
       const bytes = await Deno.readFile(filePath);
@@ -265,6 +383,7 @@ export async function handleNativePortraitPick(req: Request): Promise<Response> 
         base64: bytesToBase64(bytes),
       });
     }
+
     if (line.startsWith("ERR ")) throw new Error(b64decode(line.slice(4)));
     throw new Error("Unexpected picker response: " + line);
   } catch (err) {
