@@ -6,7 +6,7 @@ export interface MouthCtx {
   canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; src: any; face: any;
   W: number; H: number; an: any; Ux: number; innerLx: number; innerRx: number; Ax: number;
   info: any; mb: any; amount: number; smile: boolean; pastFangO: boolean;
-  teethLineO: number | null; alreadySmiling: boolean;
+  teethLineO: number | null; alreadySmiling: boolean; animSmileO: boolean;
   gapO?: number; ocxO?: number; orxO?: number; ocyO?: number; oryO?: number; blkO?: number;
   bendSmileO?: string | null; extendedOvalO?: boolean;
   outerExtO?: number; tipExtO?: number; farTipO?: number;

@@ -1,12 +1,14 @@
 // Три анимации (моргание / разговор / разговор с улыбкой) из кадров движка.
+// Порт v241: R212 (ремонт зеркальной пары глаз у входа), R185 (окно поиска
+// клыков по ширине бокса рта — высокие бивни при крошечном боксе).
 // @ts-nocheck
 import { clamp, sanitizeBox } from "./core/num";
-import { cloneWorking } from "./core/canvas";
-import { mapBox } from "./core/canvas";
+import { cloneWorking, mapBox } from "./core/canvas";
 import { refineFangBox, refineMouthLine1000 } from "./mouth/anchors";
 import { paintRefMouth } from "./mouth/paint";
 import { paintRefEyes } from "./eyes/paint";
 import { smileSideForFace } from "./smile-side";
+
 export function buildPixelAnimations(src, face, R?) {
   R = R || {};
   if (face.mouth && face.leftEye && !face.rightEye) {
@@ -16,6 +18,46 @@ export function buildPixelAnimations(src, face, R?) {
     const mcL = face.mouth.x + face.mouth.w / 2;
     face = Object.assign({}, face, { leftEye: { x: clamp(Math.round(2 * mcL - (face.rightEye.x + face.rightEye.w)), 0, 900), y: face.rightEye.y, w: face.rightEye.w, h: face.rightEye.h } });
   }
+  // R212: частично флипнутое лицо — пара глаз зеркальна. Скоринг
+  // «правдоподобность+контраст»: белок ≥2% или тёмное пятно ≥25% при avg≥55
+  // → +sd бокса, иначе −50. Явный выигрыш зеркала (>15) — зеркалим пару.
+  try {
+    if (face.leftEye && face.rightEye) {
+      const fxE212 = (b) => b ? { x: 1000 - b.x - b.w, y: b.y, w: b.w, h: b.h } : b;
+      const faceFlipE212 = Object.assign({}, face, { leftEye: fxE212(face.rightEye), rightEye: fxE212(face.leftEye) });
+      const eyePairScore212 = (pair212) => {
+        let tot212 = 0;
+        try {
+          const sdPx212 = src.canvas.getContext("2d").getImageData(0, 0, src.canvas.width, src.canvas.height).data;
+          const SW212 = src.canvas.width, SH212 = src.canvas.height;
+          pair212.forEach((b212) => {
+            if (!b212) { tot212 -= 50; return; }
+            const mb212 = mapBox(b212, src); if (!mb212) { tot212 -= 50; return; }
+            const x0 = clamp(Math.round(mb212.x), 0, SW212 - 1), x1 = clamp(Math.round(mb212.x + mb212.w), x0 + 1, SW212);
+            const y0 = clamp(Math.round(mb212.y), 0, SH212 - 1), y1 = clamp(Math.round(mb212.y + mb212.h), y0 + 1, SH212);
+            let n = 0, s = 0, s2 = 0, dk = 0, wh = 0;
+            for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) {
+              const ii = (yy * SW212 + xx) * 4;
+              if (sdPx212[ii + 3] < 10) continue;
+              const r = sdPx212[ii], g = sdPx212[ii + 1], b = sdPx212[ii + 2];
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              n++; s += lum; s2 += lum * lum;
+              if (lum < 85) dk++;
+              if (lum >= 178 && (Math.max(r, g, b) - Math.min(r, g, b)) <= 48) wh++;
+            }
+            if (!n) { tot212 -= 50; return; }
+            const avg = s / n, sd = Math.sqrt(Math.max(0, s2 / n - avg * avg));
+            const plausible = (wh / n >= 0.02) || (dk / n >= 0.25 && avg >= 55);
+            tot212 += plausible ? sd : -50;
+          });
+        } catch (eS212) { return 0; }
+        return tot212;
+      };
+      const scAsIs212 = eyePairScore212([face.leftEye, face.rightEye]);
+      const scFlip212 = eyePairScore212([faceFlipE212.leftEye, faceFlipE212.rightEye]);
+      if (scFlip212 > scAsIs212 + 15) face = faceFlipE212;
+    }
+  } catch (e212) { /* optional */ }
   if (face.mouth) {
     const lf0 = face.leftFang, rf0 = face.rightFang;
     let lf = lf0, rf = rf0;
@@ -53,9 +95,10 @@ export function buildPixelAnimations(src, face, R?) {
     if (!face.leftFang || !face.rightFang) {
       try {
         const mbA = mapBox(face.mouth, src);
-        const mbExA = { x: clamp(Math.round(mbA.x - mbA.w * 0.35), 0, src.w - 1), y: clamp(Math.round(mbA.y - mbA.h * 0.2), 0, src.h - 1), w: 0, h: 0 };
+        // R185: вертикаль окна — от ШИРИНЫ бокса рта (крошечный бокс не режет бивни).
+        const mbExA = { x: clamp(Math.round(mbA.x - mbA.w * 0.35), 0, src.w - 1), y: clamp(Math.round(mbA.y - Math.max(mbA.h * 0.2, mbA.w * 0.45)), 0, src.h - 1), w: 0, h: 0 };
         mbExA.w = Math.max(2, clamp(Math.round(mbA.x + mbA.w * 1.35), mbExA.x + 1, src.w) - mbExA.x);
-        mbExA.h = Math.max(2, clamp(Math.round(mbA.y + mbA.h * 1.7), mbExA.y + 1, src.h) - mbExA.y);
+        mbExA.h = Math.max(2, clamp(Math.round(mbA.y + mbA.h + Math.max(mbA.h * 0.7, mbA.w * 0.45)), mbExA.y + 1, src.h) - mbExA.y);
         const sdA = src.canvas.getContext("2d").getImageData(0, 0, src.w, src.h).data;
         const brightA = (x, y) => {
           const iA = (y * src.w + x) * 4;

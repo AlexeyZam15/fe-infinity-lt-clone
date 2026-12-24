@@ -6090,56 +6090,6 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "facialExpression": "brutal savage menacing snarl"
   },
   {
-    "originalName": "zhnec",
-    "gender": "male",
-    "age": "young adult",
-    "hairColor": "none",
-    "eyeColor": "glowing amber",
-    "vibe": "grim, menacing, silent death knight",
-    "clothing": "black hooded cloak with purple lining and spiked blackened steel pauldrons",
-    "smilingOffset": [
-      0,
-      0
-    ],
-    "blinkingOffset": [
-      0,
-      0
-    ],
-    "headgear": "black hood with dark purple inner lining",
-    "facialHair": "none",
-    "accessories": "none",
-    "species": "skeleton",
-    "skinColor": "bone white",
-    "distinctiveFeatures": "bare skull face, glowing amber eyes in deep purple-shadowed sockets, jagged toothy grin",
-    "staticPortrait": true,
-    "facialExpression": "grim menacing jagged grin"
-  },
-  {
-    "originalName": "human_test",
-    "gender": "male",
-    "age": "young adult",
-    "hairColor": "brown",
-    "eyeColor": "gray-blue",
-    "vibe": "fierce, defiant, battle-scarred young soldier",
-    "clothing": "dark leather high-collar jacket with metal studs",
-    "smilingOffset": [
-      0,
-      0
-    ],
-    "blinkingOffset": [
-      0,
-      0
-    ],
-    "headgear": "none",
-    "facialHair": "none",
-    "accessories": "steel pipe valve with hand-wheel behind the left shoulder",
-    "species": "human",
-    "skinColor": "pale peach",
-    "distinctiveFeatures": "vivid orange burn scars across the left temple, cheek and jaw",
-    "staticPortrait": true,
-    "facialExpression": "fierce defiant battle-scarred scowl"
-  },
-  {
     "originalName": "recon",
     "gender": "male",
     "age": "young adult",
@@ -6148,12 +6098,12 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "serious, determined, stoic",
     "clothing": "grey tactical armor with high collar",
     "smilingOffset": [
-      31,
-      46
+      28,
+      42
     ],
     "blinkingOffset": [
       28,
-      32
+      25
     ],
     "headgear": "goggles pushed up on forehead",
     "accessories": "black goggles",
@@ -6171,12 +6121,12 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "cunning, confident, mischievous",
     "clothing": "brown studded leather armor with purple collar",
     "smilingOffset": [
-      24,
-      40
+      27,
+      41
     ],
     "blinkingOffset": [
-      24,
-      24
+      27,
+      25
     ],
     "species": "goblin",
     "skinColor": "green",
@@ -6192,12 +6142,12 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "fierce, aggressive, battle-ready",
     "clothing": "brown leather armor with metal shoulder pads",
     "smilingOffset": [
-      24,
-      40
+      23,
+      38
     ],
     "blinkingOffset": [
-      24,
-      24
+      23,
+      23
     ],
     "facialHair": "orange stubble beard",
     "species": "orc",
@@ -6215,17 +6165,39 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "stern, fierce, battle-hardened",
     "clothing": "dented grey steel pauldrons over brown leather",
     "smilingOffset": [
-      24,
-      40
+      25,
+      45
     ],
     "blinkingOffset": [
-      24,
-      24
+      26,
+      26
     ],
     "species": "orc",
     "skinColor": "green",
     "facialExpression": "stern frown",
     "distinctiveFeatures": "lower tusks, pointed ears"
+  },
+  {
+    "originalName": "Snag",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "copper cropped bristly stubble",
+    "hairstyle": "uneven wiry tufts matted with sticky spore gel",
+    "eyeColor": "dark",
+    "vibe": "brash instinctively violent ambitious",
+    "clothing": "rusted scrap plate riveted over fungal leather, asymmetrical ragged collar, oil-stained shoulder pauldrons",
+    "smilingOffset": [
+      25,
+      40
+    ],
+    "blinkingOffset": [
+      25,
+      23
+    ],
+    "headgear": "welded scrap skullcap",
+    "species": "Ork",
+    "skinColor": "pale cool green base with low saturation, fresh fungal mottling in yellow-green patches, wet organic sheen like burst spore casing",
+    "distinctiveFeatures": "none"
   },
   {
     "originalName": "Krivach",
@@ -6237,16 +6209,17 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "gruff authoritative opportunistic",
     "clothing": "welded iron plates bolted unevenly over oilcloth rags, high collar stained with grease and rust",
     "smilingOffset": [
-      40,
-      52
+      24,
+      40
     ],
     "blinkingOffset": [
-      42,
-      30
+      23,
+      26
     ],
     "headgear": "rebreather mask pushed up onto the brow",
-    "species": "Ork (Nob)",
+    "species": "orc",
     "skinColor": "weathered moss-green base with oily sheen, pitted scarring across forehead and cheeks, muted olive undertones",
+    "facialExpression": "gruff authoritative scowl",
     "distinctiveFeatures": "none"
   },
   {
@@ -6259,39 +6232,18 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "boisterous brutal warlord",
     "clothing": "rusted scrap plate riveted over stained fungal leather, iron grey and rust brown tones",
     "smilingOffset": [
-      18,
-      50
+      26,
+      39
     ],
     "blinkingOffset": [
-      30,
-      32
+      32,
+      21
     ],
     "headgear": "welded scrap skullcap bolted to head",
-    "species": "Ork (Warboss)",
+    "species": "orc",
     "skinColor": "weathered mid-contrast waxy smooth green hide with olive undertones and faint fungal sheen",
+    "facialExpression": "wide ferocious battle grin",
     "distinctiveFeatures": "wide split scar on right cheek as bold pixel cluster clear of eye"
-  },
-  {
-    "originalName": "Snag",
-    "gender": "male",
-    "age": "young adult",
-    "hairColor": "copper cropped bristly stubble",
-    "hairstyle": "uneven wiry tufts matted with sticky spore gel",
-    "eyeColor": "dark",
-    "vibe": "brash instinctively violent ambitious",
-    "clothing": "rusted scrap plate riveted over fungal leather, asymmetrical ragged collar, oil-stained shoulder pauldrons",
-    "smilingOffset": [
-      35,
-      44
-    ],
-    "blinkingOffset": [
-      26,
-      29
-    ],
-    "headgear": "welded scrap skullcap",
-    "species": "Ork",
-    "skinColor": "pale cool green base with low saturation, fresh fungal mottling in yellow-green patches, wet organic sheen like burst spore casing",
-    "distinctiveFeatures": "none"
   },
   {
     "originalName": "Shnyr",
@@ -6303,16 +6255,17 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "sly bureaucratic runt",
     "clothing": "welded iron plates bolted unevenly over oilcloth rags, rusted grey and brown, collar high and stiff",
     "smilingOffset": [
-      27,
-      54
+      22,
+      45
     ],
     "blinkingOffset": [
-      22,
-      34
+      24,
+      28
     ],
     "headgear": "iron nose ring through left nostril",
-    "species": "Grot",
+    "species": "grot",
     "skinColor": "deep desaturated waxy green hide, muted olive undertones, smooth texture despite species norm, aged and thin",
+    "facialExpression": "cunning greedy smirk",
     "distinctiveFeatures": "one old scar cluster across the right cheekbone, bold wide pixel marks"
   },
   {
@@ -6325,15 +6278,61 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "Grim industrial soldier hardened by endless war against biological horrors; disciplined zealot who sees fire as sacred cleansing rather than mere weapon.",
     "clothing": "Scorched olive-drab carapace armor with blackened edges; heavy flamer fuel tanks mounted on back with brass fittings; tattered Imperial insignia patch on left shoulder showing Steel Legion emblem faded by heat.",
     "smilingOffset": [
-      26,
-      42
+      24,
+      36
     ],
     "blinkingOffset": [
-      27,
-      29
+      24,
+      22
     ],
     "headgear": "Rebreather mask with filtered hoses connecting to chest unit; leather ammunition bandolier across torso; iron helmet dented from combat; utility belt with canteen and trench knife sheath.",
+    "species": "human",
     "skinColor": "Weathered tan complexion with embedded ash particles; visible burn scars on neck and cheeks from repeated exposure to flamethrower backblast and fungal spore fires.",
+    "facialExpression": "stern proud contemptuous sneer",
     "distinctiveFeatures": "Prominent vertical burn scar running from right temple to jawline; armor plates welded unevenly from field repairs; faint smell of promethium fuel clinging to gear even when stationary."
+  },
+  {
+    "originalName": "fb86c4bb7629ef2732b9e41a23c93dc7",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "dark blue",
+    "hairstyle": "shaved head with topknot",
+    "eyeColor": "dark",
+    "vibe": "stern, gruff, battle-hardened",
+    "clothing": "brown leather armor with red shoulder straps",
+    "smilingOffset": [
+      27,
+      40
+    ],
+    "blinkingOffset": [
+      24,
+      24
+    ],
+    "species": "orc",
+    "skinColor": "green",
+    "facialExpression": "stern frown",
+    "distinctiveFeatures": "lower tusks, pointed ears"
+  },
+  {
+    "originalName": "92475d2e08c2fe4971d1f6979529d759",
+    "gender": "male",
+    "age": "young adult",
+    "hairColor": "brown",
+    "hairstyle": "short messy swept back",
+    "eyeColor": "dark",
+    "vibe": "angry, intense, aggressive",
+    "clothing": "olive green uniform with grey ribbed collar",
+    "smilingOffset": [
+      27,
+      47
+    ],
+    "blinkingOffset": [
+      24,
+      24
+    ],
+    "species": "human",
+    "skinColor": "tan",
+    "facialExpression": "furious snarl baring teeth",
+    "distinctiveFeatures": "facial scars"
   }
 ];

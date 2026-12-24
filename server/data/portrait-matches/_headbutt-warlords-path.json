@@ -1,81 +1,81 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T11:19:12.621Z",
+  "updatedAt": "2026-12-22T14:58:14.078Z",
   "matches": {
     "Snag": {
       "unitNid": "Snag",
-      "portraitNid": "Snag",
+      "portraitNid": "Snag_ai3",
       "score": 95,
       "reasons": [
-        "Ork species and young adult age match perfectly",
-        "Pale cool green skin with fungal mottling matches dossier exactly",
-        "Copper cropped stubble and welded scrap skullcap align perfectly",
-        "Rusted scrap plate and fungal leather clothing match description"
+        "Species, age, gender, skin, hair, clothing, and headgear match perfectly",
+        "Vibe aligns precisely with brash, violent, and ambitious personality",
+        "Minor mismatch: eyes described as dark instead of intense glowing per lore",
+        "All hard lore facts including fungal residue and tusked jaw are present"
       ],
-      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "verdict": "Near-perfect fit with only minor eye description discrepancy.",
       "source": "llm",
-      "scoredAt": "2026-12-22T11:16:42.489Z",
-      "inputHash": "6ec500381b183787fa03d89edd5feb73ec9f71172467f7334170adb19d411448"
+      "scoredAt": "2026-12-22T14:58:14.077Z",
+      "inputHash": "82c7da620e106ed12bc4e4b9a730b54cdb7c658ae39817df01eadf3d72b8fcd3"
     },
     "Vexx": {
       "unitNid": "Vexx",
-      "portraitNid": "Vexx",
-      "score": 95,
+      "portraitNid": "Vexx_ai",
+      "score": 92,
       "reasons": [
-        "Human species and mature adult age match perfectly",
-        "Weathered tan skin and dark brown cropped hair align exactly",
-        "Rebreather mask and scorched carapace armor match hard lore facts",
-        "Prominent vertical burn scar matches hard lore appearance fact"
+        "Species, age, gender, skin, hair, clothing, headgear, and scar match perfectly",
+        "Vibe aligns with grim industrial soldier and disciplined zealot personality",
+        "Minor mismatch: eyes described as dark instead of steel-grey per dossier",
+        "All hard lore facts including burn scar and armor details are present"
       ],
-      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "verdict": "Near-perfect match with only minor eye color discrepancy.",
       "source": "llm",
-      "scoredAt": "2026-12-22T11:19:12.620Z",
-      "inputHash": "09e81d0e67c31a84fdbf4e526f7680db5fce0f7f1415dc6eb22d92224fc163ea"
+      "scoredAt": "2026-12-22T14:53:14.882Z",
+      "inputHash": "488cc55f4230927153dbe409158ad8877df412085176e2110361c7b165efe070"
     },
     "Krivach": {
       "unitNid": "Krivach",
-      "portraitNid": "Krivach",
-      "score": 95,
+      "portraitNid": "Krivach_ai",
+      "score": 65,
       "reasons": [
-        "Ork Nob species and mature adult age match perfectly",
-        "Dirty white shaved skull with topknot matches exactly",
-        "Welded iron plates and rebreather mask on brow align perfectly",
-        "Gruff authoritative vibe and moss-green skin match dossier"
+        "Species, age, gender, skin, hair, clothing, and vibe match perfectly",
+        "Missing hard lore fact: rusted metal jaw implant is not present",
+        "Portrait traits field is empty, failing to note the mandatory implant",
+        "Expression mismatch: proud contempt vs perpetual scowl from lore"
       ],
-      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "verdict": "Strong visual fit but missing mandatory metal jaw implant.",
       "source": "llm",
-      "scoredAt": "2026-12-22T11:15:35.749Z",
-      "inputHash": "95f9830d6c5d0c5a4402ca6e9b565ae90a5fefa4f0579877bf47041474079c70"
+      "scoredAt": "2026-12-22T14:52:07.180Z",
+      "inputHash": "5f9e4d004766f144b0ef3d548abe94ee27bf4fe39bd69bb188cf1da8776d6e38"
     },
     "Burzok": {
       "unitNid": "Burzok",
-      "portraitNid": "Burzok",
+      "portraitNid": "Burzok_ai",
       "score": 95,
       "reasons": [
-        "Ork Warboss species and mature adult age match perfectly",
-        "Chestnut cropped stubble and green hide match exactly",
-        "Welded scrap skullcap and rusted scrap plate armor align",
-        "Wide split scar on right cheek matches hard lore fact"
+        "Species, age, gender, and vibe match perfectly (Ork Warboss, mature male)",
+        "Skin, hair, clothing, headgear, and facial scar align exactly with dossier",
+        "Expression matches ferocious battle grin from rolled look description",
+        "Minor mismatch: eyes described as dark instead of potentially glowing per lore tone"
       ],
-      "verdict": "Near-perfect match including hard lore scar trait.",
+      "verdict": "Near-perfect match with only minor eye color discrepancy.",
       "source": "llm",
-      "scoredAt": "2026-12-22T11:15:35.749Z",
-      "inputHash": "f57408d5e84b1068579cb3f4c4fa7cc50efefc82229b0140a28ae0cc38fea8dd"
+      "scoredAt": "2026-12-22T14:52:40.676Z",
+      "inputHash": "2cf1d3cc2638d9c5fd5592539300b370ddb613c680b8987e064c35f180c8102a"
     },
     "Shnyr": {
       "unitNid": "Shnyr",
-      "portraitNid": "Shnyr",
+      "portraitNid": "Shnyr_ai",
       "score": 95,
       "reasons": [
-        "Grot species and elderly age match perfectly",
-        "Straw yellow shaved skull with topknot matches exactly",
-        "Iron nose ring and scar cluster match hard lore facts",
-        "Welded iron plates and sly bureaucratic vibe align perfectly"
+        "Species, age, and gender match perfectly (Grot, elderly male)",
+        "Skin, hair, clothing, headgear, and scar align exactly with dossier",
+        "Vibe matches sly bureaucratic personality traits precisely",
+        "Minor mismatch: eyes described as dark instead of squinting per lore"
       ],
-      "verdict": "Near-perfect match across all physical and vibe traits.",
+      "verdict": "Near-perfect fit with only minor eye description discrepancy.",
       "source": "llm",
-      "scoredAt": "2026-12-22T11:17:30.893Z",
-      "inputHash": "87465e9efb8b1ff521f057db299f684c65e058bfda8b387a14f8d35b05e11673"
+      "scoredAt": "2026-12-22T14:52:57.717Z",
+      "inputHash": "8faf3a613a2999e24e6bd0144a23582db24e544304f93c3e64c3d609c67f1b34"
     }
   }
 }

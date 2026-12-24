@@ -1,8 +1,12 @@
 // Клин века по фактическому белку (большой тёмный зрачок без пары).
+// Порт v241: R194 (зелёная кожа не белок; надёжные столбцы строго по белку;
+// бровь выше белка не красится; краевые столбцы без белка — кожу не трогаем),
+// R214 (компоненты целиком ниже бокса отбраковываются + финальный наклон).
 // @ts-nocheck
 import { clamp } from "../core/num";
 import { putPixels137 } from "../core/canvas";
 import { sampleMidColor, sampleAvgColor, parseColorToRgb, isSkinLikeWide } from "../core/color";
+
 export function paintEyeWedge(ctx, src, nsEb, mode, lash, isLeftEye) {
   try {
     const W = src.canvas.width, H = src.canvas.height;
@@ -16,6 +20,8 @@ export function paintEyeWedge(ctx, src, nsEb, mode, lash, isLeftEye) {
       if (sdata[i + 3] < 10) return false;
       const l = lumAt(x, y);
       if (l <= 215 && satAt(x, y) >= 28 && sdata[i] > sdata[i + 1] + 8 && skinRefW && isSkinLikeWide(sdata[i], sdata[i + 1], sdata[i + 2], skinRefW)) return false;
+      // R194: жёлто-зелёный блик кожи — не белок.
+      if (l <= 215 && l >= 140 && sdata[i + 1] > sdata[i] + 12 && sdata[i + 1] > sdata[i + 2] + 4 && satAt(x, y) > 26 && skinRefW && isSkinLikeWide(sdata[i], sdata[i + 1], sdata[i + 2], skinRefW)) return false;
       return l >= 178 && satAt(x, y) <= 48 && !(sdata[i + 1] > sdata[i] + 22 && sdata[i + 1] > sdata[i + 2] + 12);
     };
     const isSkinAt = (x, y) => {
@@ -51,6 +57,8 @@ export function paintEyeWedge(ctx, src, nsEb, mode, lash, isLeftEye) {
     }
     const keep = comps.filter((c) => {
       if (!(c.y1 >= nsEb.y + nsEb.h * 0.3)) return false;
+      // R214: белок не начинается ниже нижнего края бокса +5% (блики щеки).
+      if (!(c.y0 <= nsEb.y + nsEb.h * 1.05)) return false;
       if (!(c.n >= 6 && c.cx >= nsEb.x - nsEb.w * 0.4 && c.cx <= nsEb.x + nsEb.w * 1.4 && c.cy >= nsEb.y - nsEb.h * 0.6 && c.cy <= nsEb.y + nsEb.h * 1.6
         && c.x1 >= nsEb.x - nsEb.w * 0.35 && c.x0 <= nsEb.x + nsEb.w * 1.35 && c.y1 >= nsEb.y - nsEb.h * 0.6 && c.y0 <= nsEb.y + nsEb.h * 1.6)) return false;
       let inN = 0;
@@ -118,6 +126,9 @@ export function paintEyeWedge(ctx, src, nsEb, mode, lash, isLeftEye) {
           if (hhW3 < maxHW129 * 0.6) arr[i3] = Math.min(arr[i3], minTopW129 + 3);
         }
       })();
+      // R214: финальный наклон ПОСЛЕ подтягивания R129 (иначе горб на стыке).
+      for (let i4 = 1; i4 < arr.length; i4++) { const lim4 = 1.5 * Math.max(1, wxs[i4] - wxs[i4 - 1]); arr[i4] = clamp(arr[i4], arr[i4 - 1] - lim4, arr[i4 - 1] + lim4); }
+      for (let j4 = arr.length - 2; j4 >= 0; j4--) { const lim4b = 1.5 * Math.max(1, wxs[j4 + 1] - wxs[j4]); arr[j4] = clamp(arr[j4], arr[j4 + 1] - lim4b, arr[j4 + 1] + lim4b); }
       wxs.forEach((x, i) => { topSmoothMapW[x] = arr[i]; });
     })();
     const wedgeTopSmooth = (x) => (topSmoothMapW[x] !== undefined ? topSmoothMapW[x] : wedgeTopAt(x));
@@ -136,6 +147,10 @@ export function paintEyeWedge(ctx, src, nsEb, mode, lash, isLeftEye) {
     let clampTopMin = Math.min.apply(null, wxs.map(wedgeTopSmooth)) - 1;
     clampTopMin = Math.max(clampTopMin, nsEb.y - nsEb.h * 0.05);
     const medBotW = medOf(wxs.map(botSmoothW));
+    // R194: верх настоящего белка и высота надёжного столбца.
+    const wTopGlob194 = Math.min.apply(null, wxs.map((x) => colTop[x]));
+    let maxWhiteH194 = 0;
+    wxs.forEach((x) => { const hh = colWhite[x].bot - colWhite[x].top + 1; if (hh > maxWhiteH194) maxWhiteH194 = hh; });
     const clampBotMax = Math.min(Math.max.apply(null, wxs.map(botSmoothW)), medBotW + 6) + 1;
     if (medBotW < nsEb.y + nsEb.h * 0.55) return false;
     const extL = clamp(Math.round(wW * 1.4), 6, Math.round(nsEb.w * (isLeftEye ? 1.7 : 1.15)));
@@ -264,13 +279,22 @@ export function paintEyeWedge(ctx, src, nsEb, mode, lash, isLeftEye) {
     let painted = 0;
     const halfMode = mode !== "closed";
     cols.forEach((col) => {
-      const x = col.x, top = Math.round(col.top), bot = Math.round(col.bot);
+      const x = col.x;
+      let top = Math.round(col.top), bot = Math.round(col.bot);
+      // R194: надёжный столбец белка — полоса ровно по белку (−3/+3), не lift.
+      if (col.hasW && colWhite[x] && (colWhite[x].bot - colWhite[x].top + 1) >= Math.max(5, maxWhiteH194 * 0.45)) {
+        top = Math.max(top, Math.round(colTop[x]) - 3);
+        bot = Math.min(bot, Math.round(colBot[x]) + 3);
+      }
+      const extCol194 = !col.hasW && (x < wMinX || x > wMaxX);
       if (bot - top < 2) return;
       let lineY = halfMode ? Math.round(top + (bot - top) * 0.58) : bot;
       const outerEdgeCol130 = isLeftEye ? (x <= wMinX + 3) : (x >= wMaxX - 3);
       if (halfMode && outerEdgeCol130) lineY = bot;
       for (let y = top; y <= lineY; y++) {
-        if (isSkinAt(x, y) && !isWhiteAt(x, y) && distSkin(x, y) < 35) continue;
+        if (isSkinAt(x, y) && !isWhiteAt(x, y) && distSkin(x, y) < 55) continue; // R194: 35→55
+        if (extCol194 && isSkinAt(x, y)) continue; // R194: краевой столбец — кожу не красим
+        if (y < wTopGlob194 - 2 && lumAt(x, y) < 95 && satAt(x, y) < 48) continue; // R194: бровь выше белка
         const sk = pickSkinBelow(x, bot, y);
         const ii = (y * W + x) * 4;
         cdata[ii] = sk[0]; cdata[ii + 1] = sk[1]; cdata[ii + 2] = sk[2]; cdata[ii + 3] = 255;
@@ -295,6 +319,7 @@ export function paintEyeWedge(ctx, src, nsEb, mode, lash, isLeftEye) {
         const yMax103 = Math.min(H - 1, bot103 + Math.ceil(nsEb.h * 0.4));
         for (let y103 = bot103 + 1; y103 <= yMax103; y103++) {
           if (!(lumAt(x103, y103) >= 165 && satAt(x103, y103) <= 75)) continue;
+          if (isSkinAt(x103, y103) && distSkin(x103, y103) < 55) continue; // R194: блик кожи — не капелька белка
           const sk103 = pickSkinBelow(x103, bot103, y103);
           const ii103 = (y103 * W + x103) * 4;
           cdata[ii103] = sk103[0]; cdata[ii103 + 1] = sk103[1]; cdata[ii103 + 2] = sk103[2]; cdata[ii103 + 3] = 255;

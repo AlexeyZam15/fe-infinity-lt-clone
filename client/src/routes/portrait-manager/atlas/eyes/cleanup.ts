@@ -1,7 +1,10 @@
 // Доборка/страховки века: остатки белка, тёмный зрачок, бровь, фон.
+// Порт v241 R194: тёмная доборка и в half (выше линии 62%), эллипс closed шире,
+// категория серого белка, порог соседей ≥4, верхние 20% бокса (бровь) не трогаем.
 // @ts-nocheck
 import { clamp } from "../core/num";
 import { sampleAvgColor, parseColorToRgb } from "../core/color";
+
 export function cleanupBoxOf(ebU, nsU) {
   const x0U = Math.min(ebU.x, nsU.x), y0U = Math.min(ebU.y, nsU.y);
   const x1U = Math.max(ebU.x + ebU.w, nsU.x + nsU.w), y1U = Math.max(ebU.y + ebU.h, nsU.y + nsU.h);
@@ -10,6 +13,7 @@ export function cleanupBoxOf(ebU, nsU) {
   if (yBotU - yTopU < nsU.h * 0.6) { yTopU = nsU.y - nsU.h * 0.2; yBotU = nsU.y + nsU.h * 1.2; }
   return { x: x0U, y: yTopU, w: Math.max(4, x1U - x0U), h: Math.max(4, yBotU - yTopU) };
 }
+
 export function cleanupEyeBright(canvas, ctx, src, eb2, mode2) {
   try {
     const SW2 = src.canvas.width, SH2 = src.canvas.height;
@@ -85,9 +89,11 @@ export function cleanupEyeBright(canvas, ctx, src, eb2, mode2) {
         touched2 = true;
       }
     }
-    if (mode2 === "closed") {
-      const ecx2 = eb2.x + eb2.w / 2, ecy2 = eb2.y + eb2.h * 0.54;
-      const erx2 = eb2.w * 0.40, ery2 = eb2.h * 0.34;
+    // R194: тёмная доборка в closed И half; серый белок тоже внутренность глаза.
+    if (mode2 === "closed" || mode2 === "half") {
+      const ecx2 = eb2.x + eb2.w / 2, ecy2 = eb2.y + eb2.h * 0.52;
+      let erx2 = eb2.w * 0.40, ery2 = eb2.h * 0.34;
+      if (mode2 === "closed") { erx2 = eb2.w * 0.55; ery2 = eb2.h * 0.42; }
       const darkAt2 = (xx3, yy3) => {
         if (xx3 < 0 || yy3 < 0 || xx3 >= SW2 || yy3 >= SH2 || xx3 >= canvas.width || yy3 >= canvas.height) return false;
         const si3 = (yy3 * SW2 + xx3) * 4;
@@ -96,16 +102,23 @@ export function cleanupEyeBright(canvas, ctx, src, eb2, mode2) {
         const ci3 = (yy3 * canvas.width + xx3) * 4;
         return Math.abs(cd2[ci3] - sd2[si3]) + Math.abs(cd2[ci3 + 1] - sd2[si3 + 1]) + Math.abs(cd2[ci3 + 2] - sd2[si3 + 2]) < 24;
       };
-      for (let yy4 = y0; yy4 < y1; yy4++) {
+      const yDarkMax2 = mode2 === "closed" ? y1 : clamp(Math.round(eb2.y + eb2.h * 0.62), y0, y1);
+      for (let yy4 = Math.max(y0, Math.round(eb2.y + eb2.h * 0.20)); yy4 < yDarkMax2; yy4++) {
         const ey4 = (yy4 - ecy2) / ery2;
         if (ey4 <= -1 || ey4 >= 1) continue;
         for (let xx4 = x0; xx4 < x1; xx4++) {
           const ex4 = (xx4 - ecx2) / erx2;
           if (ex4 * ex4 + ey4 * ey4 > 1) continue;
-          if (!darkAt2(xx4, yy4)) continue;
+          if (!darkAt2(xx4, yy4)) {
+            const si4g = (yy4 * SW2 + xx4) * 4;
+            const sr4g = sd2[si4g], sg4g = sd2[si4g + 1], sb4g = sd2[si4g + 2];
+            const sl4g = 0.299 * sr4g + 0.587 * sg4g + 0.114 * sb4g;
+            const ss4g = Math.max(sr4g, sg4g, sb4g) - Math.min(sr4g, sg4g, sb4g);
+            if (!(sl4g < 165 && ss4g < 70 && !(sg4g > sr4g + 10 && sg4g > sb4g + 4))) continue;
+          }
           let nd4 = 0;
           for (let dy4 = -2; dy4 <= 2; dy4 += 2) for (let dx4 = -2; dx4 <= 2; dx4 += 2) { if (!dx4 && !dy4) continue; if (darkAt2(xx4 + dx4, yy4 + dy4)) nd4++; }
-          if (nd4 < 6) continue;
+          if (nd4 < 4) continue;
           let pk4 = null;
           const ideal4 = bot2 + 2 + (bot2 - yy4);
           if (ideal4 >= bot2 + 2 && ideal4 < SH2) {
@@ -125,6 +138,7 @@ export function cleanupEyeBright(canvas, ctx, src, eb2, mode2) {
     if (touched2) ctx.putImageData(cId2, 0, 0);
   } catch (e) { /* optional */ }
 }
+
 export function restoreBrowAbove(canvas, ctx, src, compBox) {
   if (!compBox) return;
   const stepR = Math.max(1, canvas.width / Math.max(1, src.canvas.width));
@@ -143,6 +157,7 @@ export function restoreBrowAbove(canvas, ctx, src, compBox) {
   }
   ctx.putImageData(cId, rx0, ry0);
 }
+
 export function restoreEyeBgSpill(canvas, ctx, src, eb) {
   try {
     const W2 = canvas.width, H2 = canvas.height;
@@ -181,6 +196,7 @@ export function restoreEyeBgSpill(canvas, ctx, src, eb) {
     if (touchedE2) ctx.putImageData(cIdE2, bx0, by0);
   } catch (e) { /* optional */ }
 }
+
 export function eraseGlow(canvas, ctx, src, rx, ry, rw, rh, ell, fillRgb) {
   const fc = fillRgb;
   rx = clamp(Math.round(rx), 0, canvas.width - 1); ry = clamp(Math.round(ry), 0, canvas.height - 1);

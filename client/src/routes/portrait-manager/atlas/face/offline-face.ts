@@ -1,10 +1,17 @@
 // ============================================================================
-// Офлайн-детектор лица (порт src/offline-face.js, Раунды 170–175).
+// Офлайн-детектор лица (порт src/offline-face.js, Раунды 170–182 + штамп 216).
 // Боксы 0..1000. Алгоритм и пороги сохранены; общие примитивы — в ./px.
+// 🆕 R182: правило (а2) для лысых/маловолосых в 3/4 вправо.
+// 🆕 R216: MIRROR_RULES_V — штамп версии правил facing (любое изменение правил
+//          ниже = поднять версию; analyze.ts пробрасывает её в detectMirror).
 // ============================================================================
 // @ts-nocheck
 import { medianOf, medianColor, toHex, buildIntegral, makeLocalMean, components as componentsOf } from "./px";
+
+export const MIRROR_RULES_V = 3;
+
 const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+
 function noFaceFace() {
   return {
     description: "Лицо на картинке не найдено офлайн-детектором.",
@@ -12,8 +19,10 @@ function noFaceFace() {
     leftFang: null, rightFang: null,
     palette: { skin: null, lash: null, mouthDark: null, lip: null, tooth: null },
     animations: [], confidence: 0, eyeScore: 0, mouthScore: 0, facing: "none", facingConfidence: 0.3,
+    mirrorRulesV: MIRROR_RULES_V,
   };
 }
+
 export function detectFromRGBA(data, W, H) {
   const N = W * H;
   const lum = new Float32Array(N), sat = new Uint8Array(N), red = new Float32Array(N);
@@ -29,6 +38,7 @@ export function detectFromRGBA(data, W, H) {
   const { integ, IW } = buildIntegral(lum, W, H);
   const localMean = makeLocalMean(integ, IW, W, H, Math.max(3, Math.round(H * 0.035)));
   const components = (mask, type, minArea, maxArea) => componentsOf(mask, type, minArea, maxArea, W, H, conD, conB);
+
   function cornerMedian(cx, cy) {
     const rs = [], gs = [], bs = [], sz = 14;
     for (let yy = cy; yy < Math.min(H, cy + sz); yy++) for (let xx = cx; xx < Math.min(W, cx + sz); xx++) { const jj = (yy * W + xx) * 4; rs.push(data[jj]); gs.push(data[jj + 1]); bs.push(data[jj + 2]); }
@@ -44,6 +54,7 @@ export function detectFromRGBA(data, W, H) {
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue; if (isBgAt(xx, yy)) return true; }
     return false;
   }
+
   function diskMedian(cx, cy, rr) {
     const px = [];
     for (let yy = Math.max(0, cy - rr); yy <= Math.min(H - 1, cy + rr); yy += 2)
@@ -61,6 +72,7 @@ export function detectFromRGBA(data, W, H) {
   }
   const colorDist = (a, bb) => Math.abs(a[0] - bb[0]) + Math.abs(a[1] - bb[1]) + Math.abs(a[2] - bb[2]);
   const chromaOf = (c) => [c[0] - c[1], c[1] - c[2]];
+
   const diskR = Math.max(5, Math.round(Math.min(W, H) * 0.035));
   const diskPts = [[0.50, 0.44], [0.44, 0.48], [0.56, 0.48], [0.50, 0.54], [0.40, 0.42], [0.60, 0.42], [0.47, 0.38], [0.53, 0.38]];
   let skinSeed = null, bestSupport = -1;
@@ -87,6 +99,7 @@ export function detectFromRGBA(data, W, H) {
     if (wsup > bestSupport) { bestSupport = wsup; skinSeed = dm.med; }
   }
   if (!skinSeed) return noFaceFace();
+
   const skinCol = skinSeed;
   let skinChroma = chromaOf(skinSeed);
   const skinLum = 0.299 * skinCol[0] + 0.587 * skinCol[1] + 0.114 * skinCol[2];
@@ -109,6 +122,7 @@ export function detectFromRGBA(data, W, H) {
     return Math.abs((rr - gg) - skinChroma[0]) + Math.abs((gg - bb) - skinChroma[1]) < 34;
   }
   const isSkinAt = (x, y) => isSkinChromaAt(x, y) && Math.abs(lum[y * W + x] - skinLum) < 65;
+
   const nonBg = new Uint8Array(N);
   for (let ni = 0; ni < N; ni++) { const nxp = ni % W, nyp = (ni - nxp) / W; if (!isBgAt(nxp, nyp)) nonBg[ni] = 1; }
   const silComps = components(nonBg, "dark", Math.max(100, N * 0.01), N);
@@ -142,6 +156,7 @@ export function detectFromRGBA(data, W, H) {
   const fX0 = headMinX, fY0 = headTop, fX1 = headMaxX;
   const faceW = Math.max(1, headMaxX - headMinX + 1), faceH = headH;
   if (faceW < 0.16 * W || faceH < 0.22 * H) return noFaceFace();
+
   const darkMask = new Uint8Array(N), coreMask = new Uint8Array(N), brightMask = new Uint8Array(N), pupilMask = new Uint8Array(N);
   for (let yy4 = 0; yy4 < H; yy4++) for (let xx4 = 0; xx4 < W; xx4++) {
     const id4 = yy4 * W + xx4, lm4 = localMean(xx4, yy4), l4 = lum[id4];
@@ -160,6 +175,7 @@ export function detectFromRGBA(data, W, H) {
   for (let i1 = 0; i1 < darkComps.length; i1++) rawCands.push(darkComps[i1]);
   for (let i1 = 0; i1 < pupilComps.length; i1++) { pupilComps[i1].fromPupil = true; rawCands.push(pupilComps[i1]); }
   for (let i1 = 0; i1 < brightAll.length; i1++) rawCands.push(brightAll[i1]);
+
   const compContrastAt = (c, p) => (c.type === "dark" ? conD[p] : conB[p]);
   function coreTrim(c) {
     if (!c.pix || !c.pix.length) return c;
@@ -232,6 +248,7 @@ export function detectFromRGBA(data, W, H) {
     if (subL.w < 0.016 * W || subR.w < 0.016 * W) return [c];
     return [subL, subR];
   }
+
   const eyeBandY0 = fY0 + 0.26 * faceH, eyeBandY1 = fY0 + 0.72 * faceH;
   const cands = [];
   function allParts(c0) {
@@ -283,6 +300,7 @@ export function detectFromRGBA(data, W, H) {
       cands.push(cc4);
     }
   }
+
   const nearBoxes = (a, b, pad) => !(a.x + a.w + pad < b.x || b.x + b.w + pad < a.x || a.y + a.h + pad < b.y || b.y + b.h + pad < a.y);
   let bestPair = null, bestScore = -1;
   for (let a2 = 0; a2 < cands.length; a2++) {
@@ -315,6 +333,7 @@ export function detectFromRGBA(data, W, H) {
       if (score2 > bestScore) { bestScore = score2; bestPair = [A2, B2]; }
     }
   }
+
   const absDark = new Uint8Array(N);
   for (let adi = 0; adi < N; adi++) if (lum[adi] < 72) absDark[adi] = 1;
   const erR = Math.max(4, Math.round(Math.min(W, H) * 0.010));
@@ -328,6 +347,7 @@ export function detectFromRGBA(data, W, H) {
     if (wsum / ((wx1 - wx0 + 1) * (wy1 - wy0 + 1)) >= 0.82) pupilCoreMask[pyy * W + pxx] = 1;
   }
   const pupilCoreRaw = components(pupilCoreMask, "dark", Math.max(20, N * 0.00012), N * 0.012);
+
   const erRB = Math.max(3, Math.round(Math.min(W, H) * 0.006));
   const intBW = W + 1, intB2 = new Float64Array(intBW * (H + 1));
   for (let byy9 = 0; byy9 < H; byy9++) { let browB9 = 0; for (let bxx9 = 0; bxx9 < W; bxx9++) { browB9 += brightMask[byy9 * W + bxx9]; intB2[(byy9 + 1) * intBW + bxx9 + 1] = intB2[byy9 * intBW + bxx9 + 1] + browB9; } }
@@ -348,6 +368,7 @@ export function detectFromRGBA(data, W, H) {
     if (ebw9 < 0.012 * W || ebw9 > 0.17 * W || ebh9 < 0.03 * H || ebh9 > 0.32 * H) continue;
     brightCoreComps.push({ type: "bright", x: ebx0, y: eby0, w: ebw9, h: ebh9, cx: (ebx0 + ebx1) / 2, cy: (eby0 + eby1) / 2, area: bcc9.area, contrast: bcc9.contrast, pix: bcc9.pix });
   }
+
   let pupilCands = [];
   for (let pci = 0; pci < pupilCoreRaw.length; pci++) {
     const pcc = pupilCoreRaw[pci];
@@ -426,6 +447,7 @@ export function detectFromRGBA(data, W, H) {
     for (let pu2 = 0; pu2 < pupilUniq.length; pu2++) if (Math.abs(pcx.cx - pupilUniq[pu2].cx) < 0.012 * W && Math.abs(pcx.cy - pupilUniq[pu2].cy) < 0.012 * H) { dup9 = true; break; }
     if (!dup9) pupilUniq.push(pcx);
   }
+
   let bestPupilPair = null, bestPupilScore = -1;
   const skinRowCache = {};
   let skinMinX9 = W, skinMaxX9 = -1, skinCnt9 = 0;
@@ -466,11 +488,13 @@ export function detectFromRGBA(data, W, H) {
   }
   let pupilPath = false;
   if (bestPupilPair && bestPupilScore >= 3.0 && bestPupilScore >= bestScore - 0.4) { pupilPath = true; bestPair = bestPupilPair; bestScore = bestPupilScore; }
+
   const face = noFaceFace();
   face.description = "";
   if (!bestPair || bestScore < 2.6) { face.eyeScore = Math.round(bestScore * 100) / 100; face.description = noFaceFace().description; return face; }
   let L2 = bestPair[0], R2 = bestPair[1];
   if (L2.cx > R2.cx) { const tmp2 = L2; L2 = R2; R2 = tmp2; }
+
   function mergeMate(C) {
     let bestM = null;
     for (let mi = 0; mi < cands.length; mi++) {
@@ -492,8 +516,10 @@ export function detectFromRGBA(data, W, H) {
     const srL = splitRow(L2); if (srL.length && srL[0] !== L2 && srL[0].h >= 0.5 * L2.h && srL[0].w >= 0.65 * L2.w) L2 = srL[0];
     const srR = splitRow(R2); if (srR.length && srR[0] !== R2 && srR[0].h >= 0.5 * R2.h && srR[0].w >= 0.65 * R2.w) R2 = srR[0];
   } else { L2 = mergeMate(L2); R2 = mergeMate(R2); }
+
   const eyeSep = Math.abs(L2.cx - R2.cx), eyeCy = (L2.cy + R2.cy) / 2, faceCx = (L2.cx + R2.cx) / 2;
   const sepY = eyeSep * H / W;
+
   function sampleBox(x0, y0, x1, y1) {
     const px = [];
     x0 = clamp(Math.round(x0), 0, W - 1); x1 = clamp(Math.round(x1), x0, W - 1);
@@ -527,6 +553,7 @@ export function detectFromRGBA(data, W, H) {
     }
     return cand.length >= 4 ? colorOf(cand) : null;
   }
+
   const mw = {
     x0: Math.round(clamp(faceCx - 1.5 * eyeSep, 0, W - 1)), x1: Math.round(clamp(faceCx + 1.5 * eyeSep, 0, W - 1)),
     y0: Math.round(clamp(eyeCy + 0.15 * sepY, 0, H - 1)), y1: Math.round(clamp(eyeCy + 2.6 * sepY, 0, H - 1)),
@@ -581,6 +608,7 @@ export function detectFromRGBA(data, W, H) {
     mouthCands.push({ x: mnx, y: mny, w: mcw, h: mch, area: marea, score: mScore, meanRed, meanDark, brightFrac, cx: mcx2 });
   }
   mouthCands.sort((p2, q2) => q2.score - p2.score);
+
   let mBox = null, teethComp = null;
   for (let tci = 0; tci < brightAll.length; tci++) {
     const tcc = brightAll[tci];
@@ -682,6 +710,7 @@ export function detectFromRGBA(data, W, H) {
   }
   let mouthFallback = false;
   if (!mBox) { mouthFallback = true; const cyM = eyeCy + 1.95 * sepY, fw2 = 1.05 * eyeSep, fh2 = 0.18 * sepY; mBox = { x: faceCx - fw2 / 2, y: cyM - fh2 / 2, w: fw2, h: fh2, mean: 0.04, brightFrac: 0 }; }
+
   let teethFound = false, fangL = null, fangR = null;
   const fangCands = [];
   const fangPool9 = brightAll.concat(brightCoreComps);
@@ -728,6 +757,7 @@ export function detectFromRGBA(data, W, H) {
     const mir = { type: "bright", x: mirX, y: srcF.y, w: srcF.w, h: srcF.h, cx: mirX + srcF.w / 2, cy: srcF.cy, area: srcF.area, contrast: srcF.contrast, pix: srcF.pix, mirrored: true };
     if (fangL && !fangR) fangR = mir; else fangL = mir;
   }
+
   let smiling = false;
   if (teethFound) smiling = true;
   else if (!mouthFallback) {
@@ -750,6 +780,7 @@ export function detectFromRGBA(data, W, H) {
       if (Math.min(lRow2, rRow2) < cRow2 - Math.max(1.6, 0.16 * mBox.h)) smiling = true;
     }
   }
+
   let skinHex = null;
   const foreheadPx = [];
   [L2, R2].forEach((eb) => { const boxPx = sampleBox(eb.x - eb.w * 0.2, eyeCy - 0.52 * eyeSep, eb.x + eb.w * 1.2, eyeCy - 0.16 * eyeSep); for (let t6 = 0; t6 < boxPx.length; t6++) foreheadPx.push(boxPx[t6]); });
@@ -769,6 +800,8 @@ export function detectFromRGBA(data, W, H) {
     const fh3 = brightestOf(fangPx);
     if (fh3) toothHex = fh3;
   }
+
+  // ---- направление (facing): масса волос сзади + сдвиг центра рта ----
   let hairSumX = 0, hairN2 = 0;
   const hairYMax = eyeCy - 0.25 * eyeSep;
   const hairX0 = Math.max(0, Math.round(faceCx - 2.4 * eyeSep)), hairX1 = Math.min(W - 1, Math.round(faceCx + 2.4 * eyeSep));
@@ -795,10 +828,20 @@ export function detectFromRGBA(data, W, H) {
   if (hairWeight >= 0.5 && hairOffSep <= -0.55) { facing = "right"; facingConf = clamp(0.65 + (-hairOffSep - 0.55) * 0.5, 0.65, 0.95); }
   else if (hairWeight >= 0.5 && hairOffSep >= 0.80) { facing = "left"; facingConf = clamp(0.65 + (hairOffSep - 0.80) * 0.5, 0.65, 0.92); }
   else if (hairOffSep <= -0.35 && hairN2 >= 0.008 * N) { facing = "right"; facingConf = clamp(0.62 + (-hairOffSep - 0.35) * 0.5, 0.62, 0.90); }
+  // 🆕 R182: лысый/маловолосый в 3/4 вправо — масса волос мала (hairWeight ~0.04),
+  // но её центр сильно левее центра лица. Зеркального левого правила нет намеренно.
+  else if (hairOffSep <= -0.50 && hairN2 >= 0.001 * N) { facing = "right"; facingConf = clamp(0.60 + (-hairOffSep - 0.50) * 0.8, 0.60, 0.85); }
   else if (earTot174 >= 0.0005 * N && earR174 <= 0.05 * earTot174 && earL174 >= 0.5 * earTot174 && hairOffSep < -0.1) { facing = "right"; facingConf = 0.68; }
   else if (rightScore > 1.1) { facing = "right"; facingConf = clamp(0.6 + (rightScore - 1.1) * 0.3, 0.6, 0.95); }
   else if (rightScore < -1.3) { facing = "left"; facingConf = clamp(0.6 + (-rightScore - 1.3) * 0.3, 0.6, 0.92); }
   face.facing = facing; face.facingConfidence = Math.round(facingConf * 100) / 100;
+  face.mirrorRulesV = MIRROR_RULES_V;
+  face.debugFacing = {
+    hairOffSep: Math.round(hairOffSep * 100) / 100, hairWeight: Math.round(hairWeight * 100) / 100,
+    mouthOffSep: Math.round(mouthCxOff * 100) / 100, rightScore: Math.round(rightScore * 100) / 100,
+    earL: earL174, earR: earR174,
+  };
+
   function box1000(b, padX, padY, minH) {
     const w = b.w * (1 + padX), h = Math.max(b.h * (1 + padY), minH || 0);
     const cxb = b.x + b.w / 2, cyb = b.y + b.h / 2;
@@ -834,6 +877,7 @@ export function detectFromRGBA(data, W, H) {
   face.description = "Офлайн-детектор нашёл лицо: глаза, рот и клыки определены по пикселям картинки, цвета взяты с неё же.";
   return face;
 }
+
 export function detect(img) {
   const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
   if (!iw || !ih) return null;

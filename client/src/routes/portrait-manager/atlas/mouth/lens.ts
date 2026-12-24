@@ -1,24 +1,50 @@
 // Линза улыбки (клыкастое повёрнутое лицо, овал продлён за клык).
+// Порт v241: R195 (ОДИН чистый эллипсоид, без дорисовок/реставраций),
+// R189/193 (кап подъёма/кончика по фактической складке), R206 (зеркало клина
+// закрытой улыбки без линии зубов), R194 (капы/полоса при невалидных боксах),
+// R209/214 (кламп концов к полосе зубов + подрезка по впадине, улыбка подъёмом),
+// R204/205 (тела клыков поверх эллипсоида).
 // @ts-nocheck
 import { clamp } from "../core/num";
-import { mapBox, putPixels137 } from "../core/canvas";
+import { mapBox } from "../core/canvas";
 import { rgbStr } from "../core/color";
-import { pasteFangPixels } from "./anchors";
+import { strictIvoryAt, measureSpan204, measureFangBodies204, measureFangBodiesByBox205, pasteFangComps204 } from "./anchors";
 import type { MouthCtx } from "./ctx";
+
 export function paintSmileLens(C: MouthCtx) {
-  const { ctx, src, face, W, H, an, Ux, innerLx, innerRx, info, amount, teethLineO,
-    gapO, ocxO, orxO, ocyO, oryO, blkO, bendSmileO, outerExtO, tipExtO, farTipO, restoreBgSpill } = C;
+  const { ctx, src, face, W, H, Ux, innerLx, innerRx, info, amount, animSmileO, teethLineO,
+    pastFangO, bendSmileO, outerExtO, tipExtO, farTipO, ocxO, orxO, ocyO, getLipThrC } = C as any;
   const dirL100 = bendSmileO === "left" ? -1 : 1;
   const tipSmile100 = (typeof tipExtO === "number") ? tipExtO : (dirL100 > 0 ? ocxO + orxO : ocxO - orxO);
   const tipFar100 = (typeof farTipO === "number") ? farTipO : (dirL100 > 0 ? ocxO - orxO : ocxO + orxO);
-  const L100 = Math.min(tipFar100, tipSmile100), R100 = Math.max(tipFar100, tipSmile100);
+  let L100 = Math.min(tipFar100, tipSmile100), R100 = Math.max(tipFar100, tipSmile100);
   const cC100 = (innerLx + innerRx) / 2;
   const baseY100 = (teethLineO !== null ? teethLineO : ocyO);
-  const lift100 = Ux * 0.38;
+  let lift100 = Ux * 0.38;
   let anchSmile100 = dirL100 > 0 ? innerRx : innerLx;
   if (teethLineO === null) anchSmile100 = cC100;
-  const tipSmileX100 = dirL100 > 0 ? R100 : L100;
+  let tipSmileX100 = dirL100 > 0 ? R100 : L100;
   const sst100 = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  // R189: подъём кончика не выше фактической складки у кончика.
+  try {
+    const sdLift189 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+    const thrLift189 = getLipThrC();
+    const xLift189 = clamp(Math.round(tipSmileX100), 0, W - 1);
+    const yLiftTop189 = clamp(Math.round(baseY100 - Ux * 0.55), 0, H - 1);
+    let segTopLift189 = null;
+    for (let yyLift189 = clamp(Math.round(baseY100), yLiftTop189, H - 1); yyLift189 >= yLiftTop189; yyLift189--) {
+      const iiLift189 = (yyLift189 * W + xLift189) * 4;
+      if (sdLift189[iiLift189 + 3] >= 10 && 0.299 * sdLift189[iiLift189] + 0.587 * sdLift189[iiLift189 + 1] + 0.114 * sdLift189[iiLift189 + 2] < thrLift189) {
+        const saLift189 = yyLift189;
+        while (yyLift189 >= yLiftTop189) { const iiB = (yyLift189 * W + xLift189) * 4; if (!(sdLift189[iiB + 3] >= 10 && 0.299 * sdLift189[iiB] + 0.587 * sdLift189[iiB + 1] + 0.114 * sdLift189[iiB + 2] < thrLift189)) break; yyLift189--; }
+        segTopLift189 = yyLift189 + 1;
+        if (saLift189 - segTopLift189 > Ux * 0.6) segTopLift189 = null;
+        break;
+      }
+    }
+    if (segTopLift189 !== null) lift100 = Math.min(lift100, Math.max(0, baseY100 - segTopLift189) + 6);
+    else lift100 = Math.min(lift100, Ux * 0.18);
+  } catch (e) { /* optional */ }
   const centerY100 = (x) => {
     const d100 = (x - anchSmile100) * dirL100;
     if (d100 <= 0) return baseY100;
@@ -27,199 +53,306 @@ export function paintSmileLens(C: MouthCtx) {
     if (teethLineO === null) t100 = Math.pow(Math.min(1, t100), 1.6);
     return baseY100 - lift100 * sst100(t100);
   };
-  const prof100 = (x) => {
-    const hw100 = x < cC100 ? Math.max(4, cC100 - L100) : Math.max(4, R100 - cC100);
-    const u100 = Math.abs((x - cC100) / hw100);
-    if (u100 >= 1) return 0;
-    return Math.pow(Math.max(0, 1 - Math.pow(u100, 2.4)), 1 / 2.4);
-  };
-  const wedge100 = (x) => {
-    const d100 = (x - anchSmile100) * dirL100;
-    if (d100 <= 0) return 1;
-    const span100 = Math.max(4, Math.abs(tipSmileX100 - anchSmile100));
-    return 1 - 0.15 * sst100(d100 / span100);
-  };
-  const needTop100 = {}, needBot100 = {};
-  if (teethLineO !== null) {
-    const sd100 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
-    const yTopBand100 = clamp(Math.round(baseY100 - Ux * 0.45), 0, H - 1), yBotBand100 = clamp(Math.round(baseY100 + Ux * 0.60), 0, H - 1);
-    const topArr100 = {}, botArr100 = {}, validCols100 = [];
-    const lumAt100 = (xx100, yy100) => { const ii100 = (yy100 * W + xx100) * 4; return sd100[ii100 + 3] >= 10 ? 0.299 * sd100[ii100] + 0.587 * sd100[ii100 + 1] + 0.114 * sd100[ii100 + 2] : 0; };
-    for (let tx100 = Math.ceil(innerLx); tx100 <= Math.floor(innerRx); tx100++) {
-      let tTop100 = -1, gap100 = 0;
-      for (let ty100 = Math.floor(baseY100) - 1; ty100 >= yTopBand100; ty100--) {
-        if (lumAt100(tx100, ty100) > 175) { tTop100 = ty100; gap100 = 0; } else if (tTop100 >= 0 && ++gap100 > 3) break;
-      }
-      let tBot100 = -1; gap100 = 0;
-      for (let ty100b = Math.ceil(baseY100) + 1; ty100b <= yBotBand100; ty100b++) {
-        if (lumAt100(tx100, ty100b) > 175) { tBot100 = ty100b; gap100 = 0; } else if (tBot100 >= 0 && ++gap100 > 3) break;
-      }
-      const valid100 = tTop100 >= 0 && tBot100 >= 0 && (Math.floor(baseY100) - tTop100) <= Ux * 0.30 && (tBot100 - Math.ceil(baseY100)) <= Ux * 0.30;
-      if (valid100) { topArr100[tx100] = tTop100; botArr100[tx100] = tBot100; validCols100.push(tx100); }
-    }
-    const med100 = (arr100, x100) => {
-      const vals100 = [];
-      for (let mx100 = x100 - 3; mx100 <= x100 + 3; mx100++) if (arr100[mx100] !== undefined) vals100.push(arr100[mx100]);
-      if (!vals100.length) return -1;
-      vals100.sort((a, b) => a - b);
-      return vals100[Math.floor(vals100.length / 2)];
-    };
-    for (let nx100 = Math.ceil(innerLx); nx100 <= Math.floor(innerRx); nx100++) {
-      let mt100 = med100(topArr100, nx100), mb100 = med100(botArr100, nx100);
-      if ((mt100 < 0 || mb100 < 0) && validCols100.length) {
-        let near100 = validCols100[0], nearD100 = Math.abs(validCols100[0] - nx100);
-        for (let vi100 = 1; vi100 < validCols100.length; vi100++) { const vd100 = Math.abs(validCols100[vi100] - nx100); if (vd100 < nearD100) { nearD100 = vd100; near100 = validCols100[vi100]; } }
-        if (mt100 < 0) mt100 = topArr100[near100];
-        if (mb100 < 0) mb100 = botArr100[near100];
-      }
-      if (mt100 >= 0) needTop100[nx100] = baseY100 - mt100;
-      if (mb100 >= 0) needBot100[nx100] = mb100 - baseY100;
-    }
-  }
-  const hs100 = 0.55 + 0.45 * clamp(amount, 0, 1);
-  const halfAt100 = (x, isTop100) => {
-    let h100 = oryO * hs100 * prof100(x) * wedge100(x);
-    if (isTop100 && teethLineO === null) h100 *= 0.40;
-    if (x >= innerLx && x <= innerRx) {
-      const nd100 = isTop100 ? needTop100[Math.round(x)] : needBot100[Math.round(x)];
-      if (typeof nd100 === "number" && (nd100 + 2.5) * hs100 > h100) h100 = Math.min((nd100 + 2.5) * hs100, h100);
-    } else if (!isTop100 && (x - anchSmile100) * dirL100 > 0) h100 += 2.5;
-    return clamp(h100, 0, gapO * 0.32);
-  };
-  const axisX100 = Math.round(cC100), axisY100 = Math.round(baseY100);
-  const gridL100 = axisX100 - blkO / 2, gridT100 = axisY100 - blkO / 2;
-  const bx0_100 = gridL100 + Math.floor((L100 - 1 - gridL100) / blkO) * blkO;
-  const bx1_100 = gridL100 + Math.floor((R100 + 1 - gridL100) / blkO) * blkO;
-  const colT100 = {}, colB100 = {};
-  const fillBlock = (bx, by, yTop, yBot) => {
-    const yc = by + blkO / 2;
-    const tp = clamp((yc - yTop) / Math.max(1, yBot - yTop), 0, 1);
-    const cr = info.top.r + (info.bottom.r - info.top.r) * tp, cg = info.top.g + (info.bottom.g - info.top.g) * tp, cb = info.top.b + (info.bottom.b - info.top.b) * tp;
-    const gry = clamp((0.299 * cr + 0.587 * cg + 0.114 * cb) * 0.5, 6, 26);
-    ctx.fillStyle = rgbStr({ r: gry, g: gry, b: gry });
-    const fx = clamp(bx, 0, W - 1), fy = clamp(by, 0, H - 1);
-    const fw = clamp(bx + blkO - fx, 0, W - fx), fh = clamp(by + blkO - fy, 0, H - fy);
-    if (fw > 0 && fh > 0) ctx.fillRect(fx, fy, fw, fh);
-  };
-  for (let bx100 = bx0_100; bx100 <= bx1_100; bx100 += blkO) {
-    const xc100 = bx100 + blkO / 2;
-    if (xc100 < L100 - blkO || xc100 > R100 + blkO) continue;
-    const cy100 = centerY100(xc100);
-    const hT100 = halfAt100(xc100, true), hB100 = halfAt100(xc100, false);
-    if (hT100 + hB100 <= 0.5) continue;
-    const yTop100 = cy100 - hT100, yBot100 = cy100 + hB100;
-    const by0_100 = gridT100 + Math.floor((yTop100 - gridT100) / blkO) * blkO;
-    for (let by100 = by0_100; by100 <= yBot100; by100 += blkO) {
-      const yc100 = by100 + blkO / 2;
-      if (yc100 < yTop100 || yc100 > yBot100) continue;
-      if (colT100[bx100] === undefined) colT100[bx100] = by100;
-      colB100[bx100] = by100 + blkO;
-      fillBlock(bx100, by100, yTop100, yBot100);
-    }
-  }
-  const eraseBlock100 = (bxE100, byE100) => {
-    const fxE100 = clamp(Math.round(bxE100), 0, W - 1), fyE100 = clamp(Math.round(byE100), 0, H - 1);
-    const fwE100 = clamp(Math.round(bxE100 + blkO) - fxE100, 0, W - fxE100), fhE100 = clamp(Math.round(byE100 + blkO) - fyE100, 0, H - fyE100);
-    if (fwE100 > 0 && fhE100 > 0) ctx.drawImage(src.canvas, fxE100, fyE100, fwE100, fhE100, fxE100, fyE100, fwE100, fhE100);
-  };
-  if (blkO > 1) {
-    for (let bxD100 = bx0_100 + blkO; bxD100 <= bx1_100 - blkO; bxD100 += blkO) {
-      const tD100 = colT100[bxD100], tL100 = colT100[bxD100 - blkO], tR100 = colT100[bxD100 + blkO];
-      if (tD100 !== undefined && tL100 !== undefined && tR100 !== undefined && tD100 < tL100 && tD100 < tR100) eraseBlock100(bxD100, tD100);
-      const bDd100 = colB100[bxD100], bL100 = colB100[bxD100 - blkO], bR100 = colB100[bxD100 + blkO];
-      if (bDd100 !== undefined && bL100 !== undefined && bR100 !== undefined && bDd100 > bL100 && bDd100 > bR100) eraseBlock100(bxD100, bDd100 - blkO);
-    }
-  }
-  pasteFangPixels(C.canvas, src, face, 0, 0);
-  for (let bxW103 = bx0_100; bxW103 <= bx1_100; bxW103 += blkO) {
-    if (dirL100 > 0 ? bxW103 < outerExtO : bxW103 + blkO > outerExtO) continue;
-    const xcW103 = bxW103 + blkO / 2;
-    const cyW103 = centerY100(xcW103);
-    const hTW103 = halfAt100(xcW103, true), hBW103 = halfAt100(xcW103, false);
-    if (hTW103 + hBW103 <= 0.5) continue;
-    const yTopW103 = cyW103 - hTW103, yBotW103 = cyW103 + hBW103;
-    const by0W103 = gridT100 + Math.floor((yTopW103 - gridT100) / blkO) * blkO;
-    for (let byW103 = by0W103; byW103 <= yBotW103; byW103 += blkO) {
-      const ycW103 = byW103 + blkO / 2;
-      if (ycW103 < yTopW103 || ycW103 > yBotW103) continue;
-      fillBlock(bxW103, byW103, yTopW103, yBotW103);
-    }
-  }
-  if (blkO > 1) {
-    try {
-      const sd139 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
-      const cd139 = ctx.getImageData(0, 0, W, H);
-      const cdd139 = cd139.data; let changed139 = false;
-      for (let bx139 = bx0_100; bx139 <= bx1_100; bx139 += blkO) {
-        const tT139 = colT100[bx139];
-        if (tT139 === undefined) continue;
-        const yT139 = Math.round(tT139);
-        for (let yy139 = yT139 - 1; yy139 < yT139 + blkO * 2 && yy139 < H; yy139++) {
-          if (yy139 < 0) continue;
-          for (let xx139 = Math.max(0, Math.round(bx139)); xx139 < bx139 + blkO && xx139 < W; xx139++) {
-            const ii139 = (yy139 * W + xx139) * 4;
-            if (sd139[ii139 + 3] < 10) continue;
-            const sr139 = sd139[ii139], sg139 = sd139[ii139 + 1], sb139 = sd139[ii139 + 2];
-            const sLum139 = 0.299 * sr139 + 0.587 * sg139 + 0.114 * sb139;
-            if (sLum139 <= 90 || sg139 <= sr139 + 6 || sg139 <= sb139 + 10) continue;
-            const cLum139 = 0.299 * cdd139[ii139] + 0.587 * cdd139[ii139 + 1] + 0.114 * cdd139[ii139 + 2];
-            if (cLum139 >= sLum139 - 40) continue;
-            cdd139[ii139] = sr139; cdd139[ii139 + 1] = sg139; cdd139[ii139 + 2] = sb139; cdd139[ii139 + 3] = 255; changed139 = true;
-          }
-        }
-      }
-      if (changed139) ctx.putImageData(cd139, 0, 0);
-    } catch (e) { /* optional */ }
-  }
-  [face.leftFang, face.rightFang].forEach((fb1000_104) => {
-    if (!fb1000_104) return;
-    const fb104 = mapBox(fb1000_104, src);
-    const fx104 = clamp(Math.round(fb104.x), 0, W - 1), fy104 = clamp(Math.round(fb104.y), 0, H - 1);
-    const fw104 = clamp(Math.round(fb104.x + fb104.w) - fx104, 0, W - fx104), fh104 = clamp(Math.round(fb104.y + fb104.h) - fy104, 0, H - fy104);
-    if (fw104 <= 0 || fh104 <= 0) return;
-    const sd104 = src.canvas.getContext("2d").getImageData(fx104, fy104, fw104, fh104).data;
-    const cd104 = ctx.getImageData(fx104, fy104, fw104, fh104);
-    const cdd104 = cd104.data; let changed104 = false;
-    for (let yy104 = 0; yy104 < fh104; yy104++) for (let xx104 = 0; xx104 < fw104; xx104++) {
-      const ii104 = (yy104 * fw104 + xx104) * 4;
-      if (sd104[ii104 + 3] < 10) continue;
-      const sr104 = sd104[ii104], sg104 = sd104[ii104 + 1], sb104 = sd104[ii104 + 2];
-      const sLum104 = 0.299 * sr104 + 0.587 * sg104 + 0.114 * sb104;
-      if (sLum104 <= 105) continue;
-      const sSat104 = Math.max(sr104, sg104, sb104) - Math.min(sr104, sg104, sb104);
-      if (sSat104 >= 92 || (sr104 + sb104) / 2 < sg104 - 34) continue;
-      if (sg104 > sr104 + 6) continue;
-      const cLum104 = 0.299 * cdd104[ii104] + 0.587 * cdd104[ii104 + 1] + 0.114 * cdd104[ii104 + 2];
-      if (cLum104 >= 45) continue;
-      cdd104[ii104] = sr104; cdd104[ii104 + 1] = sg104; cdd104[ii104 + 2] = sb104; cdd104[ii104 + 3] = 255; changed104 = true;
-    }
-    if (changed104) ctx.putImageData(cd104, fx104, fy104);
-  });
+  // R193: кончик капится измеренным концом складки за клыком (ход от наружного края).
   try {
-    if (teethLineO === null) {
-      const cd116 = ctx.getImageData(0, 0, W, H);
-      const cdd116 = cd116.data; let changed116 = false;
-      for (let bx116 = bx0_100; bx116 <= bx1_100; bx116 += blkO) {
-        const tT116 = colT100[bx116], tB116 = colB100[bx116];
-        if (tT116 === undefined || tB116 === undefined) continue;
-        for (let yy116 = Math.round(tT116); yy116 < Math.round(tB116); yy116++) {
-          const tp116 = clamp((yy116 + 0.5 - tT116) / Math.max(1, tB116 - tT116), 0, 1);
-          const lumG116 = 0.299 * (info.top.r + (info.bottom.r - info.top.r) * tp116) + 0.587 * (info.top.g + (info.bottom.g - info.top.g) * tp116) + 0.114 * (info.top.b + (info.bottom.b - info.top.b) * tp116);
-          const gry116 = clamp(lumG116 * 0.5, 6, 26);
-          for (let xx116 = Math.max(0, Math.round(bx116)); xx116 < bx116 + blkO && xx116 < W; xx116++) {
-            const ii116 = (yy116 * W + xx116) * 4;
-            const cr116 = cdd116[ii116], cg116 = cdd116[ii116 + 1], cb116 = cdd116[ii116 + 2];
-            const cLum116 = 0.299 * cr116 + 0.587 * cg116 + 0.114 * cb116;
-            const cSat116 = Math.max(cr116, cg116, cb116) - Math.min(cr116, cg116, cb116);
-            const isCream116 = cLum116 > 165 && cSat116 < 80 && cr116 >= cg116 - 6;
-            if (!isCream116 && cg116 > cr116 + 6 && cg116 > cb116 + 10 && cLum116 > 95) {
-              cdd116[ii116] = gry116; cdd116[ii116 + 1] = gry116; cdd116[ii116 + 2] = gry116; cdd116[ii116 + 3] = 255; changed116 = true;
-            }
-          }
-        }
+    const sdTip193 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+    const thrTip193 = getLipThrC();
+    const tolTip193 = Math.max(4, Ux * 0.15), thTip193 = Math.max(5, Ux * 0.22);
+    const xLimTip193 = Math.round(dirL100 > 0 ? R100 : L100);
+    let xxTip193 = Math.round(outerExtO), lastTip193 = xxTip193, missTip193 = 0, prevTip193 = centerY100(xxTip193);
+    while (true) {
+      xxTip193 += dirL100;
+      if (dirL100 > 0 ? xxTip193 > xLimTip193 : xxTip193 < xLimTip193) break;
+      if (xxTip193 < 0 || xxTip193 >= W) break;
+      const yT193 = clamp(Math.round(prevTip193 - Ux * 0.35), 0, H - 1), yB193 = clamp(Math.round(prevTip193 + Ux * 0.35), 0, H - 1);
+      let segTip193 = null, distTip193 = 1e18, yyTip193 = yT193;
+      while (yyTip193 <= yB193) {
+        const iiTip193 = (yyTip193 * W + xxTip193) * 4;
+        if (sdTip193[iiTip193 + 3] >= 10 && 0.299 * sdTip193[iiTip193] + 0.587 * sdTip193[iiTip193 + 1] + 0.114 * sdTip193[iiTip193 + 2] < thrTip193) {
+          const saTip193 = yyTip193;
+          while (yyTip193 <= yB193 && sdTip193[(yyTip193 * W + xxTip193) * 4 + 3] >= 10 && (0.299 * sdTip193[(yyTip193 * W + xxTip193) * 4] + 0.587 * sdTip193[(yyTip193 * W + xxTip193) * 4 + 1] + 0.114 * sdTip193[(yyTip193 * W + xxTip193) * 4 + 2]) < thrTip193) yyTip193++;
+          const cyTip193 = (saTip193 + yyTip193 - 1) / 2, thSegTip193 = yyTip193 - saTip193;
+          if (thSegTip193 <= thTip193 && Math.abs(cyTip193 - prevTip193) < distTip193) { distTip193 = Math.abs(cyTip193 - prevTip193); segTip193 = cyTip193; }
+        } else yyTip193++;
       }
-      if (changed116) ctx.putImageData(cd116, 0, 0);
+      if (segTip193 !== null && distTip193 <= tolTip193) { lastTip193 = xxTip193; prevTip193 = segTip193; missTip193 = 0; }
+      else if (++missTip193 > 4) break;
+    }
+    const pastFangWalk193 = dirL100 > 0 ? lastTip193 > outerExtO : lastTip193 < outerExtO;
+    if (pastFangWalk193) {
+      const capTip193 = dirL100 > 0 ? Math.max(lastTip193, outerExtO + 2) : Math.min(lastTip193, outerExtO - 2);
+      if (dirL100 > 0 ? capTip193 < tipSmileX100 : capTip193 > tipSmileX100) {
+        tipSmileX100 = capTip193;
+        if (dirL100 > 0) R100 = Math.max(capTip193, tipFar100 + 4); else L100 = Math.min(capTip193, tipFar100 - 4);
+      }
     }
   } catch (e) { /* optional */ }
-  restoreBgSpill();
+  // R206: без линии зубов при pastFang и валидном боксе клыка линза натягивается
+  // по той же линии, что клин закрытой улыбки (кончик = край клыка + 0.30Ux).
+  let centerY195M206 = null;
+  if (teethLineO === null && pastFangO && typeof outerExtO === "number") {
+    try {
+      const sdM206 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+      const thrM206 = getLipThrC();
+      const lumM206 = (xx, yy) => { const ii = (yy * W + xx) * 4; return sdM206[ii + 3] >= 10 ? 0.299 * sdM206[ii] + 0.587 * sdM206[ii + 1] + 0.114 * sdM206[ii + 2] : 1e9; };
+      const segNearM206 = (xx) => {
+        const y0M = clamp(Math.round(baseY100 - Ux * 0.35), 0, H - 1), y1M = clamp(Math.round(baseY100 + Ux * 0.60), y0M, H - 1);
+        let yyM = y0M, bestM = null, bestDM = 1e18;
+        while (yyM <= y1M) {
+          if (lumM206(xx, yyM) < thrM206) {
+            const yaM = yyM;
+            while (yyM <= y1M && lumM206(xx, yyM) < thrM206) yyM++;
+            const cyM = (yaM + yyM - 1) / 2, dM = Math.abs(cyM - baseY100);
+            if (dM < bestDM) { bestDM = dM; bestM = cyM; }
+          } else yyM++;
+        }
+        return (bestM !== null && bestDM <= Math.max(3, Ux * 0.35)) ? bestM : null;
+      };
+      const smCyM206 = (xx) => { let s = 0, n = 0; for (let d = -2; d <= 2; d++) { const v = segNearM206(xx + d); if (v !== null) { s += v; n++; } } return n ? s / n : null; };
+      const nearEndM206 = dirL100 > 0 ? innerRx : innerLx;
+      const farEndM206 = dirL100 > 0 ? innerLx : innerRx;
+      const smNearM206 = smCyM206(Math.round(nearEndM206));
+      const smFarM206 = smCyM206(Math.round(farEndM206));
+      const fangBoxM206 = dirL100 > 0 ? face.rightFang : face.leftFang;
+      let ivoryFracM206 = 0;
+      if (fangBoxM206) {
+        const fbM206 = mapBox(fangBoxM206, src);
+        if (fbM206 && fbM206.w >= 2 && fbM206.h >= 2) {
+          let totM = 0, ivM = 0;
+          for (let fyv = Math.max(0, Math.round(fbM206.y)); fyv < Math.min(H, fbM206.y + fbM206.h); fyv += 3)
+            for (let fxv = Math.max(0, Math.round(fbM206.x)); fxv < Math.min(W, fbM206.x + fbM206.w); fxv += 3) {
+              const iiv = (fyv * W + fxv) * 4;
+              if (sdM206[iiv + 3] < 10) continue;
+              totM++;
+              const frv = sdM206[iiv], fgv = sdM206[iiv + 1], fbv = sdM206[iiv + 2];
+              if (0.299 * frv + 0.587 * fgv + 0.114 * fbv > 150 && Math.max(frv, fgv, fbv) - Math.min(frv, fgv, fbv) < 100 && (frv + fbv) / 2 >= fgv - 30) ivM++;
+            }
+          ivoryFracM206 = totM ? ivM / totM : 0;
+        }
+      }
+      if (ivoryFracM206 >= 0.25) {
+        const dropM206 = (smNearM206 !== null && smFarM206 !== null) ? (smNearM206 - smFarM206) : 0;
+        const liftMaxM206 = clamp(dropM206 + Ux * 0.11, Ux * 0.16, Ux * 0.38);
+        const cyNearM206 = (smNearM206 !== null ? smNearM206 : baseY100) - liftMaxM206;
+        const fangWM206 = Math.abs(outerExtO - nearEndM206);
+        const extM206 = Math.max(2, fangWM206 + Ux * 0.30);
+        const tipXM206 = clamp(nearEndM206 + dirL100 * extM206, 0, W - 1);
+        tipSmileX100 = tipXM206;
+        if (dirL100 > 0) R100 = Math.max(tipXM206, tipFar100 + 4); else L100 = Math.min(tipXM206, tipFar100 - 4);
+        const anchM206 = anchSmile100, baseM206 = baseY100, nearM206 = nearEndM206, cyNM206 = cyNearM206, extFM206 = extM206, fangWM206b = fangWM206, dirM206 = dirL100, sstM206 = sst100, UxM206 = Ux;
+        centerY195M206 = (x) => {
+          const dM206 = (x - anchM206) * dirM206;
+          if (dM206 <= 0) return baseM206;
+          const dNearM206 = (x - nearM206) * dirM206;
+          if (dNearM206 <= 0) {
+            const spanNM206 = Math.max(4, Math.abs(nearM206 - anchM206));
+            const tNM206 = Math.pow(clamp(dM206 / spanNM206, 0, 1), 1.6);
+            return baseM206 - (baseM206 - cyNM206) * sstM206(tNM206);
+          }
+          const riseM206 = UxM206 * 0.04 * sstM206(dNearM206 / Math.max(1, extFM206)) + Math.max(0, dNearM206 - fangWM206b) * 0.5;
+          return cyNM206 - riseM206;
+        };
+      }
+    } catch (e) { /* optional */ }
+  }
+  // R194: капы высоты по кромкам зубов; при невалидных боксах клыков — span-режим.
+  let capTop100 = {}, capBot100 = {}, fangZone194 = null, lensSpan194 = false;
+  let capX0194 = 0, capX1194 = 0;
+  if (teethLineO !== null) {
+    try {
+      const sdCap194 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+      const ivory194 = (xx, yy) => strictIvoryAt(sdCap194, W, H, xx, yy);
+      capX0194 = clamp(Math.floor(Math.min(L100, R100)), 0, W - 1);
+      capX1194 = clamp(Math.ceil(Math.max(L100, R100)), capX0194, W - 1);
+      const capBand194 = Math.max(8, Ux * 0.35);
+      const fangBoxIvory194 = (fb194) => {
+        if (!fb194) return 0;
+        const fm194 = mapBox(fb194, src);
+        if (!fm194 || fm194.w < 2 || fm194.h < 2) return 0;
+        let tot194 = 0, iv194 = 0;
+        for (let fyv194 = Math.max(0, Math.round(fm194.y)); fyv194 < Math.min(H, fm194.y + fm194.h); fyv194 += 3)
+          for (let fxv194 = Math.max(0, Math.round(fm194.x)); fxv194 < Math.min(W, fm194.x + fm194.w); fxv194 += 3) {
+            const iiv194 = (fyv194 * W + fxv194) * 4;
+            if (sdCap194[iiv194 + 3] < 10) continue;
+            tot194++;
+            const frv194 = sdCap194[iiv194], fgv194 = sdCap194[iiv194 + 1], fbv194 = sdCap194[iiv194 + 2];
+            const flv194 = 0.299 * frv194 + 0.587 * fgv194 + 0.114 * fbv194;
+            if (flv194 > 150 && Math.max(frv194, fgv194, fbv194) - Math.min(frv194, fgv194, fbv194) < 100 && (frv194 + fbv194) / 2 >= fgv194 - 30) iv194++;
+          }
+        return tot194 ? iv194 / tot194 : 0;
+      };
+      if (fangBoxIvory194(face.leftFang) < 0.25 || fangBoxIvory194(face.rightFang) < 0.25) {
+        const hasIv194 = {};
+        for (let hx194 = capX0194; hx194 <= capX1194; hx194++) {
+          for (let hy194 = Math.max(0, Math.round(baseY100 - 8)); hy194 <= Math.min(H - 1, Math.round(baseY100 + 14)); hy194++) if (ivory194(hx194, hy194)) { hasIv194[hx194] = 1; break; }
+        }
+        let cSpan194 = clamp(Math.round(cC100), capX0194, capX1194);
+        if (!hasIv194[cSpan194]) {
+          let bdSpan194 = 1e18, bcSpan194 = -1;
+          for (let nx194 = capX0194; nx194 <= capX1194; nx194++) if (hasIv194[nx194] && Math.abs(nx194 - cSpan194) < bdSpan194) { bdSpan194 = Math.abs(nx194 - cSpan194); bcSpan194 = nx194; }
+          cSpan194 = bcSpan194;
+        }
+        if (cSpan194 >= 0) {
+          let spanL194 = cSpan194, gapSL194 = 0;
+          for (let lx194 = cSpan194 - 1; lx194 >= capX0194; lx194--) { if (hasIv194[lx194]) { spanL194 = lx194; gapSL194 = 0; } else if (++gapSL194 > 3) break; }
+          let spanR194 = cSpan194; gapSL194 = 0;
+          for (let rx194b = cSpan194 + 1; rx194b <= capX1194; rx194b++) { if (hasIv194[rx194b]) { spanR194 = rx194b; gapSL194 = 0; } else if (++gapSL194 > 3) break; }
+          if (spanR194 - spanL194 >= 20) {
+            lensSpan194 = true;
+            L100 = Math.max(L100, spanL194 - 2);
+            R100 = Math.min(R100, spanR194 + 8);
+            const spanW194 = spanR194 - spanL194;
+            fangZone194 = { l0: spanL194, l1: Math.round(spanL194 + spanW194 * 0.35), r0: Math.round(spanR194 - spanW194 * 0.35), r1: spanR194 };
+          }
+        }
+      }
+      for (let cx194 = capX0194; cx194 <= capX1194; cx194++) {
+        let topY194 = -1, gap194 = 0;
+        for (let cy194 = Math.floor(baseY100) - 1; cy194 >= Math.max(0, Math.round(baseY100 - capBand194)); cy194--) {
+          if (ivory194(cx194, cy194)) { topY194 = cy194; gap194 = 0; } else if (topY194 >= 0 && ++gap194 > 2) break;
+        }
+        let botY194 = -1; gap194 = 0;
+        for (let cy194b = Math.ceil(baseY100) + 1; cy194b <= Math.min(H - 1, Math.round(baseY100 + capBand194)); cy194b++) {
+          if (ivory194(cx194, cy194b)) { botY194 = cy194b; gap194 = 0; } else if (botY194 >= 0 && ++gap194 > 2) break;
+        }
+        if (topY194 >= 0 && baseY100 - topY194 <= capBand194) capTop100[cx194] = baseY100 - topY194;
+        if (botY194 >= 0 && botY194 - baseY100 <= capBand194) capBot100[cx194] = botY194 - baseY100;
+      }
+      const fillCaps194 = (caps194) => {
+        const out194 = {};
+        for (let fx194b = capX0194; fx194b <= capX1194; fx194b++) {
+          if (caps194[fx194b] === undefined) {
+            let found194 = null;
+            for (let dd194 = 1; dd194 <= 8 && found194 === null; dd194++) {
+              if (caps194[fx194b - dd194] !== undefined) found194 = caps194[fx194b - dd194];
+              else if (caps194[fx194b + dd194] !== undefined) found194 = caps194[fx194b + dd194];
+            }
+            if (found194 !== null) out194[fx194b] = found194;
+          } else out194[fx194b] = caps194[fx194b];
+        }
+        const sm194 = {};
+        for (let sx194 = capX0194; sx194 <= capX1194; sx194++) {
+          if (out194[sx194] === undefined) continue;
+          const vals194 = [];
+          for (let mx194 = sx194 - 3; mx194 <= sx194 + 3; mx194++) if (out194[mx194] !== undefined) vals194.push(out194[mx194]);
+          vals194.sort((a194, b194) => a194 - b194);
+          sm194[sx194] = vals194[Math.floor(vals194.length / 2)];
+        }
+        return sm194;
+      };
+      capTop100 = fillCaps194(capTop100);
+      capBot100 = fillCaps194(capBot100);
+    } catch (eCap194) { capTop100 = {}; capBot100 = {}; fangZone194 = null; lensSpan194 = false; }
+  }
+  // R209/214: концы линзы с зубами клампятся к измеренной полосе зубов+клыков;
+  // кромка подрезается по впадине (>=4 пустых столбцов у кромки).
+  const teethLens209 = (teethLineO !== null);
+  if (teethLens209) {
+    try {
+      const sd209 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+      const ivory209 = (xx, yy) => strictIvoryAt(sd209, W, H, xx, yy);
+      const lo209 = clamp(Math.floor(Math.min(L100, R100)) - 10, 0, W - 1), hi209 = clamp(Math.ceil(Math.max(L100, R100)) + 10, lo209, W - 1);
+      const cnt209 = (xx) => { let c209 = 0; for (let yy209 = clamp(Math.round(baseY100 - 8), 0, H - 1); yy209 <= clamp(Math.round(baseY100 + 14), 0, H - 1); yy209++) if (ivory209(xx, yy209)) c209++; return c209; };
+      let cen209 = clamp(Math.round(cC100), lo209, hi209);
+      if (cnt209(cen209) < 5) { let bd209 = 1e18, bc209 = -1; for (let nx209 = lo209; nx209 <= hi209; nx209++) if (cnt209(nx209) >= 5 && Math.abs(nx209 - cen209) < bd209) { bd209 = Math.abs(nx209 - cen209); bc209 = nx209; } if (bc209 >= 0) cen209 = bc209; }
+      if (cnt209(cen209) >= 5) {
+        const maxGap209 = clamp(Math.round(Ux * 0.18), 8, 16);
+        let spanL209 = cen209, gapL209 = 0;
+        for (let lx209 = cen209 - 1; lx209 >= lo209; lx209--) { if (cnt209(lx209) >= 5) { spanL209 = lx209; gapL209 = 0; } else if (++gapL209 > maxGap209) break; }
+        let spanR209 = cen209, gapR209 = 0;
+        for (let rx209 = cen209 + 1; rx209 <= hi209; rx209++) { if (cnt209(rx209) >= 5) { spanR209 = rx209; gapR209 = 0; } else if (++gapR209 > maxGap209) break; }
+        if (spanR209 - spanL209 >= 20) {
+          const trimEnd209 = (endX209, dirT209) => {
+            let gapRun209 = 0;
+            for (let k209 = 0; k209 <= 12; k209++) {
+              const tx209 = endX209 + dirT209 * k209;
+              if (tx209 < lo209 || tx209 > hi209) break;
+              if (cnt209(tx209) < 5) {
+                if (++gapRun209 >= 4) {
+                  let nx209 = tx209 + dirT209;
+                  while (nx209 >= lo209 && nx209 <= hi209 && cnt209(nx209) < 5) nx209 += dirT209;
+                  if (nx209 < lo209 || nx209 > hi209 || Math.abs(nx209 - endX209) > 16) return endX209;
+                  if (cnt209(nx209 + dirT209) < 5 || cnt209(nx209 + dirT209 * 2) < 5) return endX209;
+                  return nx209;
+                }
+              } else gapRun209 = 0;
+            }
+            return endX209;
+          };
+          spanL209 = trimEnd209(spanL209, 1);
+          spanR209 = trimEnd209(spanR209, -1);
+        }
+        if (spanR209 - spanL209 >= 20) { L100 = Math.max(L100, spanL209 + 2); R100 = Math.min(R100, spanR209 - 2); }
+      }
+    } catch (e209) { /* optional */ }
+  }
+  // R195: один чистый эллипсоид на весь рот, попиксельно, поверх исходника.
+  const cxE195 = (L100 + R100) / 2;
+  const rxE195 = Math.max(4, (R100 - L100) / 2 - (R100 - L100) * 0.05);
+  const ryE195 = Math.max(1.2, rxE195 * (0.17 + 0.30 * amount * amount) * 0.70);
+  const topKE195 = 0.70, botKE195 = 1.30;
+  const x0E195 = clamp(Math.floor(cxE195 - rxE195), 0, W - 1);
+  const x1E195 = clamp(Math.ceil(cxE195 + rxE195) - 1, x0E195, W - 1);
+  for (let xE195 = x0E195; xE195 <= x1E195; xE195++) {
+    const uE195 = (xE195 + 0.5 - cxE195) / rxE195;
+    if (Math.abs(uE195) >= 1) continue;
+    const profE195 = Math.sqrt(1 - uE195 * uE195);
+    const hTE195 = ryE195 * profE195 * topKE195;
+    const hBE195 = ryE195 * profE195 * botKE195;
+    let cyE195 = centerY195M206 ? centerY195M206(xE195) : baseY100;
+    if (teethLens209 && animSmileO) {
+      const dir209 = (bendSmileO === "left") ? -1 : 1;
+      const end209 = dir209 > 0 ? cxE195 + rxE195 : cxE195 - rxE195;
+      const t209 = clamp(((xE195 - cxE195) * dir209) / Math.max(4, Math.abs(end209 - cxE195)), 0, 1);
+      const lift209 = Math.min(Ux * 0.26, rxE195 * 0.30);
+      cyE195 = baseY100 - lift209 * (t209 * t209 * (3 - 2 * t209));
+    }
+    let yTE195 = cyE195 - hTE195, yBE195 = cyE195 + hBE195;
+    if (teethLens209) {
+      const ct209 = capTop100[xE195], cb209 = capBot100[xE195];
+      if (ct209 !== undefined) yTE195 = Math.max(yTE195, cyE195 - ct209);
+      if (cb209 !== undefined) yBE195 = Math.min(yBE195, cyE195 + cb209 + amount * clamp(Ux * 0.10, 3, 9));
+    }
+    if (yBE195 - yTE195 < 1) continue;
+    const yy0E195 = clamp(Math.ceil(yTE195 - 0.5), 0, H - 1);
+    const yy1E195 = clamp(Math.floor(yBE195 - 0.5), yy0E195, H - 1);
+    for (let yyE195 = yy0E195; yyE195 <= yy1E195; yyE195++) {
+      const tpE195 = clamp((yyE195 + 0.5 - yTE195) / Math.max(1, yBE195 - yTE195), 0, 1);
+      const lumE195 = 0.299 * (info.top.r + (info.bottom.r - info.top.r) * tpE195) + 0.587 * (info.top.g + (info.bottom.g - info.top.g) * tpE195) + 0.114 * (info.top.b + (info.bottom.b - info.top.b) * tpE195);
+      const gryE195 = clamp(lumE195 * 0.5, 6, 26);
+      ctx.fillStyle = rgbStr({ r: gryE195, g: gryE195, b: gryE195 });
+      ctx.fillRect(xE195, yyE195, 1, 1);
+    }
+  }
+  // R204/205: тела клыков поверх эллипсоида (span-режим или по боксам).
+  const pasteComps = (comps, sd) => {
+    if (!comps) return;
+    const cd = ctx.getImageData(0, 0, W, H), cdd = cd.data; let ch = false;
+    const pastePx = (x, y) => {
+      if (x < 0 || y < 0 || x >= W || y >= H) return;
+      const ii = (y * W + x) * 4;
+      if (sd[ii + 3] < 10) return;
+      if (cdd[ii] !== sd[ii] || cdd[ii + 1] !== sd[ii + 1] || cdd[ii + 2] !== sd[ii + 2]) {
+        cdd[ii] = sd[ii]; cdd[ii + 1] = sd[ii + 1]; cdd[ii + 2] = sd[ii + 2]; cdd[ii + 3] = 255; ch = true;
+      }
+    };
+    pasteFangComps204(pastePx, sd, W, H, comps);
+    if (ch) ctx.putImageData(cd, 0, 0);
+  };
+  if (lensSpan194 && fangZone194) {
+    try {
+      const sdLens204 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+      const ivoryLens204 = (xx, yy) => strictIvoryAt(sdLens204, W, H, xx, yy);
+      const spanLens204 = measureSpan204(sdLens204, W, H, ivoryLens204, baseY100, Math.round(cxE195), capX0194, capX1194) || [fangZone194.l0, fangZone194.r1];
+      const compsLens204 = measureFangBodies204(sdLens204, W, H, ivoryLens204, spanLens204[0], spanLens204[1], baseY100, Math.round(cxE195));
+      pasteComps(compsLens204, sdLens204);
+    } catch (eLens204) { /* optional */ }
+  } else {
+    try {
+      const sdLens205 = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
+      const ivoryLens205 = (xx, yy) => strictIvoryAt(sdLens205, W, H, xx, yy);
+      const compsLens205 = measureFangBodiesByBox205(sdLens205, W, H, ivoryLens205, face, src);
+      pasteComps(compsLens205, sdLens205);
+    } catch (eLens205) { /* optional */ }
+  }
 }

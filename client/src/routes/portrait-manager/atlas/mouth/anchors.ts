@@ -1,8 +1,11 @@
 // Якоря рта/клыков: уточнение линии губ, боксов клыков, перенос пикселей клыка.
+// Порт движка v241: R205 (lipEst), R188 (якорь выше бокса), R211в (просвет клыков),
+// R196/203/204/205/208/214 (замеры полосы зубов и тел клыков).
 // @ts-nocheck
 import { clamp } from "../core/num";
 import { mapBox } from "../core/canvas";
-import { sampleDarkColor, parseColorToRgb } from "../core/color";
+import { sampleDarkColor } from "../core/color";
+
 export function mouthInteriorColors(src, face) {
   const mb = mapBox(face.mouth, src);
   const mbExp = { x: mb.x, y: Math.max(0, Math.round(mb.y - mb.h * 0.4)), w: mb.w, h: Math.max(2, Math.round(mb.h * 3)) };
@@ -18,6 +21,7 @@ export function mouthInteriorColors(src, face) {
   const mid = { r: Math.round((top.r + bottom.r) / 2), g: Math.round((top.g + bottom.g) / 2), b: Math.round((top.b + bottom.b) / 2) };
   return { top, bottom, mid, darkMode: true };
 }
+
 export function fangCoreAt(i, data) {
   const r = data[i], g = data[i + 1], b = data[i + 2];
   if (data[i + 3] < 10) return false;
@@ -25,6 +29,7 @@ export function fangCoreAt(i, data) {
   const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
   return lum > 118 && (mx - mn) < 70 && b >= g * 0.6 && r >= g - 10;
 }
+
 export function refineFangBox(src, fb1000, mouth1000, isLeft) {
   try {
     const mb = mapBox(mouth1000, src);
@@ -104,6 +109,7 @@ export function refineFangBox(src, fb1000, mouth1000, isLeft) {
     };
   } catch (e) { return fb1000 || null; }
 }
+
 export function pasteFangPixels(canvas, src, face, dyPx, dilatePasses?) {
   const ctx = canvas.getContext("2d");
   const srcCtx = src.canvas.getContext("2d");
@@ -182,6 +188,7 @@ export function pasteFangPixels(canvas, src, face, dyPx, dilatePasses?) {
     ctx.putImageData(ddata, fb.x, destY);
   });
 }
+
 export function refineMouthLine1000(src, face) {
   try {
     const m = face.mouth; if (!m || !m.w || !m.h) return null;
@@ -206,6 +213,7 @@ export function refineMouthLine1000(src, face) {
         y0 = clamp(Math.round(fangRefY - fWinHalf), 0, SH - 1);
         y1 = clamp(Math.round(fangRefY + fWinHalf * 0.9), y0 + 1, SH);
         fangHFrameR = (face.leftFang.h + face.rightFang.h) * 0.5 / 1000 * SH;
+        // R205/121: оценка линии губ = основания клыков − 0.35 высоты клыка.
         const lipEstYR = fangRefY - fangHFrameR * 0.35;
         if (lipEstYR < y0) {
           const nsBandTopYR = (m.y - m.h * 2.2) / 1000 * SH;
@@ -227,6 +235,10 @@ export function refineMouthLine1000(src, face) {
         y1 = clamp(Math.round(fangRefY + fWin1 * 0.9), y0 + 1, SH);
         fangHFrameR = fOne.h / 1000 * SH;
       }
+    }
+    // R188: без клыков окно достаёт ВЫШЕ бокса (линия может лежать над боксом).
+    if (fangRefY === null && !face.leftFang && !face.rightFang) {
+      y0 = clamp(Math.round((m.y - m.h * 1.2) / 1000 * SH), 0, SH - 1);
     }
     const w = x1 - x0, h = y1 - y0; if (w < 8 || h < 3) return null;
     const sctxR = src.canvas.getContext("2d");
@@ -267,6 +279,36 @@ export function refineMouthLine1000(src, face) {
       if (rsR >= 0) flushR(lastR);
     }
     if (!bestR || bestR.len < 12) return null;
+    // R188: страж-подъём — тёмный прогон НАД верхней кромкой бокса через центр,
+    // сравнимый по длине и отделённый светлой кожей = настоящая линия губ.
+    if (fangRefY === null && !face.leftFang && !face.rightFang && face.mouthSmiling === false) {
+      const boxTopRowR188 = Math.round(m.y / 1000 * SH) - y0;
+      const cxColR188 = clamp(Math.round(cxR) - x0, 0, w - 1);
+      let bestAboveR188 = null;
+      for (let yyA188 = 0; yyA188 <= boxTopRowR188 - 3; yyA188++) {
+        let rsA188 = -1, lastA188 = -99, gapA188 = 0;
+        const flushA188 = (endA188) => {
+          if (rsA188 < 0) return;
+          const LA188 = x0 + rsA188, RA188 = x0 + endA188;
+          if (LA188 > cxR || RA188 < cxR) return;
+          const lenA188 = endA188 - rsA188 + 1;
+          if (lenA188 < Math.max(12, bestR.len * 0.85)) return;
+          const scoreA188 = lenA188 - 0.8 * (boxTopRowR188 - yyA188);
+          if (!bestAboveR188 || scoreA188 > bestAboveR188.score) bestAboveR188 = { row: yyA188, L: LA188, R: RA188, len: lenA188, score: scoreA188 };
+        };
+        for (let xxA188 = 0; xxA188 < w; xxA188++) {
+          const iiA188 = (yyA188 * w + xxA188) * 4;
+          if (data[iiA188 + 3] >= 10 && lumAtR(xxA188, yyA188) < thrR) { if (rsA188 < 0) rsA188 = xxA188; lastA188 = xxA188; gapA188 = 0; }
+          else if (rsA188 >= 0 && ++gapA188 > 2) { flushA188(lastA188); rsA188 = -1; lastA188 = -99; gapA188 = 0; }
+        }
+        if (rsA188 >= 0) flushA188(lastA188);
+      }
+      if (bestAboveR188 && bestAboveR188.row < bestR.row - 2) {
+        let sepTotR188 = 0, sepDarkR188 = 0;
+        for (let yyS188 = bestAboveR188.row + 3; yyS188 <= bestR.row - 1; yyS188++) { sepTotR188++; const iiS188 = (yyS188 * w + cxColR188) * 4; if (data[iiS188 + 3] >= 10 && lumAtR(cxColR188, yyS188) < thrR) sepDarkR188++; }
+        if (sepTotR188 === 0 || sepDarkR188 / sepTotR188 < 0.4) bestR = bestAboveR188;
+      }
+    }
     const lineL = bestR.L, lineR = bestR.R, lineW = lineR - lineL + 1;
     const mW = m.w / 1000 * SW;
     let minLineW = mW * 0.3, maxLineW = mW * 2.4;
@@ -285,6 +327,7 @@ export function refineMouthLine1000(src, face) {
     return { innerL: (lineL + lineW * 0.22) / SW * 1000, innerR: (lineR - lineW * 0.22) / SW * 1000, top1000: lineTop1000 + lineH1000 * 0.5 };
   } catch (e) { return null; }
 }
+
 export function mouthAnchors1000(face) {
   const m = face.mouth;
   let innerL, innerR, top1000, hasFangBottom = false;
@@ -293,6 +336,9 @@ export function mouthAnchors1000(face) {
   let rFangA = fangOkA(face.rightFang) ? face.rightFang : null;
   if (lFangA && (lFangA.x + lFangA.w) < m.x - m.w * 0.2) lFangA = null;
   if (rFangA && rFangA.x > m.x + m.w * 1.2) rFangA = null;
+  // R211в: просвет между клыками < 0.6×refinedU → боксы недостоверны, якоря от refined.
+  if (lFangA && rFangA && face.mouthRefined && typeof face.mouthRefined.innerL === "number" &&
+    (rFangA.x - (lFangA.x + lFangA.w)) < (face.mouthRefined.innerR - face.mouthRefined.innerL) * 0.6) { lFangA = null; rFangA = null; }
   if (lFangA && rFangA) {
     innerL = lFangA.x + lFangA.w; innerR = rFangA.x;
     top1000 = Math.max(lFangA.y + lFangA.h, rFangA.y + rFangA.h);
@@ -309,4 +355,172 @@ export function mouthAnchors1000(face) {
   let U = innerR - innerL;
   if (!(U > 12)) { innerL = m.x + m.w * 0.22; innerR = m.x + m.w * 0.78; U = innerR - innerL; }
   return { innerL, innerR, U, top1000, hasFangBottom };
+}
+
+// ---------------------------------------------------------------------------
+// 🆕 Замеры полосы зубов и тел клыков (порт R196/203/204/205/208/214).
+// ---------------------------------------------------------------------------
+
+/** Строгая слоновая кость (R194): тёплая кожа носа/щёк не проходит. */
+export function strictIvoryAt(sd, W, H, x, y) {
+  if (x < 0 || y < 0 || x >= W || y >= H) return false;
+  const ii = (y * W + x) * 4;
+  if (sd[ii + 3] < 10) return false;
+  const r = sd[ii], g = sd[ii + 1], b = sd[ii + 2];
+  const l = 0.299 * r + 0.587 * g + 0.114 * b;
+  const s = Math.max(r, g, b) - Math.min(r, g, b);
+  return l > 175 && s < 85 && r >= g - 10 && !(g > r + 16 && g > b + 8);
+}
+
+/** Полоса зубов+клыков по столбцам (≥6 костных px в строках линии), разрыв ≤3. */
+export function measureSpan204(sd, W, H, ivory, baseY, center, limL, limR) {
+  const y0 = clamp(Math.round(baseY - 8), 0, H - 1), y1 = clamp(Math.round(baseY + 14), y0, H - 1);
+  const colCnt = (xx) => { let c = 0; for (let yy = y0; yy <= y1; yy++) if (ivory(xx, yy)) c++; return c; };
+  let cSpan = clamp(Math.round(center), limL, limR);
+  if (colCnt(cSpan) < 6) {
+    let bd = 1e18, bc = -1;
+    for (let nx = limL; nx <= limR; nx++) if (colCnt(nx) >= 6 && Math.abs(nx - cSpan) < bd) { bd = Math.abs(nx - cSpan); bc = nx; }
+    if (bc < 0) return null;
+    cSpan = bc;
+  }
+  let spanL = cSpan, gap = 0;
+  for (let lx = cSpan - 1; lx >= limL; lx--) { if (colCnt(lx) >= 6) { spanL = lx; gap = 0; } else if (++gap > 3) break; }
+  let spanR = cSpan; gap = 0;
+  for (let rx = cSpan + 1; rx <= limR; rx++) { if (colCnt(rx) >= 6) { spanR = rx; gap = 0; } else if (++gap > 3) break; }
+  return spanR - spanL >= 20 ? [spanL, spanR] : null;
+}
+
+/** Тела клыков = компоненты строгой кости от сидов ВЫШЕ/НИЖЕ полосы зубов. */
+export function measureFangBodies204(sd, W, H, ivory, spanL, spanR, baseY, center) {
+  const spanW = spanR - spanL;
+  if (spanW < 20) return null;
+  let topC = -1, gapC = 0;
+  for (let yy = Math.floor(baseY) - 1; yy >= Math.max(0, Math.round(baseY - spanW * 0.45)); yy--) { if (ivory(center, yy)) { topC = yy; gapC = 0; } else if (topC >= 0 && ++gapC > 2) break; }
+  let botC = -1; gapC = 0;
+  for (let yy = Math.ceil(baseY) + 1; yy <= Math.min(H - 1, Math.round(baseY + spanW * 0.45)); yy++) { if (ivory(center, yy)) { botC = yy; gapC = 0; } else if (botC >= 0 && ++gapC > 2) break; }
+  // R214: пустая центральная колонка → кромка по соседним (медиана ±max(3,0.06span)).
+  if (topC < 0 || botC < 0) {
+    const scanEdge = (dir, cx) => {
+      if (cx < 0 || cx >= W) return -1;
+      let edge = -1, gapE = 0;
+      if (dir < 0) { for (let yy = Math.floor(baseY) - 1; yy >= Math.max(0, Math.round(baseY - spanW * 0.45)); yy--) { if (ivory(cx, yy)) { edge = yy; gapE = 0; } else if (edge >= 0 && ++gapE > 2) break; } }
+      else { for (let yy = Math.ceil(baseY) + 1; yy <= Math.min(H - 1, Math.round(baseY + spanW * 0.45)); yy++) { if (ivory(cx, yy)) { edge = yy; gapE = 0; } else if (edge >= 0 && ++gapE > 2) break; } }
+      return edge;
+    };
+    const medEdge = (dir) => {
+      const found = [], rad = Math.max(3, Math.round(spanW * 0.06));
+      for (let off = -rad; off <= rad; off++) { const e = scanEdge(dir, center + off); if (e >= 0) found.push(e); }
+      if (!found.length) return -1;
+      found.sort((a, b) => a - b);
+      return found[Math.floor(found.length / 2)];
+    };
+    if (topC < 0) topC = medEdge(-1);
+    if (botC < 0) botC = medEdge(1);
+  }
+  if (topC < 0 || botC < 0) return null;
+  const bandTop = topC, bandBot = botC;
+  const wx0 = clamp(spanL - 4, 0, W - 1), wx1 = clamp(spanR + 4, wx0 + 1, W);
+  const wy0 = clamp(Math.round(baseY - spanW * 0.45), 0, H - 1), wy1 = clamp(Math.round(baseY + spanW * 0.45), wy0 + 1, H);
+  const zoneL1 = Math.round(spanL + spanW * 0.35), zoneR0 = Math.round(spanR - spanW * 0.35);
+  const outerL1 = Math.round(spanL + spanW * 0.40), outerR0 = Math.round(spanR - spanW * 0.40);
+  const side = (z0, z1, seedMode) => {
+    const seen = new Uint8Array(W * H), kept = [];
+    for (let sy = wy0; sy <= wy1; sy++) for (let sx = z0; sx <= z1; sx++) {
+      if (sx < wx0 || sx >= wx1 || seen[sy * W + sx]) continue;
+      const isSeed = ivory(sx, sy) && (seedMode === "above" ? sy <= bandTop - 5 : sy >= bandBot + 5);
+      if (!isSeed) continue;
+      const stack = [[sx, sy]]; seen[sy * W + sx] = 1;
+      const pts = []; let bandN = 0, bandOuter = 0;
+      while (stack.length) {
+        const pp = stack.pop(); pts.push(pp);
+        if (pp[1] >= bandTop - 2 && pp[1] <= bandBot + 2) { bandN++; if (pp[0] <= outerL1 || pp[0] >= outerR0) bandOuter++; }
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nnx = pp[0] + dx, nny = pp[1] + dy;
+          if (nnx < wx0 || nnx >= wx1 || nny < wy0 || nny > wy1) continue;
+          const nidx = nny * W + nnx; if (seen[nidx]) continue; seen[nidx] = 1;
+          if (ivory(nnx, nny)) stack.push([nnx, nny]);
+        }
+      }
+      if (pts.length >= 40 && bandN >= 10 && bandOuter / Math.max(1, bandN) >= 0.8) kept.push(...pts);
+    }
+    return kept.length ? kept : null;
+  };
+  const compL = side(spanL, zoneL1, "above") || side(spanL, zoneL1, "below");
+  const compR = side(zoneR0, spanR, "above") || side(zoneR0, spanR, "below");
+  return (compL || compR) ? { L: compL, R: compR } : null;
+}
+
+/** R205: тела клыков компонентами от ВАЛИДНЫХ боксов детектора (доля кости ≥0.25). */
+export function measureFangBodiesByBox205(sd, W, H, ivory, face, src) {
+  if (!face || !face.leftFang || !face.rightFang) return null;
+  const bL = mapBox(face.leftFang, src), bR = mapBox(face.rightFang, src);
+  if (!bL || !bR || bL.w < 2 || bR.w < 2) return null;
+  const ivoryFrac = (bb) => {
+    let tot = 0, iv = 0;
+    for (let fy = Math.max(0, Math.round(bb.y)); fy < Math.min(H, bb.y + bb.h); fy += 3)
+      for (let fx = Math.max(0, Math.round(bb.x)); fx < Math.min(W, bb.x + bb.w); fx += 3) {
+        const ii = (fy * W + fx) * 4; if (sd[ii + 3] < 10) continue;
+        tot++;
+        const r = sd[ii], g = sd[ii + 1], b = sd[ii + 2];
+        const l = 0.299 * r + 0.587 * g + 0.114 * b;
+        if (l > 150 && Math.max(r, g, b) - Math.min(r, g, b) < 100 && (r + b) / 2 >= g - 30) iv++;
+      }
+    return tot ? iv / tot : 0;
+  };
+  if (ivoryFrac(bL) < 0.25 && ivoryFrac(bR) < 0.25) return null;
+  const wx0 = clamp(Math.floor(Math.min(bL.x, bR.x)) - 24, 0, W - 1), wx1 = clamp(Math.ceil(Math.max(bL.x + bL.w, bR.x + bR.w)) + 24, wx0 + 1, W);
+  const wy0 = clamp(Math.floor(Math.min(bL.y, bR.y)) - 24, 0, H - 1), wy1 = clamp(Math.ceil(Math.max(bL.y + bL.h, bR.y + bR.h)) + 24, wy0 + 1, H);
+  const seen = new Uint8Array(W * H), out = { L: null, R: null };
+  const sideBox = (bb, key) => {
+    if (ivoryFrac(bb) < 0.25) return;
+    const ex0 = bb.x - bb.w * 0.3, ex1 = bb.x + bb.w * 1.3, ey0 = bb.y - bb.h * 0.3, ey1 = bb.y + bb.h * 1.3;
+    const stack = [], pts = [];
+    for (let sy = Math.max(wy0, Math.floor(ey0)); sy <= Math.min(wy1 - 1, Math.ceil(ey1)); sy++)
+      for (let sx = Math.max(wx0, Math.floor(ex0)); sx <= Math.min(wx1 - 1, Math.ceil(ex1)); sx++) {
+        const sidx = sy * W + sx;
+        if (!seen[sidx] && ivory(sx, sy)) { seen[sidx] = 1; stack.push([sx, sy]); }
+      }
+    while (stack.length) {
+      const pp = stack.pop(); pts.push(pp);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nnx = pp[0] + dx, nny = pp[1] + dy;
+        if (nnx < wx0 || nnx >= wx1 || nny < wy0 || nny > wy1) continue;
+        const nidx = nny * W + nnx; if (seen[nidx]) continue; seen[nidx] = 1;
+        if (ivory(nnx, nny)) stack.push([nnx, nny]);
+      }
+    }
+    if (pts.length < 40) return;
+    let sxS = 0, syS = 0, inB = 0;
+    pts.forEach((pp) => { sxS += pp[0]; syS += pp[1]; if (pp[0] >= ex0 && pp[0] <= ex1 && pp[1] >= ey0 && pp[1] <= ey1) inB++; });
+    const cenX = sxS / pts.length, cenY = syS / pts.length;
+    if (inB >= Math.max(25, pts.length * 0.3) && cenX >= ex0 && cenX <= ex1 && cenY >= ey0 && cenY <= ey1) out[key] = pts;
+  };
+  sideBox(bL, "L"); sideBox(bR, "R");
+  return (out.L || out.R) ? out : null;
+}
+
+/** Переклейка тел клыков поверх краски: компоненты + кремовая кромка. */
+export function pasteFangComps204(pastePx, sd, W, H, comps) {
+  if (!comps) return;
+  const core = (ii) => {
+    const r = sd[ii], g = sd[ii + 1], b = sd[ii + 2];
+    const l = 0.299 * r + 0.587 * g + 0.114 * b;
+    const s = Math.max(r, g, b) - Math.min(r, g, b);
+    return l > 105 && s < 75 && (r + b) / 2 >= g - 20;
+  };
+  [comps.L, comps.R].forEach((compPts) => {
+    if (!compPts) return;
+    const inComp = {};
+    compPts.forEach((pp) => { inComp[pp[0] + "," + pp[1]] = 1; pastePx(pp[0], pp[1]); });
+    compPts.forEach((pp) => {
+      const nb = [[pp[0] + 1, pp[1]], [pp[0] - 1, pp[1]], [pp[0], pp[1] + 1], [pp[0], pp[1] - 1]];
+      nb.forEach((qq) => {
+        if (inComp[qq[0] + "," + qq[1]]) return;
+        if (qq[0] < 0 || qq[1] < 0 || qq[0] >= W || qq[1] >= H) return;
+        if (core((qq[1] * W + qq[0]) * 4)) pastePx(qq[0], qq[1]);
+      });
+    });
+  });
 }

@@ -1,7 +1,11 @@
 // Сторона улыбки у повёрнутого лица (null = фронтальное, оба уголка).
+// Порт движка v241: R184 (симметрия силуэта глушит ТОЛЬКО носовой сигнал,
+// запасные сигналы считаются), R186 (знак по клыкам инвертирован),
+// R184 (facing-фоллбэк), пороги глаз 0.80/0.88.
 // @ts-nocheck
 import { clamp } from "./core/num";
 import { refineEyeBox } from "./eyes/refine";
+
 export function smileSideForFace(src, face) {
   try {
     const le = face.leftEye, re = face.rightEye, m = face.mouth;
@@ -17,10 +21,8 @@ export function smileSideForFace(src, face) {
     const seen = new Uint8Array(w * h);
     let best = null;
     for (let si = 0; si < w * h; si++) {
-      if (seen[si]) continue;
-      seen[si] = 1;
-      const sidx = si * 4;
-      if (data[sidx + 3] < 10) continue;
+      if (seen[si]) continue; seen[si] = 1;
+      const sidx = si * 4; if (data[sidx + 3] < 10) continue;
       if (0.299 * data[sidx] + 0.587 * data[sidx + 1] + 0.114 * data[sidx + 2] >= 110) continue;
       const stack = [si];
       let n = 0, minx = w, maxx = -1, miny = h, maxy = -1;
@@ -34,8 +36,7 @@ export function smileSideForFace(src, face) {
           const nx = px + ddx, ny = py + ddy;
           if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
           const ni = ny * w + nx;
-          if (seen[ni]) continue;
-          seen[ni] = 1;
+          if (seen[ni]) continue; seen[ni] = 1;
           const nidx = ni * 4;
           if (data[nidx + 3] >= 10 && 0.299 * data[nidx] + 0.587 * data[nidx + 1] + 0.114 * data[nidx + 2] < 110) stack.push(ni);
         }
@@ -56,6 +57,9 @@ export function smileSideForFace(src, face) {
       const off = best.cx / W * 1000 - mouthC;
       noseSide = Math.abs(off) >= refW * 0.18 ? (off < 0 ? "right" : "left") : null;
     }
+    // Сигнал по запасу до силуэта на строке рта. R184: симметрия силуэта
+    // глушит только носовой сигнал (silSymmetric185), запасные сигналы ниже живут.
+    let silSymmetric185 = false;
     try {
       const runLp = face.mouthRefined ? face.mouthRefined.innerL / 1000 * W : (m.x + m.w * 0.24) / 1000 * W;
       const runRp = face.mouthRefined ? face.mouthRefined.innerR / 1000 * W : (m.x + m.w * 0.76) / 1000 * W;
@@ -77,9 +81,10 @@ export function smileSideForFace(src, face) {
       if (silRP - silLP > runLenP + 30 && silRP - silLP <= Math.max(runLenP * 6, W * 0.55)) {
         if (roomRP >= roomLP * 1.7 + runLenP * 0.35) return "right";
         if (roomLP >= roomRP * 1.7 + runLenP * 0.35) return "left";
-        return null;
+        silSymmetric185 = true;
       }
     } catch (e) { /* next signal */ }
+    // Запасной сигнал: дальний глаз меньше ближнего (уточнённые боксы).
     try {
       const ebL3 = refineEyeBox(src, le), ebR3 = refineEyeBox(src, re);
       if (ebL3 && ebR3 && ebL3 !== le && ebR3 !== re && ebL3.w > 3 && ebR3.w > 3) {
@@ -90,6 +95,7 @@ export function smileSideForFace(src, face) {
         if (!noseSide && ratioE < 0.88) return smallE;
       }
     } catch (e) { /* next signal */ }
+    // Контурный запасной сигнал: центр силуэта лица против центра рта.
     if (!noseSide) {
       try {
         let rowY3 = Math.round((face.mouthRefined ? face.mouthRefined.top1000 : m.y + m.h * 0.55) / 1000 * H) + Math.round(m.h / 1000 * H * 0.3);
@@ -123,6 +129,7 @@ export function smileSideForFace(src, face) {
         }
       } catch (e) { /* next signal */ }
     }
+    // Сдвиг середины глаз относительно центра рта.
     if (!noseSide) {
       try {
         const eyeMidF = (le.x + le.w / 2 + re.x + re.w / 2) / 2;
@@ -130,6 +137,21 @@ export function smileSideForFace(src, face) {
         if (Math.abs(shiftF) >= Math.max(26, refW * 0.20)) return shiftF > 0 ? "right" : "left";
       } catch (e) { /* frontal */ }
     }
-    return noseSide;
+    // R186: знак по клыкам инвертирован — дальний клык в профиль длиннее,
+    // широкая ближняя щека на стороне МЕНЬШЕГО клыка.
+    if (!noseSide) {
+      try {
+        if (face.leftFang && face.rightFang) {
+          const faL = face.leftFang.w * face.leftFang.h, faR = face.rightFang.w * face.rightFang.h;
+          if (faL > 0 && faR > 0 && Math.min(faL, faR) / Math.max(faL, faR) < 0.85) return faL < faR ? "left" : "right";
+        }
+      } catch (e) { /* frontal */ }
+    }
+    // R184: facing-фоллбэк детектора (масса волос сзади).
+    if (!noseSide) {
+      if (face.facing === "right") return "left";
+      if (face.facing === "left") return "right";
+    }
+    return silSymmetric185 ? null : noseSide;
   } catch (e) { return null; }
 }

@@ -1,8 +1,11 @@
 // Обёртки анализа: кэш детекта на картинку + санитайз боксов/палитры.
+// 🆕 detectMirrorForImage пробрасывает rulesV (штамп версии правил facing).
 // @ts-nocheck
-import { detect as offlineDetect } from "./offline-face";
+import { detect as offlineDetect, MIRROR_RULES_V } from "./offline-face";
 import { sanitizeBox, validHex } from "../core/num";
+
 let cache = { img: null, face: null };
+
 export function offlineDetectClean(img) {
   if (!img) return null;
   if (cache.img !== img) {
@@ -14,19 +17,28 @@ export function offlineDetectClean(img) {
   }
   return cache.face ? JSON.parse(JSON.stringify(cache.face)) : null;
 }
+
 export async function detectMirrorForImage(img) {
   if (!img) return null;
   await new Promise((r) => setTimeout(r, 30));
   const f = offlineDetectClean(img);
   if (!f || !f.facing || f.facing === "none") return null;
-  return { facing: f.facing, shouldMirror: f.facing === "right", confidence: f.facingConfidence || 0.5, method: "offline" };
+  return {
+    facing: f.facing,
+    shouldMirror: f.facing === "right",
+    confidence: f.facingConfidence || 0.5,
+    method: "offline",
+    rulesV: f.mirrorRulesV != null ? f.mirrorRulesV : MIRROR_RULES_V,
+  };
 }
+
 const EMPTY_FACE = () => ({
   description: "Офлайн-детектор не смог проанализировать картинку.",
   hasFace: false, leftEye: null, rightEye: null, mouth: null, mouthSmiling: false,
   leftFang: null, rightFang: null,
   palette: { skin: null, lash: null, mouthDark: null, lip: null, tooth: null }, animations: [],
 });
+
 export async function analyzeFaceAndPalette(img) {
   if (!img) return EMPTY_FACE();
   await new Promise((r) => setTimeout(r, 30));

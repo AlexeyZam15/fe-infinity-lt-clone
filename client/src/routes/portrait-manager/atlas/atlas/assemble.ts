@@ -1,54 +1,66 @@
 // ============================================================================
-// Сборка атласа 128×112.
-// • main = одношаговый даунскейл ИСХОДНИКА + снап к его палитре (чёткий);
-// • 🆕 ФОН КЕИТСЯ В ТОЧНЫЙ #80A080: атлас движок берёт как есть и делает
-//   прозрачным только точный COLORKEY — иначе вокруг лица виден прямоугольник.
-//   Маска/кайма считаются один раз по main и копируются во ВСЕ кадры, поэтому
-//   фон и патчи попиксельно согласованы (без мерцания и без ореолов);
-// • окна патчей подбираются по фактической перекраске, offsets = начало окна;
-// • мини-иконка кладётся и в (96,0), и в (96,16) — как в сборке движка.
+// Сборка атласа 128×112 — ПОРТ buildAtlas128 (orc-animator, Раунд 222 / ENGINE_V 243).
+//
+// Разметка референса:
+//   (0,0)        96×80  главный портрет = base
+//   (96,16)      32×32  мини-иконка: квадратный кроп по лицу (computeMiniCrop),
+//                       со сглаживанием; В (96,0) МИНИ БОЛЬШЕ НЕ КЛАДЁТСЯ
+//   (96,48)      32×16  глаза полузакрытые      → кроп по blinkingOffset
+//   (96,64)      32×16  глаза закрытые          → кроп по blinkingOffset
+//   (96,80)      32×16  рот по умолчанию (base) → кроп по smilingOffset
+//   (0/32/64,80) 32×16  улыбка open/half/closed → кроп по smilingOffset
+//   (0/32/64,96) 32×16  без улыбки open/half/base → кроп по smilingOffset
+//   (96,0) и (96,96) 32×16 — фон (точный COLORKEY)
+//
+// 🆕 ОФФСЕТЫ НЕ ХАРДКОД: computeAtlasOffsets подбирает окна 32×16 по маске
+// фактической перекраски кадров (максимум покрытия, тай-брейк по центроиду).
+// Патч вырезается ровно по окну оффсета → наложенный обратно в свою точку
+// ложится на main попиксельно. Фолбэк без перекраски: (24,24)/(24,40).
+//
+// ⚠️ ОФФСЕТЫ СЧИТАЮТСЯ ПО СЫРЫМ ПЕРЕКРАШЕННЫМ КАДРАМ (f), КАК В РЕФЕРЕНСЕ —
+// ДО кейинга и снапа к палитре. Снап к ≤256 цветам исходника схлопывает тонкую
+// перекраску век обратно в базовую кожу: маска глаз пустела → fallback (24,24),
+// а ротовое окно уезжало. Покрасочная обработка одинакова во всех кадрах,
+// поэтому обработанная перекраска ⊆ сырой и окно по сырой маске накрывает и
+// финальные пиксели атласа — «вариант == main + патч» остаётся попиксельным.
+//
+// Отличия от референса — только требования движка FE:
+//   • фон кеится в ТОЧНЫЙ COLORKEY #80A080 (иначе в игре прямоугольник);
+//   • анти-мыло/палитра (crisp) до сборки;
+//   • мини считается по уже закеенному 96×80 base — координаты в пространстве
+//     главного кадра.
 // ============================================================================
 // @ts-nocheck
 import { clamp } from "../core/num";
 import {
-  FRAME_W, FRAME_H,
-  frameCrop, toFrame, flattenFrame, nearestScale,
-  sourcePixels, frameFromSourceRect,
+  toFrame, flattenFrame,
   buildPaletteFromDrawable, buildSharedPalette, snapFrameToPalette,
 } from "./crisp";
 import {
   KEY_RGB, KEY_CSS,
   detectBackground, keyFrame, copyBackground, protectKeyEdges,
 } from "./key-background";
-import { buildChangedMask, bestPatchWindow, confineFrameToWindow, PATCH_W, PATCH_H } from "./patch-window";
+import { computeAtlasOffsets } from "./offsets";
 
 const KEYS = ["base", "eyesHalf", "eyesClosed", "talkSmall", "talkWide", "smileClosed", "smileSmall", "smileWide"] as const;
-const EYE_KEYS = ["eyesHalf", "eyesClosed"];
-const MOUTH_KEYS = ["talkSmall", "talkWide", "smileClosed", "smileSmall", "smileWide"];
-const CANON_BLINK: [number, number] = [24, 24];
-const CANON_SMILE: [number, number] = [24, 40];
 
-export function sampleAtlasBg(canvas, sx, sy, sw, sh) {
-  try {
-    sx = clamp(Math.round(sx), 0, canvas.width - 1); sy = clamp(Math.round(sy), 0, canvas.height - 1);
-    sw = clamp(Math.round(sw), 1, canvas.width - sx); sh = clamp(Math.round(sh), 1, canvas.height - sy);
-    const data = canvas.getContext("2d").getImageData(sx, sy, sw, sh).data;
-    const counts = new Map();
-    const bump = (x, y) => {
-      const i = (y * sw + x) * 4;
-      if (data[i + 3] < 10) return;
-      const k = data[i] + "," + data[i + 1] + "," + data[i + 2];
-      counts.set(k, (counts.get(k) || 0) + 1);
-    };
-    for (let x = 0; x < sw; x++) { bump(x, 0); if (sh > 1) bump(x, sh - 1); }
-    for (let y = 1; y < sh - 1; y++) { bump(0, y); if (sw > 1) bump(sw - 1, y); }
-    let bestK = null, bestN = 0;
-    counts.forEach((n, k) => { if (n > bestN) { bestN = n; bestK = k; } });
-    if (bestK) return "rgb(" + bestK + ")";
-  } catch (e) { /* fallback */ }
-  return KEY_CSS;
+/** Раунд 137/164: зона берётся из area-уменьшенной копии 96×80, не из drawImage-сглаживания. */
+function smallOf137(srcC, pixelArt) {
+  if (!srcC) return srcC;
+  if (pixelArt || (srcC.width === 96 && srcC.height === 80)) return srcC;
+  return toFrame(srcC, pixelArt);
 }
 
+/** srcRect референса: прямоугольник в координатах 96×80 → координаты канваса. */
+function srcRect(c, mx, my, mw, mh) {
+  const sx = c.width / 96, sy = c.height / 80;
+  return [
+    Math.round(mx * sx), Math.round(my * sy),
+    Math.max(1, Math.round(mw * sx)), Math.max(1, Math.round(mh * sy)),
+  ];
+}
+
+/** bbox отличий кадров (порог — сумма |Δrgb| > 24), порт atlasDiffBbox. */
 export function atlasDiffBbox(a, b) {
   if (!a || !b || a.width !== b.width || a.height !== b.height) return null;
   try {
@@ -72,6 +84,7 @@ export function atlasDiffBbox(a, b) {
   } catch (e) { return null; }
 }
 
+/** Верх брови над глазами: строки с большим числом тёмных px и широким разбросом. */
 export function detectBrowTop(base, eyes) {
   try {
     const W = base.width, H = base.height;
@@ -80,7 +93,7 @@ export function detectBrowTop(base, eyes) {
     const y0 = clamp(Math.round(eyes.y - eyes.h * 2.6), 0, H - 1);
     const y1 = clamp(Math.round(eyes.y + eyes.h * 0.4), y0 + 1, H);
     const rangeW = Math.max(1, x1 - x0);
-    const needN = Math.max(3, rangeW * 0.13), needSpread = rangeW * 0.30;
+    const needN = Math.max(4, rangeW * 0.13), needSpread = rangeW * 0.30;
     const data = base.getContext("2d").getImageData(0, 0, W, H).data;
     const okRows = [];
     for (let y = y0; y < y1; y++) {
@@ -104,62 +117,52 @@ export function detectBrowTop(base, eyes) {
   } catch (e) { return null; }
 }
 
+const miniCropCache = (typeof WeakMap !== "undefined") ? new WeakMap() : null;
+
+/**
+ * computeMiniCrop референса (Раунд 89/90): квадратный кроп по лицу, верх ровно
+ * над бровью, сторона по вертикали больше НЕ центрируется. Считается по уже
+ * закеенному 96×80 base — координаты в пространстве главного кадра.
+ */
 export function computeMiniCrop(base, f) {
   const W = base.width, H = base.height;
+  if (miniCropCache) { const hit = miniCropCache.get(base); if (hit) return hit; }
   const maxSide = Math.min(W, H);
   const eyes = atlasDiffBbox(base, f && f.eyesClosed);
   const mouth = atlasDiffBbox(base, f && f.talkWide);
-  let cx = W / 2, cy = H * 0.42, side = maxSide, topAnchor = null, faceBot = null;
-
+  let cx = W / 2, cy = H * 0.42, side = maxSide, cyAtSideTop = null;
   if (eyes && mouth) {
-    const faceTop = eyes.y;
-    faceBot = mouth.y + mouth.h;
-    const faceH = Math.max(6, faceBot - faceTop);
+    const faceTop = eyes.y, faceBot = mouth.y + mouth.h;
+    const faceH = Math.max(8, faceBot - faceTop);
     let browTop = detectBrowTop(base, eyes);
-    if (browTop === null) browTop = faceTop - eyes.h * 0.45;
-    topAnchor = browTop - clamp(Math.round(eyes.h * 0.08), 0, 2);
-    const botEst = faceBot + Math.max(1, Math.round(faceH * 0.05));
-    const faceHf = Math.max(8, botEst - topAnchor);
-    const faceWf = Math.max(eyes.w * 1.06, mouth.w * 1.5);
-    side = clamp(Math.max(faceHf, faceWf), Math.min(maxSide, Math.max(10, maxSide * 0.26)), maxSide);
-    cx = eyes.x + eyes.w / 2;
-    cy = topAnchor + side / 2;
+    if (browTop === null) browTop = faceTop - eyes.h * 0.7;
+    const topY = browTop - clamp(Math.round(eyes.h * 0.38), 4, 12);
+    const botEst = faceBot + faceH * 0.26;
+    const faceHf = Math.max(8, botEst - topY);
+    const faceLeft = eyes.x - eyes.w * 0.12;
+    const faceRight = eyes.x + eyes.w + eyes.w * 0.14;
+    // Раунд 90: полость рта расширена под клыки — фактор снижен, чтобы кадр не распухал.
+    const faceWf = Math.max(faceRight - faceLeft, mouth.w * 2.15);
+    side = clamp(Math.max(faceHf, faceWf), Math.min(maxSide, Math.max(24, maxSide * 0.30)), maxSide);
+    cx = (faceLeft + faceRight) / 2;
+    cy = topY + side / 2;
   } else if (eyes) {
     cx = eyes.x + eyes.w / 2; cy = eyes.y + eyes.h / 2;
-    faceBot = eyes.y + eyes.h;
-    side = clamp(eyes.w * 2.1, Math.min(maxSide, Math.max(10, maxSide * 0.28)), maxSide);
-    topAnchor = cy - side * 0.40;
-    cy = topAnchor + side / 2;
+    cyAtSideTop = 0.42;
+    side = clamp(eyes.w * 2.7, Math.min(maxSide, Math.max(24, maxSide * 0.35)), maxSide);
   } else if (mouth) {
     cx = mouth.x + mouth.w / 2; cy = mouth.y + mouth.h / 2;
-    faceBot = mouth.y + mouth.h;
-    side = clamp(mouth.w * 2.6, Math.min(maxSide, Math.max(10, maxSide * 0.28)), maxSide);
-    topAnchor = cy - side * 0.60;
-    cy = topAnchor + side / 2;
+    cyAtSideTop = 0.62;
+    side = clamp(mouth.w * 3.4, Math.min(maxSide, Math.max(24, maxSide * 0.35)), maxSide);
   }
-
   side = clamp(Math.round(side), 1, maxSide);
-  let x0 = clamp(Math.round(cx - side / 2), 0, W - side);
-  let y0 = clamp(Math.round(cy - side / 2), 0, H - side);
-  if (faceBot !== null && y0 + side < faceBot + 1) y0 = clamp(Math.round(faceBot + 1 - side), 0, H - side);
-  if (topAnchor !== null && y0 > topAnchor) y0 = clamp(Math.round(topAnchor), 0, H - side);
-  return { x: x0, y: y0, side, eyes, mouth };
-}
-
-function overlayChanged(base: HTMLCanvasElement, variant: HTMLCanvasElement, mask: Uint8Array): HTMLCanvasElement {
-  const out = document.createElement("canvas");
-  out.width = FRAME_W; out.height = FRAME_H;
-  const octx = out.getContext("2d")!;
-  const bd = base.getContext("2d")!.getImageData(0, 0, FRAME_W, FRAME_H);
-  const vd = variant.getContext("2d")!.getImageData(0, 0, FRAME_W, FRAME_H).data;
-  const od = bd.data;
-  for (let p = 0; p < mask.length; p++) {
-    if (!mask[p]) continue;
-    const i = p * 4;
-    od[i] = vd[i]; od[i + 1] = vd[i + 1]; od[i + 2] = vd[i + 2]; od[i + 3] = 255;
-  }
-  octx.putImageData(bd, 0, 0);
-  return out;
+  const x0 = clamp(Math.round(cx - side / 2), 0, W - side);
+  const y0 = (cyAtSideTop !== null)
+    ? clamp(Math.round(cy - side * cyAtSideTop), 0, H - side)
+    : clamp(Math.round(cy - side / 2), 0, H - side);
+  const res = { x: x0, y: y0, side, eyes, mouth };
+  if (miniCropCache) miniCropCache.set(base, res);
+  return res;
 }
 
 export function buildAtlas128(f, opts?) {
@@ -170,27 +173,29 @@ export function buildAtlas128(f, opts?) {
   const palMax = opts.paletteMax || 256;
   const notes: string[] = [];
 
-  // 1) рабочие кадры → 96×80, альфа режется на ТОЧНЫЙ ключ
-  const raw: Record<string, HTMLCanvasElement> = {};
-  for (const k of KEYS) raw[k] = flattenFrame(toFrame(f[k] || f.base, pixelArt), KEY_RGB);
+  // 0) 🆕 ОФФСЕТЫ ПО СЫРОЙ ПЕРЕКРАСКЕ (Раунд 222) — ДО кейинга/палитры.
+  // computeAtlasOffsets сам уменьшает кадры до 96×80 через smallFrame164 (area),
+  // один в один как референс. Снап к палитре ниже не должен влиять на маску.
+  const offs = computeAtlasOffsets(f);
+  const blinkOff = offs.blinkingOffset, mouthOff = offs.smilingOffset;
+  const eyePct = Math.round(offs.eyeWindow.coverage * 100);
+  const mouthPct = Math.round(offs.mouthWindow.coverage * 100);
+  notes.push(
+    `Patch windows fitted to the raw repaint: eyes (${blinkOff[0]},${blinkOff[1]}) ${eyePct}% covered, ` +
+    `mouth (${mouthOff[0]},${mouthOff[1]}) ${mouthPct}% covered.`,
+  );
+  if (offs.eyeWindow.coverage < 1) notes.push(`Eyes repaint does not fully fit the 32×16 patch (${eyePct}% covered) — the uncovered part stays as in the main frame.`);
+  if (offs.mouthWindow.coverage < 1) notes.push(`Mouth repaint does not fully fit the 32×16 patch (${mouthPct}% covered) — the uncovered part stays as in the main frame.`);
 
-  // 2) чёткий main из ИСХОДНИКА
-  let main = raw.base;
-  if (crisp && opts.source) {
-    const px = sourcePixels(opts.source);
-    const crop = frameCrop(f.base.width, f.base.height);
-    const sx = px.w / f.base.width, sy = px.h / f.base.height;
-    main = flattenFrame(
-      frameFromSourceRect(px, { x: crop.x * sx, y: crop.y * sy, w: crop.w * sx, h: crop.h * sy }, pixelArt),
-      KEY_RGB,
-    );
-  }
+  // 1) кадры → area-уменьшенные 96×80 (smallOf137 референса)
+  const small: Record<string, HTMLCanvasElement> = {};
+  for (const k of KEYS) small[k] = flattenFrame(smallOf137(f[k] || f.base, pixelArt), KEY_RGB);
 
-  // 3) 🆕 КЕЙИНГ: фон main → точный #80A080 + деконтаминация каймы,
-  //    затем тот же фон копируется во все кадры (попиксельно одинаковый).
+  // 2) FE: фон кеится в точный COLORKEY, маска/кайма копируются во все кадры
+  const main = small.base;
   const det = detectBackground(main);
   const kr = keyFrame(main, det);
-  for (const k of KEYS) if (k !== "base") copyBackground(main, raw[k], kr);
+  for (const k of KEYS) if (k !== "base") copyBackground(main, small[k], kr);
   if (det.bg) {
     notes.push(
       `Background rgb(${det.bg.join(",")}) keyed to the engine COLORKEY #80A080 ` +
@@ -200,81 +205,71 @@ export function buildAtlas128(f, opts?) {
     notes.push("Source has no flat border background — only transparent pixels were keyed to #80A080.");
   }
   if (kr.strict) notes.push("Strict keying fallback was used to protect the character's own colors.");
-
-  // 4) палитра ИСХОДНИКА без околоключевого цвета + снап (ключ не трогаем)
   if (crisp) {
     const pal = opts.source
       ? buildPaletteFromDrawable(opts.source, palMax, true)
-      : buildSharedPalette(KEYS.map((k) => raw[k]), palMax, true);
-    snapFrameToPalette(main, pal, true);
-    for (const k of KEYS) if (k !== "base") snapFrameToPalette(raw[k], pal, true);
+      : buildSharedPalette(KEYS.map((k) => small[k]), palMax, true);
+    for (const k of KEYS) snapFrameToPalette(small[k], pal, true);
   }
-  let protectedPx = protectKeyEdges(main);
-  for (const k of KEYS) if (k !== "base") protectedPx += protectKeyEdges(raw[k]);
+  let protectedPx = 0;
+  for (const k of KEYS) protectedPx += protectKeyEdges(small[k]);
   if (protectedPx) notes.push(`${protectedPx} near-key pixels pushed away from #80A080 (no holes in the body).`);
 
-  // 5) окна патчей по фактической перекраске + обрезка кадров по окнам
-  const mainData = main.getContext("2d").getImageData(0, 0, FRAME_W, FRAME_H).data;
-  const datas: Record<string, Uint8ClampedArray> = {};
-  for (const k of KEYS) {
-    if (k === "base") continue;
-    datas[k] = raw[k].getContext("2d").getImageData(0, 0, FRAME_W, FRAME_H).data;
-  }
-  const eyeWin = bestPatchWindow(
-    buildChangedMask(mainData, EYE_KEYS.map((k) => datas[k]), FRAME_W, FRAME_H),
-    FRAME_W, FRAME_H, CANON_BLINK,
-  );
-  const mouthWin = bestPatchWindow(
-    buildChangedMask(mainData, MOUTH_KEYS.map((k) => datas[k]), FRAME_W, FRAME_H),
-    FRAME_W, FRAME_H, CANON_SMILE,
-  );
-
-  const frames: Record<string, HTMLCanvasElement> = { base: main };
-  for (const k of KEYS) {
-    if (k === "base") continue;
-    const win = EYE_KEYS.includes(k) ? eyeWin : mouthWin;
-    frames[k] = confineFrameToWindow(main, raw[k], win);
-  }
-  if (eyeWin.total && eyeWin.coverage < eyeWin.total) {
-    notes.push(`Eye patch covers ${eyeWin.covered}/${eyeWin.total} repainted px (32×16 is the engine's patch size).`);
-  }
-  if (mouthWin.total && mouthWin.coverage < mouthWin.total) {
-    notes.push(`Mouth patch covers ${mouthWin.covered}/${mouthWin.total} repainted px (32×16 is the engine's patch size).`);
-  }
-
-  // 6) раскладка: main, мини в (96,0) И (96,16) — как в сборке движка,
-  //    патчи из окон, неиспользуемый угол залит точным ключом.
+  // 3) сборка по разметке референса; зоны режутся из ОБРАБОТАННЫХ кадров
+  //    по окнам, подобранным по сырой перекраске (шаг 0).
   const out = document.createElement("canvas");
   out.width = 128; out.height = 112;
   const ctx = out.getContext("2d");
   ctx.imageSmoothingEnabled = false;
+  const base = small.base;
+
+  // Пустые углы — точный COLORKEY (в игре прозрачные). Референс льёт sampled bg;
+  // после кейинга фон и так == KEY, поэтому пишем KEY напрямую.
   ctx.fillStyle = KEY_CSS;
-  ctx.fillRect(0, 0, 128, 112);
+  ctx.fillRect(96, 0, 32, 16);
+  ctx.fillRect(96, 96, 32, 16);
 
-  ctx.drawImage(frames.base, 0, 0, 96, 80, 0, 0, 96, 80);
-  const miniCrop = computeMiniCrop(frames.base, frames);
-  const mini = nearestScale(frames.base, miniCrop.x, miniCrop.y, miniCrop.side, 32, 32);
-  ctx.drawImage(mini, 96, 0);
-  ctx.drawImage(mini, 96, 16);
-
-  const patch = (srcC, win, dx, dy) => {
-    ctx.drawImage(srcC, win.x, win.y, win.w, win.h, dx, dy, PATCH_W, PATCH_H);
+  const drawZone = (srcC, mx, my, mw, mh, dx, dy, dw, dh) => {
+    if (!srcC) return;
+    const r = srcRect(srcC, mx, my, mw, mh);
+    ctx.drawImage(srcC, r[0], r[1], r[2], r[3], dx, dy, dw, dh);
   };
-  patch(frames.eyesHalf, eyeWin, 96, 48);
-  patch(frames.eyesClosed, eyeWin, 96, 64);
-  patch(frames.base, mouthWin, 96, 80);
-  patch(frames.smileWide, mouthWin, 0, 80);
-  patch(frames.smileSmall, mouthWin, 32, 80);
-  patch(frames.smileClosed, mouthWin, 64, 80);
-  patch(frames.talkWide, mouthWin, 0, 96);
-  patch(frames.talkSmall, mouthWin, 32, 96);
-  patch(frames.base, mouthWin, 64, 96);
+
+  drawZone(base, 0, 0, 96, 80, 0, 0, 96, 80); // 1 главный портрет
+
+  // 2 мини-иконка: квадратный кроп по лицу, со сглаживанием (читается лучше nearest).
+  const miniCrop = computeMiniCrop(base, small);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(base, miniCrop.x, miniCrop.y, miniCrop.side, miniCrop.side, 96, 16, 32, 32);
+  ctx.restore();
+
+  drawZone(small.eyesHalf || base, blinkOff[0], blinkOff[1], 32, 16, 96, 48, 32, 16);   // 3 глаза полузакрытые
+  drawZone(small.eyesClosed || base, blinkOff[0], blinkOff[1], 32, 16, 96, 64, 32, 16); // 4 глаза закрытые
+  drawZone(base, mouthOff[0], mouthOff[1], 32, 16, 96, 80, 32, 16);                      // 5 рот по умолчанию
+  drawZone(small.smileWide || base, mouthOff[0], mouthOff[1], 32, 16, 0, 80, 32, 16);    // 6.1 улыбка: открыт
+  drawZone(small.smileSmall || base, mouthOff[0], mouthOff[1], 32, 16, 32, 80, 32, 16);  // 6.2 улыбка: полуоткрыт
+  drawZone(small.smileClosed || base, mouthOff[0], mouthOff[1], 32, 16, 64, 80, 32, 16); // 6.3 улыбка: закрыт
+  drawZone(small.talkWide || base, mouthOff[0], mouthOff[1], 32, 16, 0, 96, 32, 16);     // 7.1 без улыбки: открыт
+  drawZone(small.talkSmall || base, mouthOff[0], mouthOff[1], 32, 16, 32, 96, 32, 16);   // 7.2 без улыбки: полуоткрыт
+  drawZone(base, mouthOff[0], mouthOff[1], 32, 16, 64, 96, 32, 16);                      // 7.3 без улыбки: закрыт
+
+  notes.push("Layout: mini icon (brow-anchored square) at (96,16); corners (96,0)/(96,96) filled with the exact COLORKEY.");
 
   return {
-    canvas: out, bg: KEY_CSS, pixelArt, crisp, miniCrop, main: frames.base,
-    blinkOffset: [eyeWin.x, eyeWin.y] as [number, number],
-    smileOffset: [mouthWin.x, mouthWin.y] as [number, number],
-    eyeWindow: eyeWin, mouthWindow: mouthWin,
+    canvas: out, bg: KEY_CSS, pixelArt, crisp, miniCrop, main: base,
+    // имена референса
+    blinkingOffset: offs.blinkingOffset,
+    smilingOffset: offs.smilingOffset,
+    talkingOffset: offs.talkingOffset,
+    blinkingCoverage: offs.eyeWindow.coverage,
+    smilingCoverage: offs.mouthWindow.coverage,
+    talkingCoverage: offs.mouthWindow.coverage,
+    // алиасы старого читателя
+    blinkOffset: offs.blinkingOffset,
+    smileOffset: offs.smilingOffset,
+    eyeWindow: offs.eyeWindow,
+    mouthWindow: offs.mouthWindow,
     keyedPixels: kr.keyed, mattePixels: kr.matte, protectedPixels: protectedPx,
     notes,
   };

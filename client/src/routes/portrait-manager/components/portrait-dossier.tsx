@@ -54,12 +54,14 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const isNew = mode === "new";
   const isEditing = mode !== null;
   const liveMeta = isEditing ? formToMeta(editor.form) : meta;
+
   const [tab, setTab] = useState<DossierTab>("fields");
   const [applyMsg, setApplyMsg] = useState<StatusMessage | null>(null);
   const [atlasBusy, setAtlasBusy] = useState(false);
   const [atlasMsg, setAtlasMsg] = useState<StatusMessage | null>(null);
 
   useEffect(() => { setTab("fields"); setApplyMsg(null); setAtlasMsg(null); }, [open, mode, meta?.originalName]);
+
   useEffect(() => {
     if (!editor.jsonFillToken || !editor.jsonFillNote) return;
     setTab("json");
@@ -70,10 +72,12 @@ export default function PortraitDossier(p: PortraitDossierProps) {
   const isStaticPortrait = isEditing && dimsSayStatic !== null
     ? dimsSayStatic
     : meta?.staticPortrait === true;
+
   const typedName = editor.form.originalName.trim().replace(/\.png$/i, "");
   const storedName = meta?.originalName ?? "";
   const isRenaming = !isNew && isEditing && !!storedName && typedName !== storedName;
   const nameInvalid = isEditing && typedName.length > 0 && /[\/\\]|\.\.|\0/.test(typedName);
+
   const atlasDims = !!editor.dims && editor.dims.w === 128 && editor.dims.h === 112;
   const frameDims = !!editor.dims && editor.dims.w === 96 && editor.dims.h === 80;
   const dimsNote = !editor.dims
@@ -114,6 +118,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
     : atlasDims
       ? "Rebuild the atlas from its main 96×80 frame (offline face detector + pixel repaint, no network)"
       : "Offline: face detector → blink/talk/smile frames → 128×112 atlas, right in the browser";
+
   const buildAtlas = async () => {
     if (atlasDisabled || !editor.previewUrl) return;
     setAtlasBusy(true);
@@ -130,6 +135,22 @@ export default function PortraitDossier(p: PortraitDossierProps) {
       editor.set("blinkY", String(by));
       editor.set("smileX", String(sx));
       editor.set("smileY", String(sy));
+
+      // 🆕 FIX: синхронизируем JSON-таб с новой формой сразу после сборки.
+      // Без этого textarea держит СТАРЫЙ снимок: горит «unapplied», и
+      // «Apply to fields» парсит старые оффсеты и возвращает их поверх
+      // только что подобранных. После синка jsonText === canonicalJson →
+      // бейдж «in sync», Apply неактивна, в JSON сразу новые координаты.
+      const nextForm: FormState = {
+        ...editor.form,
+        blinkX: String(bx),
+        blinkY: String(by),
+        smileX: String(sx),
+        smileY: String(sy),
+      };
+      editor.setJsonText(JSON.stringify(formToFullMeta(nextForm), null, 2));
+      setApplyMsg(null);
+
       const cut = [
         res.eyeCoverage < 1 ? "eyes patch covers only part of the repaint" : "",
         res.mouthCoverage < 1 ? "mouth patch covers only part of the repaint" : "",
@@ -150,12 +171,14 @@ export default function PortraitDossier(p: PortraitDossierProps) {
       setAtlasBusy(false);
     }
   };
+
   const atlasButton = (
     <Button variant="outline" size="sm" onClick={buildAtlas} disabled={atlasDisabled} title={atlasTitle}>
       {atlasBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Layers className="h-3 w-3" />}
       {atlasBusy ? "Building atlas…" : "Build atlas 128×112"}
     </Button>
   );
+
   const atlasAlert = atlasMsg && (
     <Alert variant={atlasMsg.kind === "error" ? "destructive" : "default"}>
       <AlertTitle>{atlasMsg.title}</AlertTitle>
@@ -167,6 +190,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
     setTab(t); setApplyMsg(null);
     if (t === "json" && isEditing && !editor.jsonText.trim()) editor.setJsonText(canonicalJson);
   };
+
   const applyJsonToFields = () => {
     try {
       const obj = JSON.parse(editor.jsonText) as Partial<PortraitMeta>;
@@ -187,12 +211,14 @@ export default function PortraitDossier(p: PortraitDossierProps) {
       setApplyMsg({ kind: "error", title: "Invalid JSON", text: e instanceof Error ? e.message : String(e) });
     }
   };
+
   const tabBtn = (t: DossierTab, label: string, icon: React.ReactNode, badge?: boolean) => (
     <button type="button" role="tab" aria-selected={tab === t} onClick={() => switchTab(t)}
       className={`relative inline-flex items-center gap-1.5 rounded px-3 py-1.5 text-xs font-medium transition-colors ${tab === t ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
       {icon}{label}{badge && <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-amber-400" />}
     </button>
   );
+
   const assignBusy = !!selection && (selection.assigning || !!selection.busy);
   const showFooter = isEditing || !!entry;
 
@@ -487,6 +513,7 @@ export default function PortraitDossier(p: PortraitDossierProps) {
                 )}
               </div>
             </div>
+
             {showFooter && (
               <div className="shrink-0 border-t border-border/50 bg-background px-6 py-3">
                 {isEditing ? (

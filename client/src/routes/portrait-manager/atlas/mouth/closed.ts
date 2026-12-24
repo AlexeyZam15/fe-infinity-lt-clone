@@ -1,9 +1,12 @@
 // Закрытая улыбка: крючок у повёрнутого лица (без клыков и с клыками).
+// Порт v241: R207 (smoothstep на весь ход), R186/207 (кожа не клык-крем и не
+// насыщенная тату), R186 (линия за клык +0.30Ux), R184 (skinOverride).
 // @ts-nocheck
 import { clamp } from "../core/num";
 import { mapBox, putPixels137 } from "../core/canvas";
 import { sampleDarkColor, sampleAvgColor, parseColorToRgb, rgbStr } from "../core/color";
 import type { MouthCtx } from "./ctx";
+
 export function drawClosedSmileFlick(C: MouthCtx, sideC) {
   const { ctx, src, W, H, Ux, innerLx, innerRx, Ax, mb, findCenterRun, getLipThrC } = C;
   let runF = null;
@@ -33,8 +36,9 @@ export function drawClosedSmileFlick(C: MouthCtx, sideC) {
     ctx.stroke();
   }
 }
-export function drawTurnedSmileClosed(C: MouthCtx, sideS) {
-  const { ctx, src, W, H, Ux, innerLx, innerRx, Ax, mb, findCenterRun, getLipThrC } = C;
+
+export function drawTurnedSmileClosed(C: MouthCtx, sideS, skinOverride184?) {
+  const { ctx, src, face, W, H, Ux, innerLx, innerRx, Ax, mb, findCenterRun, getLipThrC } = C;
   const sdS = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
   const thrS = getLipThrC();
   const lumS = (x, y) => { const i = (y * W + x) * 4; return 0.299 * sdS[i] + 0.587 * sdS[i + 1] + 0.114 * sdS[i + 2]; };
@@ -78,8 +82,11 @@ export function drawTurnedSmileClosed(C: MouthCtx, sideS) {
   const smoothThS = (x) => { let s = 0, n = 0; for (let d = -2; d <= 2; d++) { const c = colsS[x + d]; if (c) { s += c.th; n++; } } return n ? Math.round(s / n) : 2; };
   const liftMaxS = Ux * 0.34;
   const flickStartS = dirS > 0 ? xMaxS - Ux * 0.45 : xMinS + Ux * 0.45;
-  const liftAtS = (x) => { const tS = clamp(dirS > 0 ? (x - flickStartS) / Math.max(1, Ux * 0.50) : (flickStartS - x) / Math.max(1, Ux * 0.50), 0, 1); return liftMaxS * tS * tS; };
-  const flickLiftAtDistS = (distS) => { const tS = clamp((Ux * 0.45 + distS) / Math.max(1, Ux * 0.50), 0, 1); return liftMaxS * tS * tS; };
+  // R207: smoothstep на ВЕСЬ ход (0.45Ux до конца линии + 0.45Ux за ним) —
+  // кончик приходит с нулевым slope, излома-«семёрки» нет.
+  const liftSpanS = Math.max(4, Ux * 0.90);
+  const liftAtS = (x) => { const tS = clamp(dirS > 0 ? (x - flickStartS) / liftSpanS : (flickStartS - x) / liftSpanS, 0, 1); return liftMaxS * (tS * tS * (3 - 2 * tS)); };
+  const flickLiftAtDistS = (distS) => { const tS = clamp((Ux * 0.45 + distS) / liftSpanS, 0, 1); return liftMaxS * (tS * tS * (3 - 2 * tS)); };
   const refLS = clamp(Math.round(xMinS - Ux * 1.2), 0, W - 1), refRS = clamp(Math.round(xMaxS + Ux * 1.2), refLS, W - 1);
   const rowRefS = {};
   for (let ryS = y0S; ryS <= y1S; ryS++) {
@@ -88,13 +95,38 @@ export function drawTurnedSmileClosed(C: MouthCtx, sideS) {
     lsS.sort((a, b) => a - b);
     rowRefS[ryS] = lsS[Math.floor(lsS.length * 0.85)] || 255;
   }
+  // R186: клык-крем не «кожа»; R207: насыщенная тату/бирюза не «кожа».
+  const isToothPxS = (x, y) => {
+    const ii = (y * W + x) * 4;
+    if (sdS[ii + 3] < 10) return true;
+    const rT = sdS[ii], gT = sdS[ii + 1], bT = sdS[ii + 2];
+    const lumT = 0.299 * rT + 0.587 * gT + 0.114 * bT;
+    const satT = Math.max(rT, gT, bT) - Math.min(rT, gT, bT);
+    return lumT > 105 && satT < 85 && (rT + bT) / 2 >= gT - 20;
+  };
+  const isSatPxS = (x, y) => {
+    const ii = (y * W + x) * 4;
+    if (sdS[ii + 3] < 10) return true;
+    const satPxS = Math.max(sdS[ii], sdS[ii + 1], sdS[ii + 2]) - Math.min(sdS[ii], sdS[ii + 1], sdS[ii + 2]);
+    const tealPxS = sdS[ii + 2] > sdS[ii] + 15 && sdS[ii + 1] > sdS[ii] + 15;
+    return satPxS >= 90 || tealPxS;
+  };
+  const fangBoxesS = [];
+  try {
+    [face.leftFang, face.rightFang].forEach((fbS) => {
+      if (!fbS) return;
+      const mbS = mapBox(fbS, src);
+      if (mbS) fangBoxesS.push({ x0: mbS.x - 1, x1: mbS.x + mbS.w + 1, y0: mbS.y - 1, y1: mbS.y + mbS.h + 1 });
+    });
+  } catch (e) { /* optional */ }
+  const inFangBoxS = (x, y) => { for (let fbI = 0; fbI < fangBoxesS.length; fbI++) { const bbS = fangBoxesS[fbI]; if (x >= bbS.x0 && x <= bbS.x1 && y >= bbS.y0 && y <= bbS.y1) return true; } return false; };
   const pickRowS = (x, y) => {
     const maxD = Math.max(6, Math.round(Ux * 1.2));
     for (let passS = 0; passS < 2; passS++) {
       const thrP2 = (rowRefS[y] || 255) - (passS ? 25 : 8);
       for (let ddS = 1; ddS <= maxD; ddS++) {
-        if (x - ddS >= 0 && lumS(x - ddS, y) >= thrP2) { const liS = ((y * W) + x - ddS) * 4; return [sdS[liS], sdS[liS + 1], sdS[liS + 2]]; }
-        if (x + ddS < W && lumS(x + ddS, y) >= thrP2) { const riS = ((y * W) + x + ddS) * 4; return [sdS[riS], sdS[riS + 1], sdS[riS + 2]]; }
+        if (x - ddS >= 0 && lumS(x - ddS, y) >= thrP2 && !isToothPxS(x - ddS, y) && !isSatPxS(x - ddS, y)) { const liS = ((y * W) + x - ddS) * 4; return [sdS[liS], sdS[liS + 1], sdS[liS + 2]]; }
+        if (x + ddS < W && lumS(x + ddS, y) >= thrP2 && !isToothPxS(x + ddS, y) && !isSatPxS(x + ddS, y)) { const riS = ((y * W) + x + ddS) * 4; return [sdS[riS], sdS[riS + 1], sdS[riS + 2]]; }
       }
     }
     return null;
@@ -131,7 +163,8 @@ export function drawTurnedSmileClosed(C: MouthCtx, sideS) {
   }
   const eraseYMaxS = clamp(Math.round(Ax + Ux * 0.50), y0S, H - 1);
   const erasePxS = (x, y) => {
-    const pkS = pickRowS(x, y) || [skinFbS.r, skinFbS.g, skinFbS.b];
+    if (inFangBoxS(x, y)) return; // R186: тело клыка не стираем
+    const pkS = skinOverride184 ? [skinOverride184.r, skinOverride184.g, skinOverride184.b] : (pickRowS(x, y) || [skinFbS.r, skinFbS.g, skinFbS.b]);
     const ii2S = (y * W + x) * 4;
     cdataS[ii2S] = pkS[0]; cdataS[ii2S + 1] = pkS[1]; cdataS[ii2S + 2] = pkS[2]; cdataS[ii2S + 3] = 255;
   };
@@ -185,7 +218,17 @@ export function drawTurnedSmileClosed(C: MouthCtx, sideS) {
   }
   const endXS = dirS > 0 ? xMaxS : xMinS;
   const baseCyEndS = smoothCyS(endXS), thEndS = clamp(smoothThS(endXS), 1, maxThS);
-  const extLenS = Ux * 0.45;
+  let extLenS = Ux * 0.45;
+  // R186: линия за клык — до наружного края клыка + 0.30Ux (кап 1.35Ux).
+  try {
+    const fangExtS = dirS > 0 ? face.rightFang : face.leftFang;
+    if (fangExtS) {
+      const fbExtS = mapBox(fangExtS, src);
+      const outExtS = dirS > 0 ? fbExtS.x + fbExtS.w : fbExtS.x;
+      const beyondExtS = dirS > 0 ? outExtS > endXS : outExtS < endXS;
+      if (beyondExtS) extLenS = Math.max(extLenS, Math.min(Math.abs(outExtS - endXS) + Ux * 0.30, Ux * 1.35));
+    }
+  } catch (e) { /* optional */ }
   for (let exS = stepS; exS <= extLenS + 0.001; exS += stepS) {
     const tES = exS / Math.max(1, extLenS);
     const xxS = endXS + dirS * exS;
@@ -196,6 +239,7 @@ export function drawTurnedSmileClosed(C: MouthCtx, sideS) {
   }
   return drawnS;
 }
+
 export function drawFangSmileClosed(C: MouthCtx, sideC, pastFangC) {
   const { ctx, src, face, W, H, Ux, innerLx, innerRx, Ax, mb, findCenterRun, getLipThrC } = C;
   const sdFC = src.canvas.getContext("2d").getImageData(0, 0, W, H).data;
@@ -297,9 +341,19 @@ export function drawFangSmileClosed(C: MouthCtx, sideC, pastFangC) {
   try {
     const ecDatFC = ctx.getImageData(0, 0, W, H).data;
     let ecTouchedFC = false;
+    // R186: любой крем клыка (предикат pasteFangPixels), не только яркий.
     const isToothFC = (ii) => {
       const fl = 0.299 * sdFC[ii] + 0.587 * sdFC[ii + 1] + 0.114 * sdFC[ii + 2];
-      return fl > 195 && sdFC[ii] >= sdFC[ii + 1] - 8 && sdFC[ii + 1] >= sdFC[ii + 2] - 8;
+      const fsat = Math.max(sdFC[ii], sdFC[ii + 1], sdFC[ii + 2]) - Math.min(sdFC[ii], sdFC[ii + 1], sdFC[ii + 2]);
+      return fl > 105 && fsat < 85 && (sdFC[ii] + sdFC[ii + 2]) / 2 >= sdFC[ii + 1] - 20;
+    };
+    // R207: насыщенная тату/бирюза не кожа.
+    const isSatFC = (xxFCs, yyFCs) => {
+      const iiFCs = (yyFCs * W + xxFCs) * 4;
+      if (sdFC[iiFCs + 3] < 10) return true;
+      const satFCs = Math.max(sdFC[iiFCs], sdFC[iiFCs + 1], sdFC[iiFCs + 2]) - Math.min(sdFC[iiFCs], sdFC[iiFCs + 1], sdFC[iiFCs + 2]);
+      const tealFCs = sdFC[iiFCs + 2] > sdFC[iiFCs] + 15 && sdFC[iiFCs + 1] > sdFC[iiFCs] + 15;
+      return satFCs >= 90 || tealFCs;
     };
     const pickSkinFC = (x, y) => {
       for (let dyU = 2; dyU <= Math.max(4, Math.round(Ux * 0.6)); dyU++) {
@@ -307,7 +361,7 @@ export function drawFangSmileClosed(C: MouthCtx, sideC, pastFangC) {
         if (yuU < 0) break;
         const iiU = (yuU * W + x) * 4;
         if (sdFC[iiU + 3] < 10 || isToothFC(iiU)) continue;
-        if (lumFC(x, yuU) >= thrFC + 12) return [sdFC[iiU], sdFC[iiU + 1], sdFC[iiU + 2]];
+        if (lumFC(x, yuU) >= thrFC + 12 && !isSatFC(x, yuU)) return [sdFC[iiU], sdFC[iiU + 1], sdFC[iiU + 2]];
       }
       const awayFC = dirFC > 0 ? -1 : 1;
       const maxD = Math.max(4, Math.round(Ux * 0.5));
@@ -318,7 +372,7 @@ export function drawFangSmileClosed(C: MouthCtx, sideC, pastFangC) {
           if (xc < 0 || xc >= W) continue;
           const ii = (y * W + xc) * 4;
           if (sdFC[ii + 3] < 10 || isToothFC(ii)) continue;
-          if (lumFC(xc, y) >= thrFC + 12) return [sdFC[ii], sdFC[ii + 1], sdFC[ii + 2]];
+          if (lumFC(xc, y) >= thrFC + 12 && !isSatFC(xc, y)) return [sdFC[ii], sdFC[ii + 1], sdFC[ii + 2]];
         }
       }
       return null;
