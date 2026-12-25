@@ -34,4 +34,6 @@ dedup, `Promise.allSettled`; прогресс с heartbeat и resume; 🆕 ст�
 `routes/index.ts` (фикс паники module map); repair CLI и `assertLevelIntegrity`.
 
 **Движок и десктоп:** кириллица через TTF-фоллбэк (cap ≤ 7), читаемое меню, flow-автопагинация диалогов,
-5 новых speak-стилей; редактор переживает проект без глав и статичные портреты; Electron с embedded Python.
+5 новых speak-стилей; 🆕 ESC-меню: ESC не закрывает игру — в бою и заставках открывает меню с настройками
+и Quit Game (в заставках lite: Resume / Options / Quit Game), пункт Quit Game есть и в главном меню
+(подтверждение Yes/No); редактор переживает проект без глав и статичные портреты; Electron с embedded Python.

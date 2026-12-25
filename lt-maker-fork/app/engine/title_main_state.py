@@ -1,4 +1,4 @@
-"""TitleMainState — the main title menu (New Game / Load / Restart / Continue / Extras)."""
+"""TitleMainState — the main title menu (New Game / Load / Restart / Continue / Extras / Quit)."""
 
 import os
 import logging
@@ -36,6 +36,7 @@ class TitleMainState(State):
       options.insert(0, 'Load Game')
     if os.path.exists(save.SUSPEND_LOC):
       options.insert(0, 'Continue')
+    options.append('Quit Game')
     # Only check for updates in frozen version
     # if hasattr(sys, 'frozen') and autoupdate.check_for_update():
     #    options.append('Update')
@@ -88,6 +89,13 @@ class TitleMainState(State):
         self.selection = self.menu.get_current()
         if self.selection == 'Continue':
           self.state = 'wait'
+        elif self.selection == 'Quit Game':
+          # Reuse the in-game Yes/No confirmation. menus.Main has no
+          # topleft attribute, so pass an explicit centered position
+          # instead of the parent menu object.
+          game.memory['option_owner'] = self.selection
+          game.memory['option_menu'] = ('center', WINHEIGHT // 2 - 16)
+          game.state.change('option_child')
         elif os.path.exists(save.SUSPEND_LOC) and not self.banner_flag and \
                 self.selection in ('Load Game', 'Restart Level', 'New Game'):
           if self.selection == 'New Game':
