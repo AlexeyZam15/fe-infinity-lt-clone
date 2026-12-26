@@ -1,8 +1,10 @@
 // ============================================================================
 // Автосоздание атласа 128×112 из любой картинки портрета — полностью офлайн.
-// Сборка = порт buildAtlas128 orc-animator (Раунд 222): окна патчей 32×16
-// подбираются по фактической перекраске кадров, offsets возвращаются сборщиком
-// и пишутся в форму сразу. Фолбэк без перекраски: (24,24) / (24,40).
+// Сборка = порт buildAtlas128 orc-animator (ENGINE_V 246): окна патчей 32×16
+// по фактической перекраске, offsets пишутся в форму сразу.
+// FE-обработка (точный COLORKEY #80A080 + палитра ≤256) ПО УМОЛЧАНИЮ ВКЛЮЧЕНА —
+// атлас без фона в редакторе и игре. Opt-out для паритета со страницей:
+// { crisp:false, keyBackground:false }. Вход 128×112 не кропится (как на странице).
 // ============================================================================
 import { canvasToBlobPromise, loadImgFromBlob, normalizeSource, renderFlippedCanvas } from "./core/canvas";
 import { analyzeFaceAndPalette, detectMirrorForImage } from "./face/analyze";
@@ -13,6 +15,7 @@ export const AUTO_ATLAS_W = 128;
 export const AUTO_ATLAS_H = 112;
 export const AUTO_ATLAS_BLINK: [number, number] = [24, 24];
 export const AUTO_ATLAS_SMILE: [number, number] = [24, 40];
+
 const MIRROR_CONF = 0.40;
 
 export interface AutoAtlasSource {
@@ -20,7 +23,10 @@ export interface AutoAtlasSource {
   blob?: Blob | null;
   img?: HTMLImageElement | HTMLCanvasElement | null;
   name?: string;
+  /** Палитра ≤256 (по умолчанию true; false — как на странице). */
   crisp?: boolean;
+  /** Кейинг фона в точный COLORKEY (по умолчанию true; false — sampled-фон страницы). */
+  keyBackground?: boolean;
   mirror?: "auto" | "force" | "never";
 }
 
@@ -56,15 +62,6 @@ function drawableSize(d: HTMLImageElement | HTMLCanvasElement) {
   return { w: (d as HTMLImageElement).naturalWidth || d.width, h: (d as HTMLImageElement).naturalHeight || d.height };
 }
 
-function cropMainFromAtlas(img: HTMLImageElement | HTMLCanvasElement): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = 96; c.height = 80;
-  const ctx = c.getContext("2d")!;
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(img, 0, 0, 96, 80, 0, 0, 96, 80);
-  return c;
-}
-
 function detectInputFor(d: HTMLImageElement | HTMLCanvasElement) {
   const s = drawableSize(d);
   return Math.max(s.w, s.h) <= 200 ? renderFlippedCanvas(d, false, 400) : d;
@@ -91,6 +88,7 @@ function asymmetryFacing(face: any): string | null {
 
 export async function buildAutoAtlas(source: AutoAtlasSource, onProgress?: (m: string) => void): Promise<AutoAtlasResult> {
   const report = (m: string) => { try { onProgress?.(m); } catch { /* UI must not break */ } };
+
   report("Loading the portrait…");
   let drawable: HTMLImageElement | HTMLCanvasElement;
   if (source.img) drawable = source.img;
@@ -100,7 +98,6 @@ export async function buildAutoAtlas(source: AutoAtlasSource, onProgress?: (m: s
 
   const size0 = drawableSize(drawable);
   if (!size0.w || !size0.h) throw new Error("The portrait image has no size.");
-  if (size0.w === AUTO_ATLAS_W && size0.h === AUTO_ATLAS_H) drawable = cropMainFromAtlas(drawable);
   await tick();
 
   report("Checking facing (offline detector)…");
@@ -119,6 +116,7 @@ export async function buildAutoAtlas(source: AutoAtlasSource, onProgress?: (m: s
       "Use a bust portrait with the face large in frame — the same kind of image the generator page accepts.",
     );
   }
+
   if (mode === "auto" && !doMirror) {
     const weak = !mirror || mirror.facing === "front" || mirror.confidence < MIRROR_CONF;
     if (weak) {
@@ -127,6 +125,7 @@ export async function buildAutoAtlas(source: AutoAtlasSource, onProgress?: (m: s
       else if (asym === "left") facing = "left";
     }
   }
+
   let mirrored = false;
   if (doMirror) {
     report("Character faces right — mirroring to face left…");
@@ -149,11 +148,13 @@ export async function buildAutoAtlas(source: AutoAtlasSource, onProgress?: (m: s
   const atlas = buildAtlas128(frames, {
     pixelArt: src.pixelArt,
     crisp: source.crisp !== false,
+    keyBackground: source.keyBackground !== false,
     source: drawable,
   });
   if (!atlas || !atlas.canvas) throw new Error("Atlas assembly failed.");
 
-  const blob = await canvasToBlobPromise(atlas.canvas, "image/png");
+  // FIX TS2322: canvasToBlobPromise под @ts-nocheck типизируется как Promise<{}>.
+  const blob = (await canvasToBlobPromise(atlas.canvas, "image/png")) as Blob | null;
   if (!blob) throw new Error("Could not encode the atlas PNG.");
   const dataUrl = atlas.canvas.toDataURL("image/png");
   const baseName = (source.name || "portrait").trim().replace(/\.png$/i, "") || "portrait";

@@ -6345,17 +6345,17 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "vibe": "grim industrial zealot",
     "clothing": "scorched olive-drab carapace armor plates, brass fittings, oilcloth rags with bone toggles",
     "smilingOffset": [
-      31,
-      38
+      24,
+      37
     ],
     "blinkingOffset": [
-      31,
+      24,
       22
     ],
     "headgear": "rebreather mask pushed up onto the brow",
-    "skinColor": "dark oily base with muted olive undertones, cracked leathery grain from heat exposure",
-    "distinctiveFeatures": "prominent vertical burn scar running from right temple to jawline",
     "species": "human",
-    "facialExpression": "grim, cold contemptuous sneer"
+    "skinColor": "dark oily base with muted olive undertones, cracked leathery grain from heat exposure",
+    "facialExpression": "grim, cold contemptuous sneer",
+    "distinctiveFeatures": "prominent vertical burn scar running from right temple to jawline"
   }
 ];
