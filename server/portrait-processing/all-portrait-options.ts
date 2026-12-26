@@ -6334,5 +6334,28 @@ export const allPortraitOptions: PortraitMetadata[] = [
     "skinColor": "tan",
     "facialExpression": "furious snarl baring teeth",
     "distinctiveFeatures": "facial scars"
+  },
+  {
+    "originalName": "Sergeant Vexx",
+    "gender": "male",
+    "age": "mature adult",
+    "hairColor": "rust red wild matted tangle",
+    "hairstyle": "greasy and sweat-soaked",
+    "eyeColor": "dark",
+    "vibe": "grim industrial zealot",
+    "clothing": "scorched olive-drab carapace armor plates, brass fittings, oilcloth rags with bone toggles",
+    "smilingOffset": [
+      31,
+      38
+    ],
+    "blinkingOffset": [
+      31,
+      22
+    ],
+    "headgear": "rebreather mask pushed up onto the brow",
+    "skinColor": "dark oily base with muted olive undertones, cracked leathery grain from heat exposure",
+    "distinctiveFeatures": "prominent vertical burn scar running from right temple to jawline",
+    "species": "human",
+    "facialExpression": "grim, cold contemptuous sneer"
   }
 ];

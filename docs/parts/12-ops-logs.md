@@ -42,53 +42,67 @@ gender-фильтр только для персонажей. 🆕 Фильтр 
 `sluggify()` выбрасывает не-ASCII, поэтому клиент передаёт **два названия**: `title` (UI, любой язык) и
 `originalTitle` (английский, для slug/NID/пути).
 
-```typescript
+​```typescript
 // game-engine-io/initialize-project.ts
 const projectSlug = sluggify(originalTitle || title);
 const newProjectNameEndingInDotLtProj = `_${projectSlug}.ltproj`;
-```
+​```
 
 ---
 
 ## 🚀 Запуск проекта
 
-```powershell
+​```powershell
+
 # Терминал 1 — Backend (Deno 2.9.8 LTS)
+
 cd C:\fe-infinity-lt-clone\fe-infinity-lt\server
 deno task server
+
 # = deno run --allow-all --watch --watch-exclude=portrait-processing/all-portrait-options.ts server.ts
-#   прогрев пикера идёт ПОСЛЕ serve() (server.ts), а не на импорте routes/index.ts
+
+# прогрев пикера идёт ПОСЛЕ serve() (server.ts), а не на импорте routes/index.ts
 
 # Терминал 2 — Frontend (Vite, HMR)
+
 cd C:\fe-infinity-lt-clone\fe-infinity-lt\client
-npm run dev            # http://localhost:5173
+npm run dev # http://localhost:5173
 
 # Терминал 3 — Mantella Proxy (chat + embeddings + images + vision)
+
 cd P:\Users\Alexey\Desktop\mantella_deepseek
-python main.py         # Flask http://127.0.0.1:5000, генератор = qwen_studio в GUI
-```
+python main.py # Flask http://127.0.0.1:5000, генератор = qwen_studio в GUI
+​```
 
 ⚠️ Движок и редактор на Windows запускаются embedded-питоном `electron\python_embed\python.exe`, **не `.venv`**.
-🆕 Ожидаемая последовательность консоли после старта (пикер здоров):
+Ожидаемая последовательность консоли после старта (пикер здоров):
 
-```text
+​```text
 Listening on http://localhost:8000/
 [portrait-picker] spawning warm powershell picker…
 [portrait-picker] warm powershell picker READY (1237 ms)
-```
+​```
 
-🆕 Для генерации портретов через Studio: в GUI прокси выбран генератор `qwen_studio`, авто-режим включён.
+Для генерации портретов через Studio: в GUI прокси выбран генератор `qwen_studio`, авто-режим включён.
 Опциональный жёсткий фикс на стороне сервера: `$env:PORTRAIT_IMAGE_GENERATOR = "qwen_studio"` перед
 `deno task server` (иначе сервер уважает выбор в GUI прокси).
 
 ### Проверка типов (после правок портретного конвейера)
 
-```powershell
+​```powershell
 cd C:\fe-infinity-lt-clone\fe-infinity-lt\server
 deno check routes/portrait-match.ts routes/portrait-manager-generate.ts routes/index.ts `
 ai/portrait-match.ts create-next-chapter.ts routes/generation-progress.ts `
-routes/get-portrait.ts routes/translate-locale.ts
-```
+routes/get-portrait.ts routes/translate-locale.ts routes/portrait-manager.ts
+
+cd C:\fe-infinity-lt-clone\fe-infinity-lt\client
+npx tsc --noEmit -p tsconfig.app.json
+​```
+
+⚠️ Известная предсуществующая ошибка клиента (не регрессия правок): `auto-atlas.ts` — `Type '{}' is not
+assignable to 'BlobPart'` ( `canvasToBlobPromise` лежит под `@ts-nocheck` и возвращает `Promise<{}>`;
+лечится аннотацией `as Blob | null` на результате). Ошибка `useState<LoadingAction>(null)` устранена
+включением `null` в union `LoadingAction` (см. «📊 Ключевые типы»).
 
 ### Прочие таски и CLI — без изменений относительно текущей версии части
 
@@ -97,22 +111,65 @@ routes/get-portrait.ts routes/translate-locale.ts
 
 ---
 
+## 🧹 Чистка артефактов портретного конвейера (runbook)
+
+### Сироты в проекте (`*.ltproj/resources/portraits`)
+
+После удалений/замен в библиотеке в проекте остаются PNG и строки `portraits.json`, на которые никто не
+ссылается. Удалять вслепую **нельзя**: портрет может быть назван прямо в командах событий. Проверка:
+
+​```text
+ссылка = имя встречается в game_data/*.json (кроме portraits.json) с границами имени
+(?<![A-Za-z0-9_])<name>(?![A-Za-z0-9_])   ← чтобы "Snag_ai" не матчился внутри "Snag_ai2"
+​```
+
+- `units.json` / события не ссылаются → PNG переносится в бэкап-папку, строка `portraits.json` удаляется;
+  `portraits.json` перед правкой копируется в `portraits.json.bak-<stamp>`.
+- `Man1..3 / OldMan1 / Woman1..2` в проекте — **не сироты по смыслу**: это портреты жителей для
+  villager-диалогов; отсутствие ссылки в текущих events ничего не доказывает. Не удалять.
+
+### Дубли оригиналов в `originals/`
+
+Исторически у атласов могли лежать пары `<name>.png` + `<name>.source.png` с одинаковыми байтами
+(legacy-оригинал статика + добитый из кэша исходник). Дедуп: при совпадении MD5 и размере библиотеки
+128×112 legacy `<name>.png` переносится в бэкап (атласу достаточно `.source.png`); для статиков наоборот
+оставляется `<name>.png`, а `.source.png` убирается.
+
+### Ремонт `portraits.json` после сбойного скрипта
+
+Если файл оказался вложенным массивом (`[[…]]`) или строки не удалились: источник правды — ближайший
+`portraits.json.bak-<stamp>` (снимается до каждой правки). Чтение/запись в PowerShell 5.1 — см. грабли ниже.
+
+### 🆕 PowerShell-грабли JSON (добавлено к списку из «🛠️ Шрифтовая тулза»)
+
+- **`ConvertFrom-Json` в PS 5.1 не разворачивает массив в пайплайне**: он отдаёт его ОДНИМ объектом.
+  `@($raw | ConvertFrom-Json)` даёт массив из одного элемента — самого массива; `$rows.Count` = 1, фильтры по
+  `$_.nid` работают по всему списку разом, а `ConvertTo-Json` пишет `[[…]]`.
+  **Правило:** сначала присвоить (`$p = $raw | ConvertFrom-Json`), затем разворачивать
+  (`while ($p -is [array] -and $p.Count -eq 1 -and $p[0] -is [array]) { $p = $p[0] }`), и только потом `@($p)`.
+- **`ConvertTo-Json`**: `-InputObject` (не пайплайн) держит массив массивом; обязательный `-Depth 10`
+  (иначе offset-массивы обрежутся); пустой список писать литералом `[]` (`@() | ConvertTo-Json` = `$null`).
+- Запись файлов — `[System.IO.File]::WriteAllText($p, $json, (New-Object Text.UTF8Encoding($false)))`
+  (UTF-8 без BOM); чтение — `ReadAllText`.
+
+---
+
 ## 📝 Логи
 
 **Backend:** `server/_logs/ltproj/0.log` (pretty-print JSON), контекст —
 `setCurrentLogger({ projectName, chapterNumber })`.
 
-```powershell
+​```powershell
 python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 30
-```
+​```
 
 **Фильтры:** `portrait`, `fallback`, `embedding`, `error`, `similarity`, `chapter`, `translate`, `klass`,
 `approved-draft`, `reconcile`, `battle-beats`, `cast-allegiance`, `concept-coverage`, `appearance-dossier`,
-`race-dossier`, `portrait-generate`, `universe`, `fill-json`, `backfill`, `vision`, 🆕 `portrait-fit`.
+`race-dossier`, `portrait-generate`, `universe`, `fill-json`, `backfill`, `vision`, `portrait-fit`.
 
 Опорные сообщения (что искать при разборе):
 
-```text
+​```text
 кэш / resume:      Resuming from saved generated chapter — skipping LLM generation
 [generateStructuredData: <fn>] Resumed from cache — skipping LLM call
 драфт / верность:  Using approved chapter draft — skipping second LLM draft
@@ -121,32 +178,36 @@ python C:\fe-infinity-lt-clone\read-logs.py "portrait,fallback,embedding,error" 
 внешность:         [appearance-dossier] rolled a new look for <name> (seed=…, race=…, universe=…)
 [portrait-generate] <unit>: generator=qwen_studio [gui-probe], prompt N chars
 [portrait-generate] <unit>: WxH (aspect …, want 1.333), N KB, generator=qwen_studio (…) — cached
-🆕 портрет-фит:    Portrait fit scoring finished { gameNid, scope, scored, skipped, llm, average, force }
+портрет-фит:       Portrait fit scoring finished { gameNid, scope, scored, skipped, llm, average, force }
 Portrait fit candidates scored { unitNid, count, best, bestScore }
-🆕 авто-генерация: пайплайн виден в консоли клиента (этапы в левой колонке карточки)
+🆕 originals:      [portrait-manager] <name>: pre-atlas source saved (1182×886, N KB, explicit|generation cache)
+🆕 идемпотентность:[portrait-manager] add "<name>": identical PNG already in the library — reused, no duplicate
+🆕 self-heal:      [portrait-generate] <unit>: cache marked consumed — «<name>.png» already in the library (self-heal)
+🆕 consumed warn:  [portrait-generate] consumed mark matched no cache for «<name>» (looked for: …) — library-mtime guard will cover it
+авто-генерация:    пайплайн виден в консоли клиента (этапы в левой колонке карточки / в PortraitPrepPanel)
 библиотека:        [portrait-library] overlay applied / auto-exported all-portrait-options.ts
 пикер:             [portrait-picker] warm powershell picker READY (N ms) / powershell stopped (server reset)
-```
+​```
 
 ⚠️ Несколько вызовов `genAppearanceDossier` в прокси — **не дубли**: у каждого свой `ROLL SEED`.
 `genRaceDossier` и `pickCharacterExpression` дедупятся нормально.
 Прокси (консоль mantella_deepseek): `image_gen: картинка готова за Nс` / `скачано N байт`; для генерации
 портретов ожидается вход в Studio (`create.qwen.com`), а не в чат. **Если картинка уходит в чат вместо
 Studio — прокси резолвит генератор по `model`; сервер больше `model` не шлёт (см. Конвейер 6).**
-🆕 **Портрет-фит и офлайн-сборка атласа серверных логов почти не пишут** (фит — один `logger.info` на скоринг,
-атлас — в `AutoAtlasResult.notes` и плашке досье).
+Портрет-фит и офлайн-сборка атласа серверных логов почти не пишут (фит — один `logger.info` на скоринг,
+атлас — в `AutoAtlasResult.notes` и плашке досье); пакетный проход главы логируется только клиентом.
 
 ---
 
 ## ⚙️ Конфигурация embedding
 
-```typescript
+​```typescript
 // vector-db/create-embedding.ts
 const localClient = new OpenAI({
 baseURL: Deno.env.get("EMBEDDING_BASE_URL") ?? "http://127.0.0.1:5000/v1",
 apiKey:  Deno.env.get("EMBEDDING_API_KEY")  ?? "dummy-key-for-local-proxy",
 });
-```
+​```
 
 Embedding детерминированный (SHA-256 на прокси), поэтому вектор пересчитывается только при реальном изменении
 текста; `species="human"` строку не добавляет → векторы людей не инвалидируются.

@@ -42,6 +42,7 @@ interface CharacterDetailModalProps {
 }
 
 type GeneratedImage = { base64: string; width: number; height: number };
+
 type GenResult = {
   success: boolean;
   status?: "idle" | "running" | "done" | "error";
@@ -53,6 +54,7 @@ type GenResult = {
   stale?: boolean;
   generator?: string;
 };
+
 type BuiltAtlas = {
   base64: string;
   dataUrl: string;
@@ -74,6 +76,7 @@ function mapAge(raw?: string): "child" | "young adult" | "mature adult" | "elder
   if (/mature|adult/.test(s)) return "mature adult";
   return "young adult";
 }
+
 function parsePalette(text?: string): { hex: string; name: string }[] {
   const out: { hex: string; name: string }[] = [];
   for (const part of (text ?? "").split(/[,;]/)) {
@@ -88,29 +91,63 @@ function parsePalette(text?: string): { hex: string; name: string }[] {
   }
   return out;
 }
+
 function headwearValue(raw?: string): string | undefined {
   const v = (raw ?? "").trim();
   if (!v || /^(none|nothing|n\/a|—|-)$/i.test(v)) return undefined;
   return v;
 }
+
 function normPortraitNid(v?: string | null): string {
   return (v ?? "").trim().replace(/\.png$/i, "").toLowerCase();
 }
+
+/**
+ * 🆕 Имя файла библиотеки для сгенерированного портрета этого юнита.
+ * Пробелы СОХРАНЯЮТСЯ (в отличие от стема кэша генерации на сервере).
+ */
+function libraryBaseName(unitNid: string, name: string): string {
+  return (
+    (unitNid || name).replace(/\.png$/i, "").replace(/[\/\\]/g, "_").replace(/\.\./g, "_") ||
+    "portrait"
+  );
+}
+
+/** 🆕 Неймспейс сгенерированных портретов юнита: base, base_ai, base_ai2… */
+function generatedNameCandidates(base: string): string[] {
+  return [base, `${base}_ai`, `${base}_ai2`, `${base}_ai3`, `${base}_ai4`, `${base}_ai5`];
+}
+
+/**
+ * 🆕 Свой сгенерированный портрет: текущий nid попадает в неймспейс юнита.
+ * Такой портрет ЗАМЕНЯЕТСЯ на месте (update) — повторные генерации больше не
+ * плодят «_ai2 / _ai3». Чужой библиотечный портрет (Man1 и т.п.) в неймспейс
+ * не входит и никогда не перезаписывается.
+ */
+function ownedGeneratedName(currentNid: string | undefined | null, base: string): string | null {
+  const cur = normPortraitNid(currentNid);
+  if (!cur) return null;
+  return generatedNameCandidates(base).find((c) => normPortraitNid(c) === cur) ?? null;
+}
+
 function fitTextClass(score: number): string {
   if (score >= 80) return "text-emerald-600 dark:text-emerald-400";
   if (score >= 55) return "text-amber-600 dark:text-amber-400";
   return "text-rose-600 dark:text-rose-400";
 }
+
 function fitBarClass(score: number): string {
   if (score >= 80) return "bg-gradient-to-r from-emerald-500 to-teal-400";
   if (score >= 55) return "bg-gradient-to-r from-amber-500 to-yellow-400";
   return "bg-gradient-to-r from-rose-500 to-red-400";
 }
+
 function fitBadgeClass(score: number): string {
   if (score >= 80) return "bg-emerald-500/90 text-white";
   if (score >= 55) return "bg-amber-500/90 text-black";
   return "bg-rose-500/90 text-white";
 }
+
 function fitLabel(score: number): string {
   if (score >= 90) return "near-perfect fit";
   if (score >= 80) return "strong fit";
@@ -118,6 +155,7 @@ function fitLabel(score: number): string {
   if (score >= 30) return "weak fit";
   return "poor fit";
 }
+
 function FitBar({ score }: { score: number }) {
   return (
     <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -245,6 +283,7 @@ export default function CharacterDetailModal({
   const fitScoreTokenRef = useRef(0);
 
   useEffect(() => { setLiveMatch(portraitMatch ?? null); }, [portraitMatch]);
+
   useEffect(() => {
     fitTokenRef.current++;
     fitScoreTokenRef.current++;
@@ -255,17 +294,23 @@ export default function CharacterDetailModal({
     setFitScoring(false);
     setLocalAssigned(null);
   }, [unitNid]);
+
   useEffect(() => {
     if (localAssigned && normPortraitNid(currentPortraitNid) === normPortraitNid(localAssigned)) {
       setLocalAssigned(null);
     }
   }, [currentPortraitNid, localAssigned]);
+
   useEffect(() => () => { fitTokenRef.current++; fitScoreTokenRef.current++; }, []);
 
   const effectiveCurrentNid = localAssigned ?? currentPortraitNid;
   const matchIsCurrent = !!liveMatch &&
     normPortraitNid(liveMatch.portraitNid) === normPortraitNid(effectiveCurrentNid);
   const matchIsStale = !!liveMatch && !matchIsCurrent;
+
+  // 🆕 Куда пойдёт сохранение: замена своего портрета или новая запись.
+  const generatedBase = libraryBaseName(unitNid, name);
+  const ownedGenerated = ownedGeneratedName(effectiveCurrentNid, generatedBase);
 
   const refreshLiveMatch = useCallback(async () => {
     try {
@@ -377,6 +422,7 @@ export default function CharacterDetailModal({
     catch (e) { setAppearanceError(e instanceof Error ? e.message : String(e)); }
     finally { setAppearanceBusy(false); }
   };
+
   const runRepickExpression = async () => {
     if (!onRepickExpression || expressionBusy) return;
     setExpressionBusy(true);
@@ -391,6 +437,7 @@ export default function CharacterDetailModal({
       setExpressionBusy(false);
     }
   };
+
   const copyPortraitPrompt = async () => {
     if (!appearanceDossier?.portraitPrompt) return;
     try {
@@ -469,6 +516,7 @@ export default function CharacterDetailModal({
     if (atlasBuiltForRef.current === genImage.base64) return;
     startAtlasBuild(genImage);
   }, [genImage, startAtlasBuild, resetAtlas]);
+
   useEffect(() => () => { atlasTokenRef.current++; }, []);
 
   const runGeneratePortrait = async () => {
@@ -493,6 +541,7 @@ export default function CharacterDetailModal({
       setGenBusy(false);
     }
   };
+
   const retryAtlasBuild = () => {
     if (!genImage || genBusy || genSaving || atlasBusy) return;
     autoSavedForRef.current = null;
@@ -501,11 +550,20 @@ export default function CharacterDetailModal({
 
   // ==========================================================================
   // SAVE & ASSIGN — автоматически после генерации + сборки атласа.
+  //
+  // 🆕 ДУБЛЕЙ БОЛЬШЕ НЕТ: если текущий портрет — наш же сгенерированный
+  //    (base / base_aiN от nid этого юнита), идёт POST /portrait-manager/update
+  //    ПОВЕРХ него, а не add под следующим свободным именем. Новая запись
+  //    создаётся только когда портрета нет или он чужой библиотечный.
+  // 🆕 ИСХОДНИК: вместе с атласом уходит originalImageBase64 — нетронутый кадр
+  //    генератора. Сервер кладёт его в originals/<name>.source.png (атлас —
+  //    производный артефакт, восстановить его из атласа нельзя).
   // 🆕 После assign пересчитываем процент для НОВОГО портрета БЕЗ force:
   //    для нового имени записи ещё нет → сервер посчитает один раз; если
   //    запись уже свежая — сервер сам пропустит (никакого лишнего LLM).
   // ==========================================================================
   const autoSavedForRef = useRef<string | null>(null);
+
   const saveGeneratedPortrait = useCallback(async () => {
     if (!genImage || genBusy || genSaving || atlasBusy || !appearanceDossier) return;
     setGenSaving(true); setGenError(null);
@@ -515,6 +573,8 @@ export default function CharacterDetailModal({
       const hair = splitHairDescription(d.hair);
       const usedAtlas = atlas;
       const imageBase64 = usedAtlas ? usedAtlas.base64 : genImage.base64;
+      // Исходник имеет смысл слать только когда на диск ляжет НЕ он сам.
+      const originalImageBase64 = usedAtlas ? genImage.base64 : undefined;
       const baseMeta = {
         gender: (characterIdea?.gender === "female" ? "female" : "male") as "male" | "female",
         age: mapAge(characterIdea?.age),
@@ -530,29 +590,77 @@ export default function CharacterDetailModal({
         distinctiveFeatures: d.distinctiveFeatures?.trim() || undefined,
         headgear: headwearValue(d.accessories),
       };
-      const base = (unitNid || name).replace(/\.png$/i, "").replace(/[\/\\]/g, "_").replace(/\.\./g, "_") || "portrait";
-      const candidates = [base, `${base}_ai`, `${base}_ai2`, `${base}_ai3`, `${base}_ai4`, `${base}_ai5`];
+
+      const base = libraryBaseName(unitNid, name);
+      const owned = ownedGeneratedName(effectiveCurrentNid, base);
       let savedName: string | null = null;
-      for (const cand of candidates) {
+      let replaced = false;
+
+      // 1) Свой сгенерированный портрет — заменяем на месте.
+      if (owned) {
         try {
-          await apiCall("portrait-manager/add", { method: "POST", body: { metadata: { ...baseMeta, originalName: cand }, imageBase64 } });
-          savedName = cand; break;
+          await apiCall("portrait-manager/update", {
+            method: "POST",
+            body: {
+              originalName: owned,
+              metadata: { ...baseMeta, originalName: owned },
+              imageBase64,
+              originalImageBase64,
+            },
+          });
+          savedName = owned;
+          replaced = true;
         } catch (e) {
-          if (/already exists/i.test(e instanceof Error ? e.message : String(e))) continue;
-          throw e;
+          const msg = e instanceof Error ? e.message : String(e);
+          // Запись исчезла из библиотеки (удалили/переименовали) — создаём новую.
+          if (!/not found/i.test(msg)) throw e;
+        }
+      }
+
+      // 2) Новая запись: первое свободное имя в неймспейсе юнита.
+      if (!savedName) {
+        for (const cand of generatedNameCandidates(base)) {
+          try {
+            await apiCall("portrait-manager/add", {
+              method: "POST",
+              body: {
+                metadata: { ...baseMeta, originalName: cand },
+                imageBase64,
+                originalImageBase64,
+              },
+            });
+            savedName = cand;
+            break;
+          } catch (e) {
+            if (/already exists/i.test(e instanceof Error ? e.message : String(e))) continue;
+            throw e;
+          }
         }
       }
       if (!savedName) throw new Error("All candidate names are taken — rename an existing portrait first.");
-      await apiCall("portrait-manager/assign", { method: "POST", body: { directory, gameNid, unitNid, portraitName: savedName } });
+
+      await apiCall("portrait-manager/assign", {
+        method: "POST",
+        body: { directory, gameNid, unitNid, portraitName: savedName },
+      });
+
+      const sourceNote = usedAtlas
+        ? ` Untouched ${genImage.width}×${genImage.height} source kept in originals/${savedName}.source.png.`
+        : "";
+      const head = replaced
+        ? `Replaced «${savedName}» in place (no duplicate entry)`
+        : `Saved «${savedName}» to the library`;
+      const body = usedAtlas
+        ? `animated 128×112 atlas (blink + talk + smile), stored losslessly. Eyes (${usedAtlas.blinkOffset.join(", ")}) · mouth (${usedAtlas.smileOffset.join(", ")}).`
+        : `baked 96×80 game frame, full-resolution original kept in originals/.`;
+
       setGenImage(null);
       setGenStale(false);
       setLocalAssigned(savedName);
       setLiveMatch(null);
       setFitCandidates(null);
       setFitMsg(null);
-      setGenSavedMsg(usedAtlas
-        ? `Saved «${savedName}» to the library and assigned it to ${name}: animated 128×112 atlas (blink + talk + smile), stored losslessly. Eyes (${usedAtlas.blinkOffset.join(", ")}) · mouth (${usedAtlas.smileOffset.join(", ")}). The face is already updated.`
-        : `Saved «${savedName}» to the library and assigned it to ${name}: baked 96×80 game frame, full-resolution original kept in originals/. The face is already updated.`);
+      setGenSavedMsg(`${head} and assigned it to ${name}: ${body}${sourceNote} The face is already updated.`);
       onPortraitChanged();
       // 🆕 без force: новый портрет посчитается один раз, свежая запись — пропустится.
       void scoreCurrentPortrait();
@@ -561,7 +669,11 @@ export default function CharacterDetailModal({
     } finally {
       setGenSaving(false);
     }
-  }, [genImage, genBusy, genSaving, atlasBusy, appearanceDossier, atlas, race, characterIdea?.gender, characterIdea?.age, unitNid, name, directory, gameNid, onPortraitChanged, scoreCurrentPortrait]);
+  }, [
+    genImage, genBusy, genSaving, atlasBusy, appearanceDossier, atlas, race,
+    characterIdea?.gender, characterIdea?.age, unitNid, name, directory, gameNid,
+    effectiveCurrentNid, onPortraitChanged, scoreCurrentPortrait,
+  ]);
 
   useEffect(() => {
     if (!genImage || genBusy || genSaving || atlasBusy || !appearanceDossier) return;
@@ -581,6 +693,7 @@ export default function CharacterDetailModal({
           <Button variant="ghost" size="icon" className="absolute top-3 right-3 h-8 w-8 z-10 bg-background/80 hover:bg-background" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
+
           <div className="grid grid-cols-1 md:grid-cols-[280px_1fr] gap-6 p-6">
             <div className="flex flex-col items-center">
               <div className={`group relative w-full max-w-[280px] rounded-lg overflow-hidden border-2 shadow-lg bg-muted ${isDead ? "grayscale" : ""} ${isProtagonist ? "border-yellow-500 ring-4 ring-yellow-500/30" : ""}`}>
@@ -631,6 +744,7 @@ export default function CharacterDetailModal({
               >
                 <ImagePlus className="h-3.5 w-3.5 mr-1" /> Assign portrait
               </Button>
+
               <Button
                 type="button" size="sm"
                 className="mt-1.5 w-full max-w-[280px]"
@@ -641,6 +755,7 @@ export default function CharacterDetailModal({
                 {fitBusy ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Gauge className="h-3.5 w-3.5 mr-1" />}
                 {fitBusy ? "Scoring portraits…" : "Auto-pick portrait"}
               </Button>
+
               <Button
                 type="button" size="sm"
                 className="mt-1.5 w-full max-w-[280px]"
@@ -648,7 +763,9 @@ export default function CharacterDetailModal({
                 disabled={genBusy || genSaving || atlasBusy || appearanceBusy || expressionBusy || !appearanceDossier}
                 title={!appearanceDossier
                   ? "First roll an appearance in the Appearance (AI) section — the image prompt is built from that look snapshot."
-                  : "Generate the image via the local proxy, build the 128×112 atlas offline, SAVE it to the library, ASSIGN it to this character and re-score its fit % automatically."}
+                  : ownedGenerated
+                    ? `Generate the image via the local proxy, build the 128×112 atlas offline, REPLACE «${ownedGenerated}» in place, assign it and re-score its fit % automatically. The untouched source is kept.`
+                    : "Generate the image via the local proxy, build the 128×112 atlas offline, SAVE it to the library, ASSIGN it to this character and re-score its fit % automatically. The untouched source is kept."}
               >
                 {genBusy ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5 mr-1" />}
                 {genBusy ? "Generating…" : "Generate portrait"}
@@ -673,6 +790,7 @@ export default function CharacterDetailModal({
                       <span className="rounded bg-amber-500/15 px-1 py-0.5 normal-case tracking-normal text-amber-600 dark:text-amber-400">static fallback</span>
                     ) : null}
                   </div>
+
                   {genBusy && (
                     <div className="flex items-start gap-2 text-[11px] leading-snug text-muted-foreground">
                       <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -688,7 +806,11 @@ export default function CharacterDetailModal({
                   {genSaving && (
                     <div className="flex items-start gap-2 text-[11px] leading-snug text-muted-foreground">
                       <Loader2 className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin" />
-                      <span>Saving to the library & assigning to {name}…</span>
+                      <span>
+                        {ownedGenerated
+                          ? <>Replacing <b className="font-semibold">«{ownedGenerated}»</b> & assigning to {name}…</>
+                          : <>Saving to the library & assigning to {name}…</>}
+                      </span>
                     </div>
                   )}
                   {fitScoring && (
@@ -697,6 +819,7 @@ export default function CharacterDetailModal({
                       <span>Re-scoring the fit % for the new portrait…</span>
                     </div>
                   )}
+
                   {genStale && !genImage && !genBusy && (
                     <p className="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
                       The cached image was made for an older look/prompt. Press <b>Generate portrait</b> to render the current one.
@@ -708,6 +831,7 @@ export default function CharacterDetailModal({
                   {genSavedMsg && (
                     <p className="text-[11px] leading-snug text-emerald-600 dark:text-emerald-400">{genSavedMsg}</p>
                   )}
+
                   {genImage && !genBusy && (
                     <>
                       <img
@@ -720,6 +844,23 @@ export default function CharacterDetailModal({
                           ? "Main 96×80 frame — what the game renders"
                           : `Source ${genImage.width}×${genImage.height}`}
                       </div>
+
+                      {/* 🆕 Куда ляжет сохранение — видно ДО нажатия Save. */}
+                      <div className={`rounded border px-1.5 py-1 text-[10px] leading-snug ${
+                        ownedGenerated
+                          ? "border-sky-400/40 bg-sky-500/10 text-sky-700 dark:text-sky-300"
+                          : "border-border bg-muted/40 text-muted-foreground"
+                      }`}>
+                        {ownedGenerated ? (
+                          <>Will <b className="font-semibold">replace «{ownedGenerated}»</b> in place — no duplicate library entry.</>
+                        ) : (
+                          <>Will be saved as a new library entry <code className="rounded bg-muted px-1">{generatedBase}</code>.</>
+                        )}
+                        {atlas && (
+                          <> Source {genImage.width}×{genImage.height} is kept in <code className="rounded bg-muted px-1">originals/</code>.</>
+                        )}
+                      </div>
+
                       {atlas && (
                         <>
                           <img src={atlas.dataUrl} alt="Full atlas" className="w-full rounded border [image-rendering:pixelated]" />
@@ -752,9 +893,11 @@ export default function CharacterDetailModal({
                       )}
                       <div className="flex flex-wrap gap-1.5">
                         <Button size="sm" className="flex-1" onClick={saveGeneratedPortrait} disabled={genSaving || atlasBusy}
-                          title="Save this image to the library, assign it and re-score its fit % (runs automatically after generation).">
+                          title={ownedGenerated
+                            ? `Replace «${ownedGenerated}» with this image, assign it and re-score its fit % (runs automatically after generation).`
+                            : "Save this image to the library, assign it and re-score its fit % (runs automatically after generation)."}>
                           {genSaving ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Save className="h-3.5 w-3.5 mr-1" />}
-                          Save & assign
+                          {ownedGenerated ? "Replace & assign" : "Save & assign"}
                         </Button>
                         {!atlas && !atlasBusy && (
                           <Button size="sm" variant="outline" onClick={retryAtlasBuild} disabled={genSaving} title="Retry the offline atlas build">
@@ -769,6 +912,7 @@ export default function CharacterDetailModal({
                   )}
                 </div>
               )}
+
               {portraitMissing && (
                 <p className="mt-1 max-w-[280px] text-center text-[11px] leading-snug text-amber-600 dark:text-amber-400">
                   No portrait found for this character — assign one from the library or run Auto-pick.
@@ -825,9 +969,9 @@ export default function CharacterDetailModal({
                   <div className="flex flex-wrap gap-2">
                     <span className={`inline-block px-2.5 py-1 text-xs font-medium rounded-full ${
                       characterIdea.firstSeenAs === "ally" ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30"
-                      : characterIdea.firstSeenAs === "boss" ? "bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30"
-                      : characterIdea.firstSeenAs === "enemy non-boss" ? "bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30"
-                      : "bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/30"}`}>
+                        : characterIdea.firstSeenAs === "boss" ? "bg-red-500/15 text-red-700 dark:text-red-300 border border-red-500/30"
+                          : characterIdea.firstSeenAs === "enemy non-boss" ? "bg-orange-500/15 text-orange-700 dark:text-orange-300 border border-orange-500/30"
+                            : "bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/30"}`}>
                       {(ideaT?.firstSeenAs || characterIdea.firstSeenAs).toUpperCase()}
                     </span>
                     {characterIdea?.role && (
@@ -864,6 +1008,7 @@ export default function CharacterDetailModal({
                   <LoreText translated={ideaT?.personality} original={characterIdea.personality} className="text-sm text-foreground/90 leading-relaxed italic" />
                 </Section>
               )}
+
               {characterIdea?.physicalDescription && (
                 <Section title="Physical Description" icon={<ScrollText className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.physicalDescription} original={characterIdea.physicalDescription} className="text-sm text-foreground/90 leading-relaxed" />
@@ -879,6 +1024,7 @@ export default function CharacterDetailModal({
                     <b className="font-medium text-foreground/80"> Generation re-scores the new portrait automatically</b>; chapter generation
                     scores every new character — the % badge is visible on roster cards.
                   </p>
+
                   {matchIsCurrent && liveMatch ? (
                     <div className="rounded-md border bg-background p-3 space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -917,6 +1063,7 @@ export default function CharacterDetailModal({
                       )}
                     </div>
                   )}
+
                   <div className="flex flex-wrap items-center gap-2">
                     <Button size="sm" variant="outline" onClick={() => scoreCurrentPortrait(true)}
                       disabled={fitScoring || fitBusy || !!fitAssigning || !effectiveCurrentNid}
@@ -935,8 +1082,10 @@ export default function CharacterDetailModal({
                       </span>
                     )}
                   </div>
+
                   {fitError && <p className="text-xs text-red-500 whitespace-pre-line">{fitError}</p>}
                   {fitMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{fitMsg}</p>}
+
                   {fitCandidates && fitCandidates.length > 0 && (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {fitCandidates.map((c) => {
@@ -1017,6 +1166,10 @@ export default function CharacterDetailModal({
                       <b className="font-medium text-foreground/80"> v20.3 portrait canon</b>. The image itself is generated,
                       atlas-built, <b className="font-medium text-foreground/80">saved, assigned and re-scored automatically</b> by the
                       <b className="font-medium text-foreground/80"> Generate portrait</b> button under the portrait on the left.
+                      {ownedGenerated && (
+                        <> Your generated portrait <code className="rounded bg-muted px-1">{ownedGenerated}</code> is
+                          <b className="font-medium text-foreground/80"> replaced in place</b> on the next generation — the library keeps one entry per character.</>
+                      )}
                     </p>
                     <DossierRow label="Summary" translated={dT?.summary} original={appearanceDossier.summary} />
                     <DossierRow label="Race" translated={dT?.race} original={appearanceDossier.race} />
@@ -1032,6 +1185,7 @@ export default function CharacterDetailModal({
                     <DossierRow label="Distinctive features" translated={dT?.distinctiveFeatures} original={appearanceDossier.distinctiveFeatures} />
                     <PaletteRow label="Palette" translated={dT?.palette} original={appearanceDossier.palette} />
                     <DossierRow label="Vibe" translated={dT?.vibe} original={appearanceDossier.vibe} />
+
                     <details className="mt-2 rounded-md border bg-background p-3">
                       <summary className="text-[10px] uppercase tracking-wide text-muted-foreground font-medium cursor-pointer select-none hover:text-foreground">
                         Portrait prompt (EN — v20.3 blocks, {appearanceDossier.portraitPrompt?.length ?? 0} chars)
@@ -1040,6 +1194,7 @@ export default function CharacterDetailModal({
                         {appearanceDossier.portraitPrompt}
                       </p>
                     </details>
+
                     <div className="flex flex-wrap items-center gap-2 pt-1">
                       <Button size="sm" variant="outline" onClick={copyPortraitPrompt} disabled={!appearanceDossier.portraitPrompt}>
                         {promptCopied ? (<><Check className="h-3.5 w-3.5 mr-1" /> Copied</>) : (<><Copy className="h-3.5 w-3.5 mr-1" /> Copy prompt</>)}
@@ -1090,16 +1245,19 @@ export default function CharacterDetailModal({
                   <LoreText translated={ideaT?.inGameDescription} original={inGameDescOriginal} className="text-sm text-muted-foreground italic border-l-2 border-muted-foreground/30 pl-3" />
                 </Section>
               )}
+
               {characterIdea?.description && (
                 <Section title="Description" icon={<Sparkles className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.description} original={characterIdea.description} className="text-sm text-foreground/90 leading-relaxed" />
                 </Section>
               )}
+
               {characterIdea?.backstory && (
                 <Section title="Backstory" icon={<Heart className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.backstory} original={characterIdea.backstory} className="text-sm text-foreground/90 leading-relaxed italic" />
                 </Section>
               )}
+
               {characterIdea?.motivation && (
                 <Section title="Motivation" icon={<Target className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.motivation} original={characterIdea.motivation} className="text-sm text-foreground/90 leading-relaxed" />
@@ -1138,6 +1296,7 @@ export default function CharacterDetailModal({
                   <StatsGrid bases={unitData!.bases!} growths={unitData?.growths} capMods={unitData?.stat_cap_modifiers} basesTitle="Base stats" growthsTitle="Growth rates" />
                 </Section>
               )}
+
               {weaponRanks.length > 0 && (
                 <Section title="Weapon Proficiency" icon={<Sword className="h-4 w-4" />}>
                   <div className="flex flex-wrap gap-1.5">
@@ -1147,6 +1306,7 @@ export default function CharacterDetailModal({
                   </div>
                 </Section>
               )}
+
               {(allSkills.length > 0 || unitData?.starting_items?.length) && (
                 <Section title="Combat" icon={<Sword className="h-4 w-4" />}>
                   {allSkills.length > 0 && (
@@ -1171,6 +1331,7 @@ export default function CharacterDetailModal({
                   )}
                 </Section>
               )}
+
               {characterIdea?.deathQuote && (
                 <Section title="Death Quote" icon={<Quote className="h-4 w-4" />}>
                   <LoreText translated={ideaT?.deathQuote} original={characterIdea.deathQuote} quote
@@ -1181,6 +1342,7 @@ export default function CharacterDetailModal({
           </div>
         </div>
       </div>
+
       <PortraitPickerDialog
         open={pickerOpen} onOpenChange={setPickerOpen}
         unitNid={unitNid} unitName={name} gameNid={gameNid} directory={directory}
@@ -1209,9 +1371,11 @@ function Section({ title, icon, children }: { title: string; icon: React.ReactNo
     </div>
   );
 }
+
 function InfoGrid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-x-3 gap-y-2">{children}</div>;
 }
+
 function InfoItem({ label, value, highlight }: { label: string; value?: string; highlight?: boolean }) {
   if (!value) return null;
   return (
@@ -1221,6 +1385,7 @@ function InfoItem({ label, value, highlight }: { label: string; value?: string; 
     </div>
   );
 }
+
 function DossierRow({ label, translated, original }: { label: string; translated?: string; original?: string }) {
   if (!original && !translated) return null;
   return (
@@ -1230,6 +1395,7 @@ function DossierRow({ label, translated, original }: { label: string; translated
     </div>
   );
 }
+
 function PaletteRow({ label, translated, original }: { label: string; translated?: string; original?: string }) {
   if (!original && !translated) return null;
   const swatches = parsePalette(original);
@@ -1251,6 +1417,7 @@ function PaletteRow({ label, translated, original }: { label: string; translated
     </div>
   );
 }
+
 function LoreText({ translated, original, className, quote }: { translated?: string; original?: string; className?: string; quote?: boolean }) {
   const primary = translated || original;
   if (!primary) return null;
@@ -1269,6 +1436,7 @@ function LoreText({ translated, original, className, quote }: { translated?: str
     </div>
   );
 }
+
 function StatsGrid({ bases, growths, capMods, basesTitle, growthsTitle }: {
   bases: Record<string, number>; growths?: Record<string, number>; capMods?: Record<string, number>;
   basesTitle: string; growthsTitle: string;

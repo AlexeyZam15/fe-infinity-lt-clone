@@ -2,11 +2,28 @@
 // Portrait Manager: list / add / update / delete / auto-frame / pick-file.
 // assign и image вынесены в отдельные модули и реэкспортируются ниже.
 //
-// 🆕 ORIGINALS ДЛЯ АТЛАСОВ: сервер сохраняет нетронутый pre-atlas исходник
-// (явный body.originalImageBase64 либо сырой PNG из кэша генерации).
-// 🆕 CONSUME: после успешного add помечаем кэш генерации consumed, чтобы
-// карточка не повторяла авто-сохранение/assign/LLM-скоринг при каждом открытии.
+// 🆕 ИСХОДНИК АТЛАСА: у сгенерированного портрета «оригинал» — это НЕ атлас,
+// а дорисованный прокси кадр 1024×768 (атлас — производный артефакт: даунскейл,
+// снап палитры, кейинг, painted blink/talk). Он кладётся в
+//   assets/portraits/originals/<name>.source.png
+// (явный body.originalImageBase64, иначе сырой PNG из кэша генерации).
+// Почему не <name>.png: этот путь занят нетронутым аплоадом СТАТИКА, и его
+// целенаправленно удаляют CLI optimize-portrait-png («redundant original» у
+// атласа) и saveOriginalPortrait; repair подставляет его как портрет.
+// .source.png не трогает ни один из этих механизмов.
+//
+// 🆕 FIX имён: кэш генерации санитайзит стем ("Sergeant Vexx" → "Sergeant_Vexx"),
+// а поиск исходника сравнивал сырое имя → не находил НИКОГДА для имён с
+// пробелом/точкой/кириллицей. Обе стороны приводятся к одному виду.
+//
+// 🆕 ИДЕМПОТЕНТНЫЙ ADD: если под этим именем уже лежит ТОТ ЖЕ САМЫЙ PNG
+// (повторное авто-сохранение той же генерации: другая вкладка, залипший кэш),
+// отвечаем успехом на существующем имени, а не 409. Клиентский перебор
+// кандидатов не уходит в «_ai» — дубль библиотеки не рождается.
+//
+// 🆕 CONSUME: после успешного add помечаем кэш генерации consumed.
 // ============================================================================
+
 import { ensureDir } from "@std/fs";
 import { join } from "@std/path";
 import { PortraitMetadataSchema, type PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
@@ -54,14 +71,19 @@ const ATLAS_WIDTH = 128;
 const ATLAS_HEIGHT = 112;
 const MAX_IMAGE_BASE64_CHARS = 32 * 1024 * 1024;
 const MAX_IMAGE_BYTES = Math.floor(MAX_IMAGE_BASE64_CHARS * 3 / 4);
+/** 🆕 Суффикс дорисованного исходника атласа (не путать с аплоадом статика). */
+const SOURCE_SUFFIX = ".source.png";
 
 applyPortraitLibraryOverlay();
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
+
 function cleanName(raw: unknown): string | null { return cleanPortraitName(raw); }
+
 function fmtMb(chars: number): string { return `${(chars * 3 / 4 / 1024 / 1024).toFixed(1)} MB`; }
+
 function imagePayloadError(b64: unknown): string | null {
   if (typeof b64 !== "string" || b64.length === 0) {
     return "No image was sent (imageBase64 is empty). Choose or drop a PNG first.";
@@ -75,23 +97,43 @@ function imagePayloadError(b64: unknown): string | null {
   }
   return null;
 }
+
 function decodeBase64Image(b64: unknown): Uint8Array | null {
   if (imagePayloadError(b64)) return null;
   const raw = (b64 as string).startsWith("data:") ? (b64 as string).split(",")[1] : (b64 as string);
   try { return Uint8Array.from(atob(raw), (c) => c.charCodeAt(0)); } catch { return null; }
 }
+
 function bytesToBase64(buf: Uint8Array): string {
   let bin = "";
   for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
   return btoa(bin);
 }
+
+/** 🆕 Побайтовое сравнение — для идемпотентного add. */
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/**
+ * 🆕 Единый санитайзер стема кэша генерации (portrait-manager-generate.ts:
+ * safeFile). Имя портрета хранит пробелы, файл кэша — нет; сравнивать можно
+ * только приведёнными к одному виду.
+ */
+function cacheStem(v: string): string { return v.replace(/[^a-zA-Z0-9_-]/g, "_"); }
+
 function vectorTypeFor(gender: string): VectorType {
   return gender === "male" ? "portraits-male" : "portraits-female";
 }
+
 interface PngSize { width: number; height: number }
+
 function isAtlasSize(width: number, height: number): boolean {
   return width === ATLAS_WIDTH && height === ATLAS_HEIGHT;
 }
+
 function pngSizeFromBytes(buf: Uint8Array): PngSize | null {
   if (buf.length < 24) return null;
   if (buf[0] !== 0x89 || buf[1] !== 0x50 || buf[2] !== 0x4e || buf[3] !== 0x47) return null;
@@ -100,6 +142,7 @@ function pngSizeFromBytes(buf: Uint8Array): PngSize | null {
   if (!width || !height) return null;
   return { width, height };
 }
+
 function validatePngBytes(buf: Uint8Array): string | null {
   if (buf.length < 33) return "File is too small to be a PNG.";
   const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -118,6 +161,7 @@ function validatePngBytes(buf: Uint8Array): string | null {
   if (!pngSizeFromBytes(buf)) return "PNG header reports a zero size.";
   return null;
 }
+
 async function readPngSize(path: string): Promise<PngSize | null> {
   let file: Deno.FsFile | null = null;
   try {
@@ -129,6 +173,7 @@ async function readPngSize(path: string): Promise<PngSize | null> {
   } catch { return null; }
   finally { try { file?.close(); } catch { /* already closed */ } }
 }
+
 function applyStaticPortraitRule(meta: PortraitMetadata, width: number, height: number): boolean {
   if (isAtlasSize(width, height)) { delete meta.staticPortrait; return false; }
   meta.staticPortrait = true;
@@ -136,9 +181,11 @@ function applyStaticPortraitRule(meta: PortraitMetadata, width: number, height: 
   meta.smilingOffset = [0, 0];
   return true;
 }
+
 function staticNote(width: number, height: number): string {
   return `Static portrait ${width}x${height} — baked into a 96×80 game frame on save; no blink/talk frames, offsets stored as 0,0. The untouched upload is kept in originals/.`;
 }
+
 function originalPayloadBytes(b64: unknown): Uint8Array | null {
   if (typeof b64 !== "string" || !b64) return null;
   const raw = b64.startsWith("data:") && b64.includes(",") ? b64.split(",")[1] : b64;
@@ -149,62 +196,112 @@ function originalPayloadBytes(b64: unknown): Uint8Array | null {
     return bytes;
   } catch { return null; }
 }
+
+// ---------------------------------------------------------------------------
+// 🆕 Дорисованный исходник атласа: originals/<name>.source.png
+// ---------------------------------------------------------------------------
+
+function sourcePath(name: string): string { return join(ORIGINALS_DIR, `${name}${SOURCE_SUFFIX}`); }
+
+function sourceNote(name: string): string {
+  return `Pre-atlas source kept untouched in assets/portraits/originals/${name}${SOURCE_SUFFIX} — rebuild or re-crop the atlas from it any time.`;
+}
+
+async function saveGeneratedSource(name: string, bytes: Uint8Array): Promise<void> {
+  try {
+    await ensureDir(ORIGINALS_DIR);
+    await Deno.writeFile(sourcePath(name), bytes);
+  } catch (e) { console.warn(`[portrait-manager] source backup failed for "${name}":`, e); }
+}
+
+async function readGeneratedSource(name: string): Promise<Uint8Array | null> {
+  try { return await Deno.readFile(sourcePath(name)); } catch { return null; }
+}
+
+async function removeGeneratedSource(name: string): Promise<boolean> {
+  try { await Deno.remove(sourcePath(name)); return true; } catch { return false; }
+}
+
+/**
+ * 🆕 Сырой PNG генерации из кэша (data/generated-portraits/<game>__<unit>.png).
+ * Сравнение имён приведено к стему кэша — иначе "Sergeant Vexx" никогда не
+ * совпадёт с "Sergeant_Vexx" и оригинал не сохранится.
+ */
 async function findGeneratedOriginal(name: string): Promise<Uint8Array | null> {
   const base = name.replace(/_ai\d*$/i, "");
+  const wanted = new Set([cacheStem(base).toLowerCase(), cacheStem(name).toLowerCase()]);
   try {
     let best: { path: string; mtime: number } | null = null;
     for await (const e of Deno.readDir(GENERATED_DIR)) {
       if (!e.isFile || !e.name.toLowerCase().endsWith(".png")) continue;
       const stem = e.name.replace(/\.png$/i, "");
       const unit = stem.includes("__") ? stem.split("__").pop()! : stem;
-      if (unit !== base && unit !== name) continue;
+      if (!wanted.has(unit.toLowerCase())) continue;
       const p = join(GENERATED_DIR, e.name);
       const st = await Deno.stat(p);
       const m = st.mtime?.getTime() ?? 0;
       if (!best || m > best.mtime) best = { path: p, mtime: m };
     }
-    if (best) return await Deno.readFile(best.path);
+    if (best) {
+      const bytes = await Deno.readFile(best.path);
+      const s = pngSizeFromBytes(bytes);
+      // в кэше должен лежать ИСХОДНИК; атлас исходником не является
+      if (s && isAtlasSize(s.width, s.height)) return null;
+      return bytes;
+    }
   } catch { /* кэша нет — не фатально */ }
   return null;
 }
-async function saveExplicitOriginal(name: string, bytes: Uint8Array): Promise<void> {
-  try {
-    await ensureDir(ORIGINALS_DIR);
-    await Deno.writeFile(join(ORIGINALS_DIR, `${name}.png`), bytes);
-  } catch (e) { console.warn(`[portrait-manager] original backup failed for "${name}":`, e); }
-}
-async function backupOriginal(name: string, explicitB64: unknown): Promise<boolean> {
+
+/**
+ * 🆕 Сохранить pre-atlas исходник: явный originalImageBase64 приоритетнее
+ * кэша (кэш мог быть перезаписан более свежей генерацией).
+ */
+async function backupAtlasSource(name: string, explicitB64: unknown): Promise<boolean> {
   const explicit = originalPayloadBytes(explicitB64);
   const bytes = explicit ?? await findGeneratedOriginal(name);
   if (!bytes) return false;
-  await saveExplicitOriginal(name, bytes);
+  const s = pngSizeFromBytes(bytes);
+  if (s && isAtlasSize(s.width, s.height)) return false; // это сам атлас — не исходник
+  await saveGeneratedSource(name, bytes);
+  console.log(
+    `[portrait-manager] ${name}: pre-atlas source saved (${s ? `${s.width}×${s.height}` : "?"}, ` +
+    `${(bytes.length / 1024).toFixed(0)} KB, ${explicit ? "explicit" : "generation cache"})`,
+  );
   return true;
 }
+
 async function readSeed(type: VectorType): Promise<Record<string, unknown>[]> {
   try { return JSON.parse(await Deno.readTextFile(join(SEED_DIR, `${type}.json`))); } catch { return []; }
 }
+
 async function writeSeed(type: VectorType, vectors: Record<string, unknown>[]): Promise<void> {
   await Deno.writeTextFile(join(SEED_DIR, `${type}.json`), JSON.stringify(vectors, null, 2));
 }
+
 async function fileExists(path: string): Promise<boolean> {
   try { await Deno.stat(path); return true; } catch { return false; }
 }
+
 async function imageMtimeMs(path: string): Promise<number | null> {
   try {
     const st = await Deno.stat(path);
     return st.isFile ? (st.mtime?.getTime() ?? null) : null;
   } catch { return null; }
 }
+
 async function readAddedDates(): Promise<Record<string, string>> {
   try {
     const p = JSON.parse(await Deno.readTextFile(ADDED_DATES_FILE));
     return p && typeof p === "object" && !Array.isArray(p) ? p : {};
   } catch { return {}; }
 }
+
 async function writeAddedDates(d: Record<string, string>): Promise<void> {
   await ensureDir(getPathWithinServer("data/portrait-checkpoints"));
   await Deno.writeTextFile(ADDED_DATES_FILE, JSON.stringify(d, null, 2));
 }
+
 async function findLibraryMetadata(name: string): Promise<PortraitMetadata | null> {
   const fromTs = allPortraitOptions.find((m) => m.originalName === name);
   if (fromTs) return fromTs;
@@ -216,6 +313,7 @@ async function findLibraryMetadata(name: string): Promise<PortraitMetadata | nul
   } catch { /* optional */ }
   return null;
 }
+
 async function pushToProjects(
   name: string, meta: PortraitMetadata, force: boolean,
 ): Promise<{ results: PortraitSyncResult[]; warnings: string[] }> {
@@ -307,7 +405,7 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
     const name = cleanName(meta.originalName);
     if (!name) return jsonResponse({ success: false, error: "Invalid originalName" }, 400);
     meta.originalName = name;
-    if (allPortraitOptions.some((m) => m.originalName === name)) return jsonResponse({ success: false, error: `Portrait "${name}" already exists — delete it first or use Edit` }, 409);
+
     const payloadErr = imagePayloadError(body.imageBase64);
     if (payloadErr) return jsonResponse({ success: false, error: payloadErr }, 413);
     const uploaded = decodeBase64Image(body.imageBase64);
@@ -318,23 +416,60 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
     const width = srcSize.width;
     const height = srcSize.height;
     const warnings: string[] = [];
+
+    // 🆕 Подготовка ДО проверки коллизии: сравнивать нужно то, что реально
+    // ляжет на диск (атлас — lossless as-is, статик — baked 96×80).
     let storedBytes = uploaded;
-    await saveOriginalPortrait(name, uploaded, true);
-    const backedUp = await backupOriginal(name, body.originalImageBase64);
     const opt = await optimizePortraitPng(uploaded);
     if (opt) { storedBytes = opt.bytes; warnings.push(optimizeNote(opt)); }
     else warnings.push(`PNG already optimal — stored as uploaded (${(uploaded.length / 1024).toFixed(0)} KB, ${width}×${height}). No resizing.`);
+
+    const existing = allPortraitOptions.find((m) => m.originalName === name);
+    if (existing) {
+      // 🆕 Идемпотентность: тот же самый PNG уже лежит под этим именем.
+      // Это повторное сохранение той же генерации (вторая вкладка, залипший
+      // кэш, повторный клик) — не плодим «_ai»-дубль, отдаём существующее имя.
+      let identical = false;
+      try { identical = sameBytes(await Deno.readFile(join(PORTRAITS_DIR, `${name}.png`)), storedBytes); }
+      catch { /* PNG нет — считаем разными */ }
+      if (identical) {
+        await markPortraitGenerationConsumed(name);
+        console.log(`[portrait-manager] add "${name}": identical PNG already in the library — reused, no duplicate`);
+        return jsonResponse({
+          success: true,
+          unchanged: true,
+          portrait: existing,
+          width, height,
+          staticPortrait: !isAtlasSize(width, height),
+          warnings: [...warnings, "Identical PNG already stored under this name — the existing entry was reused instead of creating a duplicate."],
+          imageMtimeMs: await imageMtimeMs(join(PORTRAITS_DIR, `${name}.png`)),
+          note: "Library already contains this exact image — nothing duplicated.",
+        });
+      }
+      return jsonResponse({ success: false, error: `Portrait "${name}" already exists — delete it first or use Edit` }, 409);
+    }
+
+    await saveOriginalPortrait(name, uploaded, true);
+    // 🆕 Исходник нужен только атласу: у статика нетронутый аплоад уже лежит
+    // в originals/<name>.png (saveOriginalPortrait выше).
+    const backedUp = isAtlasSize(width, height)
+      ? await backupAtlasSource(name, body.originalImageBase64)
+      : false;
+
     const isStatic = applyStaticPortraitRule(meta, width, height);
     if (isStatic) warnings.push(staticNote(width, height));
-    if (backedUp) warnings.push("Untouched source kept in assets/portraits/originals/.");
+    if (backedUp) warnings.push(sourceNote(name));
+
     const text = buildPortraitEmbeddingText(meta);
     let embedding: number[];
     try { embedding = await createEmbedding({ text }); }
     catch (err) { return jsonResponse({ success: false, error: `Embedding failed (is the local proxy running on :5000?): ${err instanceof Error ? err.message : String(err)}. Nothing was saved.` }, 502); }
+
     await ensureDir(PORTRAITS_DIR);
     const imagePath = join(PORTRAITS_DIR, `${name}.png`);
     await Deno.writeFile(imagePath, storedBytes);
     invalidatePortraitImageCache(name);
+
     const store = await getVectorStore();
     const type = vectorTypeFor(meta.gender);
     const id = shortUuid();
@@ -346,12 +481,14 @@ export async function handlePortraitManagerAdd(req: Request): Promise<Response> 
     await savePortraitMetadataToCheckpoint(`${name}.png`, meta);
     upsertPortraitInLibrary(meta);
     try { const d = await readAddedDates(); d[name] = new Date().toISOString(); await writeAddedDates(d); } catch (e) { console.warn("[portrait-manager] addedAt:", e); }
+
     // 🆕 генерация этого юнита сохранена → кэш consumed (петля авто-сохранения закрыта)
     await markPortraitGenerationConsumed(name);
+
     const sync = await pushToProjects(name, meta, true);
     warnings.push(...sync.warnings);
     const mtimeMs = await imageMtimeMs(imagePath);
-    console.log(`[portrait-manager] added "${name}" ${width}x${height}, ${(storedBytes.length / 1024).toFixed(0)} KB${isStatic ? " (static)" : " (atlas)"}${backedUp ? " +original" : ""}`);
+    console.log(`[portrait-manager] added "${name}" ${width}x${height}, ${(storedBytes.length / 1024).toFixed(0)} KB${isStatic ? " (static)" : " (atlas)"}${backedUp ? " +source" : ""}`);
     return jsonResponse({
       success: true, portrait: meta, vectorId: id, width, height,
       staticPortrait: isStatic, warnings, imageMtimeMs: mtimeMs,
@@ -395,6 +532,12 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       const report = await renamePortrait(name, targetName, preMeta ?? { ...meta, originalName: name });
       warnings.push(...renameReportLines(report));
       warnings.push(...report.warnings);
+      // 🆕 исходник атласа переезжает вместе с именем (rename-portrait его не знает)
+      const src = await readGeneratedSource(name);
+      if (src) {
+        await saveGeneratedSource(targetName, src);
+        await removeGeneratedSource(name);
+      }
       renamedFrom = name;
       name = targetName;
     }
@@ -421,7 +564,13 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       storedBytes = uploaded;
       imageChanged = true;
       await saveOriginalPortrait(name, uploaded, true);
-      await backupOriginal(name, body.originalImageBase64);
+      // 🆕 новая картинка-атлас → новый исходник; статик хранится штатным originals/
+      if (isAtlasSize(width, height)) {
+        const backedUp = await backupAtlasSource(name, body.originalImageBase64);
+        if (backedUp) warnings.push(sourceNote(name));
+      } else {
+        await removeGeneratedSource(name); // картинка больше не атлас — старый исходник неактуален
+      }
       const opt = await optimizePortraitPng(uploaded);
       if (opt) { storedBytes = opt.bytes; warnings.push(optimizeNote(opt)); }
       else warnings.push(`PNG already optimal — stored as uploaded (${(uploaded.length / 1024).toFixed(0)} KB, ${width}×${height}). No resizing.`);
@@ -433,8 +582,10 @@ export async function handlePortraitManagerUpdate(req: Request): Promise<Respons
       const currentSize = pngSizeFromBytes(current);
       const currentIsAtlas = !!currentSize && isAtlasSize(currentSize.width, currentSize.height);
       const original = currentIsAtlas ? null : await readOriginalPortrait(name);
-      if (currentIsAtlas && !(await readOriginalPortrait(name))) {
-        await backupOriginal(name, body.originalImageBase64);
+      // 🆕 у атласа без исходника добираем его из явного поля или кэша генерации
+      if (currentIsAtlas && !(await readGeneratedSource(name))) {
+        const backedUp = await backupAtlasSource(name, body.originalImageBase64);
+        if (backedUp) warnings.push(sourceNote(name));
       }
       const source = original ?? current;
       const srcSize = pngSizeFromBytes(source);
@@ -536,6 +687,7 @@ export async function handlePortraitManagerDelete(req: Request): Promise<Respons
     invalidatePortraitImageCache(name);
     if (hadImage) await Deno.remove(imagePath).catch(() => {});
     await removeOriginalPortrait(name);
+    await removeGeneratedSource(name); // 🆕 исходник атласа удаляется вместе с портретом
     try { const d = await readAddedDates(); if (d[name]) { delete d[name]; await writeAddedDates(d); } } catch (e) { console.warn("[portrait-manager] addedAt:", e); }
     return jsonResponse({ success: true, removedVectors, note: "Library updated live — no server restart. Copies inside *.ltproj NOT touched." });
   } catch (err) {

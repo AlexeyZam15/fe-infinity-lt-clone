@@ -57,9 +57,8 @@ function StoryOverviewPanel({
 
 export default function GameDetailPage() {
   const { state, actions, derived, nid } = useGameDetail();
-  const { data, loading, creationError, newGameModalOpen } = state;
+  const { data, loading, creationError, newGameModalOpen, portraitsVersion } = state;
   const { disabled, isNew } = derived;
-
   const isIncomplete = data?.game && data.game.chapters.length === 0;
 
   if (loading) {
@@ -114,7 +113,12 @@ export default function GameDetailPage() {
                 />
               </div>
               <div className="lg:col-span-2">
+                {/* 🆕 key = версия прохода авто-портретов: после assign живой
+                    units.json и стор процентов меняются, а ростер в панели
+                    кэширован по chapters.length. Remount перечитывает и то,
+                    и другое — иначе stale portrait_nid перекрыл бы новые %. */}
                 <CharactersPanel
+                  key={`roster-${portraitsVersion}`}
                   characters={data.game.characters}
                   deadCharacters={data.game.deadCharacters}
                   chapters={data.game.chapters}

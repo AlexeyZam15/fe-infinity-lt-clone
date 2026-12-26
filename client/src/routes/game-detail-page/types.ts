@@ -1,5 +1,12 @@
 import { Game } from "@/types/game";
+import type { PortraitPipelineResult, PortraitStage } from "@/lib/portrait-auto-pipeline";
 
+/**
+ * 🆕 null — штатное значение: «ничего не выполняется».
+ * Состояние всегда объявлялось как useState<LoadingAction>(null), а сеттеры
+ * вызывались с null в 16 местах — union обязан это включать, иначе tsc падает
+ * на самой декларации и на каждом setLoadingAction(null).
+ */
 export type LoadingAction =
   | "play"
   | "generate"
@@ -8,9 +15,27 @@ export type LoadingAction =
   | "editor"
   | "repair"
   | "translate"
-  | "test";
+  | "test"
+  // 🆕 Финальная стадия создания главы: авто-генерация портретов в браузере.
+  | "portraits"
+  | null;
 
 export type ChapterPromptPhase = "input" | "review";
+
+/** 🆕 Состояние прохода авто-генерации портретов главы. */
+export interface PortraitPrepState {
+  threshold: number;
+  prologue: boolean;
+  total: number;
+  done: number;
+  current?: string;
+  stage: PortraitStage;
+  message: string;
+  results: PortraitPipelineResult[];
+  finished: boolean;
+  cancelled: boolean;
+  skipped: number;
+}
 
 export interface GameDetailState {
   data: { success: boolean; game?: Game; error?: string } | null;
@@ -42,14 +67,20 @@ export interface GameDetailState {
   chapterPromptDialogMode: "next" | "regenerate";
   chapterPromptDrafting: boolean;
   chapterPromptDraftError: string | null;
+
   // false = линейная глава (без выбора в конце), true = нелинейная (с выбором)
   chapterNonlinear: boolean;
   // Значение chapterNonlinear на момент последнего успешного драфта.
-  // Если в review текущее значение отличается — линейность переключили после
-  // драфта: показываем подсказку и разрешаем Re-draft без фидбека.
   chapterPromptDraftNonlinear: boolean;
   // Фидбек для re-draft (в фазе review)
   chapterPromptReDraftFeedback: string;
+
+  // 🆕 Галка «Generate portraits» перед созданием главы + порог процента.
+  chapterAutoPortraits: boolean;
+  chapterPortraitThreshold: number;
+  portraitPrep: PortraitPrepState | null;
+  // Bump после прохода → ростер перечитывается (portrait_nid + проценты).
+  portraitsVersion: number;
 }
 
 export interface GameDetailActions {
@@ -67,7 +98,6 @@ export interface GameDetailActions {
   setDeletingFailedGame: React.Dispatch<React.SetStateAction<boolean>>;
   setFixGameBugsModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   setSelectedLanguage: React.Dispatch<React.SetStateAction<string>>;
-
   setChapterPrompt: React.Dispatch<React.SetStateAction<string>>;
   setChapterPromptUserConcept: React.Dispatch<React.SetStateAction<string>>;
   setChapterPromptOriginal: React.Dispatch<React.SetStateAction<string>>;
@@ -80,12 +110,12 @@ export interface GameDetailActions {
   setChapterNonlinear: React.Dispatch<React.SetStateAction<boolean>>;
   setChapterPromptDraftNonlinear: React.Dispatch<React.SetStateAction<boolean>>;
   setChapterPromptReDraftFeedback: React.Dispatch<React.SetStateAction<string>>;
+  // 🆕
+  setChapterAutoPortraits: React.Dispatch<React.SetStateAction<boolean>>;
+  setChapterPortraitThreshold: React.Dispatch<React.SetStateAction<number>>;
 
   handlePlay: () => Promise<void>;
-  // Полная генерация следующей главы. Если фаза не "review" (нет структурного
-  // AI-драфта) — вместо генерации открывает диалог и запускает драфт.
   handleConfirmNextChapter: () => Promise<void>;
-  // То же для перегенерации последней главы
   handleConfirmRegenerate: () => Promise<void>;
   handleGenerateNextChapter: () => void;
   handleTestGeneration: () => Promise<void>;
@@ -97,23 +127,16 @@ export interface GameDetailActions {
   handleAutoRepair: () => Promise<void>;
   handleTranslateLocale: (targetLocale: string) => Promise<void>;
   handleResumeCreation: () => Promise<void>;
-
-  // Повторный запуск генерации после ошибки (с тем же blueprint — сервер
-  // продолжит из pending-кэша, если глава уже была сгенерирована)
   handleRetryGeneration: () => Promise<void>;
-
-  // Открывает диалог на фазе "input" — без авто-запроса к AI при открытии;
-  // обязательный драфт запускается кнопкой Generate
   handleOpenChapterPromptDialog: (mode: "next" | "regenerate") => void;
-  // Структурный AI-драфт концепта (обязательный шаг перед полной генерацией).
-  // feedback — фидбек для re-draft; modeOverride — режим для вызова из
-  // confirm-хендлеров, когда state-режим ещё не обновился.
   handleDraftChapterConcept: (
     feedback?: string,
     modeOverride?: "next" | "regenerate",
   ) => Promise<void>;
-  // Возврат из review к вводу своего концепта
   handleBackToConceptInput: () => void;
+  // 🆕 Остановить проход после текущего портрета / закрыть сводку.
+  handleSkipPortraitPrep: () => void;
+  handleClosePortraitPrep: () => void;
 }
 
 export interface GameDetailDerived {

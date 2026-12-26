@@ -1,6 +1,6 @@
-## Root Directory Overview
+# Root Directory Overview
 
-```text
+​```text
 C:\fe-infinity-lt-clone\fe-infinity-lt\
 ├── client/                  # React + Vite + TypeScript
 ├── server/                  # Deno + TypeScript
@@ -10,7 +10,7 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 ├── docs/                    # merge-docs.py + parts/01..13
 ├── PROJECT_STRUCTURE.md     # Единственный полный документ (склейка частей)
 └── README.md
-```
+​```
 
 Шрифтовая тулза и логи-ридер — **на уровень выше**, в `C:\fe-infinity-lt-clone\`
 (`install-cyr-font.ps1`, `font_mixer.py`, `read-logs.py`, `font_preview.png`).
@@ -24,21 +24,23 @@ C:\fe-infinity-lt-clone\fe-infinity-lt\
 | `01-structure-ui.md` | Деревья репо/client/server, World & Lore, спойлеры страницы |
 | `02-fidelity-i18n.md` | Верность концепту, переводы, валидация классов |
 | `03-engine-fonts-dialogs.md` | Кириллица/TTF, меню, диалоги, шрифтовая тулза |
-| `04-portraits-conveyors.md` | Конвейеры портретов, class icons, статики, hairstyle, офлайн-сборка атласа, 🆕 авто-генерация + portrait fit |
-| `05-roster-dossier.md` | Ростер юнитов, 🆕 портрет-фит %, AI-досье внешности, карточка/спойлеры |
+| `04-portraits-conveyors.md` | Конвейеры портретов, class icons, статики, hairstyle, офлайн-сборка атласа, авто-генерация + portrait fit, 🆕 pre-atlas исходник и защита от дублей |
+| `05-roster-dossier.md` | Ростер юнитов, портрет-фит %, AI-досье внешности, карточка/спойлеры, 🆕 пакетный проход портретов |
 | `06-portrait-manager.md` | Менеджер, живое обновление, нативный пикер, Build atlas |
 | `07-desktop-ltmaker.md` | Electron, Landing, LT Maker Fork |
-| `08-api-portraits.md` | API Endpoints, GET /portraits, 🆕 /portrait-match |
-| `09-ai-pipeline-chapter.md` | AI Pipeline, генерация главы, канон вселенной, 🆕 скоринг портретов |
+| `08-api-portraits.md` | API Endpoints, GET /portraits, /portrait-match, 🆕 originalImageBase64 и идемпотентный add |
+| `09-ai-pipeline-chapter.md` | AI Pipeline, генерация главы, канон вселенной, скоринг портретов, 🆕 финальная стадия портретов |
 | `10-cache-reliability-progress.md` | Кэши, structured-output, прогресс |
-| `11-db-types.md` | БД и серверные типы (hairstyle, 🆕 portrait fit) |
-| `12-ops-logs.md` | Incomplete games, группировка, запуск, логи |
+| `11-db-types.md` | БД и серверные типы (hairstyle, portrait fit, 🆕 LoadingAction "portraits", PortraitPrepState) |
+| `12-ops-logs.md` | Incomplete games, группировка, запуск, логи, 🆕 чистка сирот и PS-грабли JSON |
 | `13-summary.md` | Сводка возможностей |
 
-```powershell
+​```powershell
 python C:\fe-infinity-lt-clone\fe-infinity-lt\docs\merge-docs.py
+
 # опции: --out <path> (альтернативный вывод), --source <path> (сверка, exit 1 при расхождении)
-```
+
+​```
 
 - Склейщик = конкатенация `parts/*.md` по сортировке имён; порядок задают префиксы `01..13`.
 - Части — UTF-8 без BOM, каждая заканчивается переводом строки (иначе строки склеиваются).
@@ -49,7 +51,7 @@ python C:\fe-infinity-lt-clone\fe-infinity-lt\docs\merge-docs.py
 
 ## 1. **Frontend (`client/`)** — React + Vite + TypeScript
 
-```text
+​```text
 client/src/
 ├── routes/
 │   ├── home-page.tsx / create-story.tsx / settings-page.tsx
@@ -68,13 +70,14 @@ client/src/
 │   │                                    # atlas-map / rows
 │   └── game-detail-page/
 │       ├── GameDetailPage.tsx           # Header → Story Overview (спойлер) → World & Lore → Actions + Characters
-│       ├── useGameDetail.ts             # состояние, фазы chapter prompt, retry, polling
-│       ├── types.ts
+│       ├── useGameDetail.ts             # состояние, фазы chapter prompt, retry, polling, 🆕 стадия портретов
+│       ├── types.ts                     # 🆕 LoadingAction "portraits" | null, PortraitPrepState
 │       └── components/                  # GameDetailHeader / GameDetailActions / ConfirmDialogs /
 │                                        # FixGameBugsDialog / NewGameModal / ChapterGenerationModal /
-│                                        # ChapterPromptDialog / WorldLorePanel /
-│                                        # 🆕 CharactersPanel (фильтр главы + Score portraits + % бейджи) /
-│                                        # 🆕 CharacterDetailModal (портрет-фит + авто-генерация) /
+│                                        #   🆕 PortraitPrepPanel (внутри модала) /
+│                                        # ChapterPromptDialog / 🆕 галка Generate portraits + порог /
+│                                        # WorldLorePanel / CharactersPanel (фильтр главы + Score portraits + % бейджи) /
+│                                        # CharacterDetailModal (портрет-фит + авто-генерация) /
 │                                        # PortraitPickerDialog / UnitDetailModal
 ├── components/ui/                       # games-grid, game-idea-selector, portrait-image, лоадеры
 ├── components/magicui/ · components/settings/api-key-settings.tsx
@@ -84,14 +87,16 @@ client/src/
 │   ├── portrait-file-picker.ts          # Electron IPC → серверный OS-диалог → FS API
 │   ├── use-generation-progress.ts       # polling 1 с
 │   ├── unit-display.ts                  # ранги E–S, inferRace, classPortraitUrl, isObstacleKlass
+│   ├── 🆕 portrait-auto-pipeline.ts     # headless-конвейер 6→7→6.1→8: генерация → атлас → save/update → assign → %
 │   └── asset-path.ts / game-ideas.ts / use-portrait-frame.ts (legacy)
-├── types/game.ts                        # клиентские зеркала серверных типов (+ 🆕 portrait fit типы)
+├── types/game.ts                        # клиентские зеркала серверных типов (+ portrait fit типы)
 └── App.tsx / main.tsx                   # хеш-роутер (+ /portraits)
-```
+​```
 
 Поведение компонентов описано в профильных частях: панель персонажей и карточка — «🪖 Ростер всех юнитов»;
 менеджер и пикер — «🎨 Portrait Manager»; офлайн-сборка атласа — «🎨 Портреты: конвейеры» → «Конвейер 7»;
-🆕 портрет-фит и авто-генерация — «Конвейер 8» и «🪖 Ростер»; фазы концепта — «✏️ Генерация главы»;
+портрет-фит и авто-генерация — «Конвейер 8» и «🪖 Ростер»; 🆕 пакетный проход портретов при создании главы —
+«✏️ Генерация главы» → «Финальная стадия: портреты»; фазы концепта — «✏️ Генерация главы»;
 retry — «💾 Уровни кэша»; incomplete-состояния — «🎮 Incomplete Games».
 
 Специфика рендера:
@@ -106,6 +111,8 @@ retry — «💾 Уровни кэша»; incomplete-состояния — «�
   Паттерн один: кнопка-шапка с иконкой + заголовок + шеврон `ChevronDown` (`rotate-180` когда раскрыто),
   `aria-expanded`, содержимое рендерится только при `open`. По умолчанию секции раскрыты.
 - **`chapter-generator-loader.tsx`** — `mode="game"` 8 шагов, `mode="chapter"` 17; индекс клампится.
+  🆕 Стадия портретов НЕ является шагом серверного лоадера: она рисуется отдельной панелью
+  `PortraitPrepPanel` поверх модала (см. «✏️ Генерация главы»).
 
 ---
 
@@ -113,7 +120,7 @@ retry — «💾 Уровни кэша»; incomplete-состояния — «�
 
 Показывает всё, что сгенерировалось на фазе 1 (до пролога). Персонажи здесь не отображаются.
 
-```text
+​```text
 World & Lore  [Universe: <label>]  [Pre-prologue badge]
 ├── Original title (если отличается от title)
 ├── 🌍 World            worldName + description + строка "Universe: <label>"
@@ -121,7 +128,7 @@ World & Lore  [Universe: <label>]  [Pre-prologue badge]
 ├── 💡 Plot Directions  initialGameIdea.plotDirections
 ├── 💬 Additional Notes initialGameIdea.additionalNotes
 └── 🎵 Main Themes      previousChapterMusic.flat() → уникальные, prettifyMusicName()
-```
+​```
 
 - Раскрыта, пока `chapters.length === 0`; после пролога свёрнута. Нет данных → `null`.
 - Каждая секция внутри (`LoreSection`) — отдельный спойлер, раскрыта по умолчанию; клик по шапке сворачивает.
@@ -133,21 +140,21 @@ World & Lore  [Universe: <label>]  [Pre-prologue badge]
 
 ## 2. **Backend (`server/`)** — Deno + TypeScript
 
-```text
+​```text
 server/
 ├── main.ts / server.ts / deno.json      # вход, роутер, tasks (--watch-exclude=all-portrait-options.ts)
 │                                        # server.ts прогревает нативный пикер ПОСЛЕ serve()
-├── create-next-chapter.ts               # пайплайн главы (см. «💾 Уровни кэша») + 🆕 скоринг портретов
+├── create-next-chapter.ts               # пайплайн главы (см. «💾 Уровни кэша») + скоринг портретов
 ├── run-game.ts / run-editor.ts          # embedded Python, fire-and-forget
 ├── _logs/ltproj/0.log                   # JSON-логи
 ├── routes/
-│   ├── index.ts                         # роутер; 🆕 горячие роуты (game-roster, portrait-match) —
+│   ├── index.ts                         # роутер; горячие роуты (game-roster, portrait-match) —
 │   │                                    #    СТАТИЧЕСКИЕ импорты (фикс паники module map)
 │   ├── create-game.ts                   # create/resume + checkpoint'ы + прогресс
 │   ├── get-portrait.ts / get-game-roster.ts
 │   ├── portrait-manager.ts              # list/add/update/delete/assign/auto-frame/image/pick-file
 │   ├── portrait-manager-fill-json.ts / portrait-manager-generate.ts
-│   ├── portrait-match.ts                # 🆕 портрет-фит: GET / POST / record / score-chapter
+│   ├── portrait-match.ts                # портрет-фит: GET / POST / record / score-chapter
 │   ├── appearance-dossier.ts / portrait-library-version.ts
 │   ├── generate-next-chapter.ts / regenerate-current-chapter.ts / draft-chapter-idea.ts
 │   ├── run-game.ts / run-editor.ts / delete-game.ts / repair-game.ts
@@ -156,7 +163,7 @@ server/
 │   ├── gen-game-idea.ts / gen-world-summary.ts / gen-initial-game-idea.ts / gen-chapter-idea.ts
 │   ├── gen-and-save-title-image.ts / choose-top-level-music.ts / repair-game.ts
 │   ├── choose-portrait.ts / choose-portraits.ts / score-portrait-match.ts
-│   ├── portrait-match.ts                # 🆕 портрет-фит: скоринг + дисковый стор
+│   ├── portrait-match.ts                # портрет-фит: скоринг + дисковый стор
 │   ├── universe-canon.ts                # 14 сеттингов, resolveUniverse (чистый модуль)
 │   ├── portrait-expression-library.ts   # 8 EXPRESSION-блоков (чистый модуль)
 │   ├── build-portrait-prompt.ts         # детерминированный промпт v20.3
@@ -171,7 +178,7 @@ server/
 │   ├── portrait-library-store.ts        # оверлей + автоэкспорт TS
 │   ├── write-all-portrait-options.ts / sync-portrait-to-projects.ts
 │   ├── library-portrait-image.ts        # кэш сырых PNG; crop=1 только для атласа
-│   ├── optimize-portrait-png.ts         # bake 96×80 / lossless + CLI
+│   ├── optimize-portrait-png.ts         # bake 96×80 / lossless + CLI + originals guard
 │   ├── auto-frame-portrait.ts / canonical-species.ts / backfill-portrait-metadata.ts
 │   ├── rename-portrait.ts / repair-portrait-refs.ts
 │   ├── build-portrait-embedding-text.ts / save-vectors-for-all-portraits.ts
@@ -181,7 +188,7 @@ server/
 │                                        # seed-data/ (git) → data/ (runtime), ui-translation-cache/
 ├── data/                                # portrait-library.json, generated-portraits/, race-dossiers/,
 │                                        # portrait-checkpoints/, pending-chapters/, approved-drafts/, llm-cache/,
-│                                        # 🆕 portrait-matches/
+│                                        # portrait-matches/
 ├── game-engine-io/                      # initialize/create/get-class-nids/repair/write-chapter/write-character
 ├── types/                               # game, chapter, character/, events/event, level, portraits/, fe8-class
 ├── db/games.ts                          # SQLite + normalizeGameDossiers при каждом чтении
@@ -189,8 +196,9 @@ server/
 │                                        # sluggify, current-logger, friendly-error, …
 └── assets/
     ├── portraits/<name>.png             # атлас 128×112 as-is ИЛИ готовый кадр 96×80 (статик)
-    ├── portraits/originals/<name>.png   # только нетронутые аплоады статиков
+    ├── portraits/originals/<name>.png   # нетронутый аплоад СТАТИКА
+    ├── portraits/originals/<name>.source.png  # 🆕 нетронутый pre-atlas исходник ГЕНЕРАЦИИ
     └── generic-portraits/               # Man1..3 / OldMan1 / Woman1..2 — жители, НЕ лица классов
-```
+​```
 
 ⚠️ Кириллического TTF в `server/assets` нет — единственный источник шрифта: `*.ltproj/resources/fonts/`.

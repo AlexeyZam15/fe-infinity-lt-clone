@@ -3,7 +3,7 @@
 **Страница** `/#/portraits`, вход — иконка в шапке главной; тот же компонент работает как пикер назначения
 в `PortraitPickerDialog` (открывается кнопкой **Assign portrait** в карточке персонажа). **Клиент**
 `client/src/routes/portrait-manager/` (оркестратор + types/constants/helpers + optimize-portrait-png +
-🆕 atlas/ + components), `portrait-manager-page.tsx` — обёртка (`default` для роутера, `{ PortraitManager }`
+atlas/ + components), `portrait-manager-page.tsx` — обёртка (`default` для роутера, `{ PortraitManager }`
 для пикера). **Сервер** `server/routes/portrait-manager.ts` + `lib/native-portrait-picker.ts`.
 
 Мутации идут через оверлей + раскатку, а не прямой записью TS. Эндпоинты — «📡 API Endpoints».
@@ -23,22 +23,31 @@
 ### Инварианты мутаций
 
 **Add** — порядок критичен: падение до записей не оставляет частичных данных.
-Валидация (Zod + `cleanName`, дубль имени → 409) → PNG по байтам (сигнатура/IHDR/IEND, лимит 32 МБ base64) →
+Валидация (Zod + `cleanName`) → PNG по байтам (сигнатура/IHDR/IEND, лимит 32 МБ base64) →
 подготовка (статик: original + bake 96×80; атлас: lossless as-is) → static rule (≠128×112 → offsets `[0,0]`) →
 **эмбеддинг ДО записей** (прокси :5000 недоступен → 502, ничего не сохранено) → PNG + `invalidatePortraitImageCache`
 → вектор в `data/` **и** `seed-data/` → checkpoint → оверлей → `addedAt` → автоэкспорт + `pushToProjects`
 (warnings в ответ) → публикация `portrait-library-changed`.
 
-**Update** — rename только при явном `rename:true` (иначе 400 с пояснением); отсутствие портрета → 404.
-Rename выполняется первым (`rename-portrait.ts`, отчёт → warnings), дальше всё под **новым** именем.
-Картинка опциональна: статик без картинки re-bake из `originals/`, атлас legacy-original снимает; перезапись
-только если байты отличаются. Эмбеддинг переиспользуется при неизменном тексте (иначе 502 до записей);
-старые векторы обоих gender-типов удаляются, `oldId` переиспользуется. Затем checkpoint + оверлей + автоэкспорт
+- 🆕 **Идемпотентность:** коллизия имени проверяется ПОСЛЕ подготовки байтов. Если под именем уже лежит
+  байт-в-байт тот же PNG — ответ `200 { success:true, unchanged:true, portrait:<existing> }`, новая запись не
+  создаётся (повторное сохранение той же генерации не плодит `_ai`). Иначе — прежний `409 already exists`.
+- 🆕 **Источник атласа:** `body.originalImageBase64` (или сырой PNG кэша генерации) пишется в
+  `originals/<name>.source.png` только для атласов; у статиков нетронутый аплоад и так лежит в `<name>.png`.
+- 🆕 После успеха вызывается `markPortraitGenerationConsumed(name)` — кэш генерации юнита помечается consumed.
 
-+ `pushToProjects(name, meta, imageChanged || renamed)` + шина.
+**Update** — rename только при явном `rename:true` (иначе 400 с пояснением); отсутствие портрета → 404.
+Rename выполняется первым (`rename-portrait.ts`, отчёт → warnings), дальше всё под **новым** именем;
+🆕 `.source.png` переносится за именем. Картинка опциональна: статик без картинки re-bake из `originals/`,
+атлас legacy-original снимает; перезапись только если байты отличаются. 🆕 При новой картинке-атласе
+`originalImageBase64` обновляет `.source.png`; при смене атласа на статик старый `.source.png` удаляется.
+Эмбеддинг переиспользуется при неизменном тексте (иначе 502 до записей); старые векторы обоих gender-типов
+удаляются, `oldId` переиспользуется. Затем checkpoint + оверлей + автоэкспорт + `pushToProjects(...)` + шина.
+🆕 Update с новой картинкой тоже вызывает `markPortraitGenerationConsumed(name)`.
 
 **Delete** — оверлей `deleted[]` + in-memory splice → PNG + invalidate → original статика (`removeOriginalPortrait`)
-→ векторы из `data/` и `seed-data/` → checkpoint + `addedAt` → автоэкспорт → шина (URL даст 404 → fallback `<User/>`).
+→ 🆕 `.source.png` (`removeGeneratedSource`) → векторы из `data/` и `seed-data/` → checkpoint + `addedAt` →
+автоэкспорт → шина (URL даст 404 → fallback `<User/>`).
 ⚠️ Копии внутри существующих `*.ltproj` **не трогаются** — работающие игры продолжают работать.
 
 **Assign** — валидация (`*.ltproj`, anti-traversal) → проект и библиотечный PNG существуют (иначе 404) →
@@ -52,7 +61,7 @@ Rename выполняется первым (`rename-portrait.ts`, отчёт →
 ### Fill JSON и бэкапилл
 
 Конвейеры — «🎨 Портреты: конвейеры» (4 и 5). Поведение формы: Fill JSON disabled без картинки, применяет
-**полный** JSON (включая 🆕 `hairstyle` — обязательный ключ vision) и **всегда** offsets сервера при успешном
+**полный** JSON (включая `hairstyle` — обязательный ключ vision) и **всегда** offsets сервера при успешном
 детекте (`keepOffsets` только для `fallback`/`static`), показывает `offsetsSource`; `originalName` не перезаписывает
 никогда. Бэкапилл (v4) запускается сам при первом `GET /portrait-manager/list` (один раз на процесс);
 `hairstyle` текстовым LLM не добирается — только гигиена и games-pass (см. Конвейер 5).
@@ -88,6 +97,8 @@ Rename выполняется первым (`rename-portrait.ts`, отчёт →
   статик в анимированный атлас.
 
 Сборка **ничего не сохраняет**: решение принимает человек, Save идёт обычным add/update.
+🆕 Save собранного атласа из досье НЕ шлёт `originalImageBase64` (источника генерации тут нет) —
+`.source.png` для таких атласов появится только если портрет позже пересохранят из карточки/пакетного прохода.
 
 ### 🆕 AtlasMap: раскладка Раунда 222
 
@@ -103,11 +114,11 @@ Rename выполняется первым (`rename-portrait.ts`, отчёт →
   пусто и human → `human (incl. unspecified)`), issues-only; сортировки name/gender/age/species/newest/oldest
   (`addedAt`, fallback — mtime PNG). Вид сохраняется в `localStorage` (`portrait-manager-view-v1`).
 - **Досье = форма**: просмотр / Edit / New, табы Fields/JSON. JSON строится `formToFullMeta(form)` (все поля,
-  включая пустые опциональные и 🆕 `hairstyle`), **submit использует `formToMeta`** (пустые опциональные опускаются).
-  🆕 Поле `hairstyle` в блоке Features (под `hairColor`) и в просмотре досье; `describeAppearance` показывает
+  включая пустые опциональные и `hairstyle`), **submit использует `formToMeta`** (пустые опциональные опускаются).
+  Поле `hairstyle` в блоке Features (под `hairColor`) и в просмотре досье; `describeAppearance` показывает
   «цвет hair — стрижка». Apply to fields применяет имя **как есть**; смена имени → статус `rename pending`,
   Save → «Rename & save». Save возвращает к сетке (`closeDossier()`); в selection после rename делается re-assign.
-- 🆕 Дефолты offsets в `EMPTY_FORM` = фолбэки сборщика (Раунд 222): глаза (24,24), рот (24,40).
+- Дефолты offsets в `EMPTY_FORM` = фолбэки сборщика (Раунд 222): глаза (24,24), рот (24,40).
   После Build atlas / авто-генерации перезаписываются окнами по перекраске.
 - Картинка грузится с `GET /portrait-manager/image` (сырой атлас). Загрузка — passthrough: размеры из IHDR,
   лимит 24 МБ, исходные байты. Auto-detect только для 128×112, всегда перезаписывает оба offsets и показывает
@@ -138,7 +149,7 @@ URL портрета ставится при монтировании (`?v=sessi
 Применение: `version = max(Date.now(), targetVersion + 1)` → всем `<img>` с `/portraits/` в `src` парсится `?v=`,
 и если current < target — подменяется (прочие параметры, включая `project=`, сохраняются через `URLSearchParams`)
 → ETag mismatch → 200. MutationObserver применяет ту же версию к появившимся позже картинкам. DOM-правка живёт
-до следующего собственного bump'а компонента (он всегда ≥ target), поэтому коллизии с React нет.
+до следующего собственного bump'а компонента (он всегда ≥ target), поэтому коллизий с React нет.
 
 `GET /portrait-library-version?since=<ms>&directory=X.ltproj` → `{ version: <max mtime PNG>, since, count, dirs,
 changed[] }`; сканирует библиотеку всегда и `*.ltproj/resources/portraits/` (при `directory` — только этот проект).
@@ -147,7 +158,7 @@ changed[] }`; сканирует библиотеку всегда и `*.ltproj/
 Покрытие: замена в пикере поверх страницы игры и соседняя вкладка — мгновенно; Electron/другой браузер/CLI — ≤5 с;
 assign — свой bump + шина; модалка, открытая после замены — MutationObserver.
 ❌ Не покрыто: портрета раньше не было и карточка показывала `<User/>` — `<img>` в DOM нет; лечится только
-подпиской компонента через `useSyncExternalStore`. 🆕 Частично закрыто `onMissing` + кнопкой Assign portrait:
+подпиской компонента через `useSyncExternalStore`. Частично закрыто `onMissing` + кнопкой Assign portrait:
 карточка показывает «No portrait» и даёт назначить портрет без перезагрузки.
 
 ---
@@ -161,16 +172,16 @@ assign — свой bump + шина; модалка, открытая после
 **Протокол тёплого процесса** (`lib/native-portrait-picker.ts`): один PowerShell живёт при сервере;
 прогрев `warmNativePortraitPicker()` (~1–3 с один раз).
 
-```text
+​```text
 spawn:  powershell.exe -NoProfile -NonInteractive -STA -ExecutionPolicy Bypass -EncodedCommand <b64>
 stdin  (Deno → PS): base64(UTF-8 initialDir); 'EXIT'
 stdout (PS → Deno): READY | OPEN | OK <base64 path> | CANCEL | ERR <base64 message>
-```
+​```
 
 Base64 с обеих сторон — никаких проблем с кодировками консоли и пробелами/кириллицей в путях;
 stderr дренируется в консоль сервера.
 
-### 🆕 FIX «warm failed: picker response timeout» + «powershell exited, code: 1»
+### FIX «warm failed: picker response timeout» + «powershell exited, code: 1»
 
 Диагностика показала: сам PowerShell + WinForms + handshake исправен (READY за ~1.4 с, probe живого
 сервера — 200 за ~1.2 с). Ломался **прогрев на импорте модулей**:
@@ -210,7 +221,7 @@ stderr дренируется в консоль сервера.
 (`PICK_TIMEOUT_MS`); busy-guard — второй параллельный клик → `409 {busy:true}`; само-сброс при `req.signal` abort →
 `resetChild()`; `?probe=1` — `ensureChild` без диалога; смерть процесса логируется и поднимается заново.
 
-**Клиент:** `probeServerPortraitPicker()` при монтировании (🆕 **50 с** — под серверный прогрев 45 с, прежние
+**Клиент:** `probeServerPortraitPicker()` при монтировании (**50 с** — под серверный прогрев 45 с, прежние
 25 с обрывали probe раньше ответа) → `serverSupport: yes/no/unknown`; ошибки **не глотаются** —
 alert «File dialog failed» + подсказка про drag & drop; провал probe оставляет `unknown` (клик всё равно
 попробует серверный путь) и пишется в `console.warn`; busy без fallback; состояние `picking`
@@ -224,9 +235,9 @@ alert «File dialog failed» + подсказка про drag & drop; прова
 **Диагностика:** `deno task server` идёт с `--allow-all` — он покрывает `Deno.Command("powershell.exe")`;
 при урезанных правах пикер падает на spawn (видно в probe/alert). Probe:
 
-```powershell
+​```powershell
 Invoke-WebRequest -Method POST 'http://localhost:8000/portrait-manager/pick-file?probe=1' -UseBasicParsing
-```
+​```
 
 Реальный тест — тот же URL без `?probe=1`: запрос висит, пока пользователь выбирает/отменяет (это нормально).
 Ожидаемая последовательность в консоли после рестарта: `Listening on http://localhost:8000/` →
