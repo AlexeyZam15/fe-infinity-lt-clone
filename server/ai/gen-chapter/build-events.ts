@@ -288,27 +288,37 @@ export default async function buildEvents(
 
   // ============================================================
   // 🆕 БЕЗОРУЖНЫЙ СТАРТ: страховка от непроходимой главы.
-  // Раньше достаточно было любого beat с itemAction='give' — но он мог
-  // выдавать несуществующий предмет или не-оружие, и юнит оставался
-  // без оружия навсегда. Теперь проверяем, что выдан именно ВАЛИДНЫЙ
-  // предмет-оружие.
+  //
+  // Проверяем не «был ли какой-то give», а «есть ли среди выданного ВО ВРЕМЯ
+  // боя хотя бы одно ВАЛИДНОЕ оружие». grantedItems теперь СПИСОК на юнита:
+  // раньше один слот перезатирался следующей не-оружейной выдачей
+  // (Iron_Axe → Secret_Book), страховка считала юнита безоружным и выдавала
+  // ВТОРОЙ топор в интро, хотя бит давал его на 1-м ходу.
+  // Финальные (level_end) выдачи в список не входят — они после боя.
   // ============================================================
   const weaponless = chapterIdea.loadoutPolicy?.weaponlessStart ?? [];
   for (const name of weaponless) {
-    const character = newCharacters.find((c) => c.unitData.nid === name);
+    // weaponlessStart содержит firstName; nid может отличаться (дедуп имён).
+    const character =
+      newCharacters.find((c) => c.unitData.nid === name) ??
+      newCharacters.find((c) => c.characterIdea.firstName === name);
     if (!character) continue;
     if (hasUsableWeapon(character)) continue;
 
-    const granted = grantedItems[name];
-    if (granted && WEAPON_NIDS.has(granted)) continue;
+    const unitNid = character.unitData.nid;
+    const granted = new Set<string>([
+      ...(grantedItems[name] ?? []),
+      ...(grantedItems[unitNid] ?? []),
+    ]);
+    if ([...granted].some((nid) => WEAPON_NIDS.has(nid))) continue;
 
     const weapon = basicWeaponFor(character);
     if (!weapon) continue;
-    introEvent._source.push(`give_item;${name};${weapon}`);
+    introEvent._source.push(`give_item;${unitNid};${weapon}`);
     try {
       getCurrentLogger()?.warn(
-        "[build-events] Weaponless start: beat did not grant a usable weapon — granting a scavenged one",
-        { unit: name, beatItem: granted ?? null, weapon }
+        "[build-events] Weaponless start: no usable weapon is granted during the battle — granting a scavenged one",
+        { unit: unitNid, firstName: name, grantedInBattle: [...granted], weapon }
       );
     } catch { /* noop */ }
   }

@@ -41,22 +41,159 @@ def set_title(text):
   pygame.display.set_caption(text)
 
 
-def build_display(size):
+def _desktop_size():
+  """Native desktop resolution, or None if SDL cannot report it."""
   try:
-    return pygame.display.set_mode(size, pygame.FULLSCREEN if cf.SETTINGS['fullscreen'] else 0)
+    sizes = pygame.display.get_desktop_sizes()
+    if sizes:
+      return (int(sizes[0][0]), int(sizes[0][1]))
+  except (AttributeError, pygame.error):
+    pass
+  try:
+    info = pygame.display.Info()
+    if info.current_w > 0 and info.current_h > 0:
+      return (int(info.current_w), int(info.current_h))
+  except pygame.error:
+    pass
+  return None
+
+
+def build_display(size):
+  """Create the OS window / fullscreen display.
+
+  The engine renders a 240x160 (3:2) frame. A 16:9 monitor has no 3:2 video
+  mode, so SDL2 falls back to "fullscreen desktop" and stretches the frame.
+  Instead we open fullscreen at the NATIVE desktop resolution and letterbox
+  the frame ourselves in push_display(): integer scale, centered, black bars.
+  Windowed mode is untouched (window == screen_size * 240x160).
+  """
+  global _filled_key
+  _filled_key = None
+
+  if cf.SETTINGS['fullscreen']:
+    target = _desktop_size() or tuple(size)
+    try:
+      surf = pygame.display.set_mode(target, pygame.FULLSCREEN)
+      _compute_geometry(surf.get_size(), (WINWIDTH, WINHEIGHT))
+      return surf
+    except pygame.error as e:
+      logging.exception(e)
+      logging.error(
+        "Fullscreen failed at %sx%s — falling back to a window.", target[0], target[1])
+
+  try:
+    surf = pygame.display.set_mode(size)
   except pygame.error as e:
     logging.exception(e)
     logging.error(
       "Your screen is probably too small to activate fullscreen with this resolution. Close the engine and editor. Go to your saves/config.ini file and change the screensize variable to 1. Then try again.")
-    return pygame.display.set_mode(size)
+    surf = pygame.display.set_mode((WINWIDTH, WINHEIGHT))
+  _compute_geometry(surf.get_size(), (WINWIDTH, WINHEIGHT))
+  return surf
 
 
 def get_screen_size():
   return pygame.display.get_surface().get_size()
 
 
+# === letterbox geometry ===
+# (display_w, display_h, frame_w, frame_h, target_w, target_h, offset_x, offset_y)
+_display_geom = None
+_scale_buffer: pygame.Surface = None
+_filled_key = None
+
+
+def _compute_geometry(display_size, frame_size):
+  """Integer-scale the frame into the display, centered (black bars)."""
+  global _display_geom, _scale_buffer
+  dw, dh = int(display_size[0]), int(display_size[1])
+  sw, sh = int(frame_size[0]), int(frame_size[1])
+  if dw <= 0 or dh <= 0 or sw <= 0 or sh <= 0:
+    return None
+  if dw >= sw and dh >= sh:
+    k = max(1, min(dw // sw, dh // sh))
+    tw, th = sw * k, sh * k
+  else:
+    # Display smaller than one frame (tiny window): fractional downscale.
+    f = min(dw / sw, dh / sh)
+    tw, th = max(1, int(sw * f)), max(1, int(sh * f))
+  ox, oy = (dw - tw) // 2, (dh - th) // 2
+  geom = (dw, dh, sw, sh, tw, th, ox, oy)
+  if geom != _display_geom:
+    _display_geom = geom
+    _scale_buffer = None
+  return geom
+
+
+def get_display_scale() -> float:
+  """Uniform real-pixels-per-frame-pixel factor (same for both axes)."""
+  geom = _display_geom
+  if geom is None:
+    if DISPLAYSURF is None:
+      return float(max(1, min(int(cf.SETTINGS['screen_size']), 5)))
+    geom = _compute_geometry(DISPLAYSURF.get_size(), (WINWIDTH, WINHEIGHT))
+    if geom is None:
+      return 1.0
+  return geom[4] / geom[2] if geom[2] else 1.0
+
+
+def get_display_offset() -> Tuple[int, int]:
+  geom = _display_geom
+  if geom is None:
+    return (0, 0)
+  return (geom[6], geom[7])
+
+
+def window_to_game(pos):
+  """Real window pixel -> engine (240x160) pixel, or None if in the bars."""
+  geom = _display_geom
+  if geom is None:
+    if DISPLAYSURF is None:
+      return None
+    geom = _compute_geometry(DISPLAYSURF.get_size(), (WINWIDTH, WINHEIGHT))
+    if geom is None:
+      return None
+  dw, dh, sw, sh, tw, th, ox, oy = geom
+  sx = tw / sw if sw else 1.0
+  sy = th / sh if sh else 1.0
+  gx = (pos[0] - ox) / sx
+  gy = (pos[1] - oy) / sy
+  if gx < 0 or gy < 0 or gx >= sw or gy >= sh:
+    return None
+  return (int(gx), int(gy))
+
+
 def push_display(surf, size, new_surf):
-  pygame.transform.scale(surf, size, new_surf)
+  """Blit the frame into the display, preserving aspect ratio (letterbox).
+
+  `size` is kept for API compatibility; the real target rect is derived from
+  the two surfaces so it can never disagree with the actual display.
+  """
+  global _scale_buffer, _filled_key
+  geom = _compute_geometry(new_surf.get_size(), surf.get_size())
+  if not geom:
+    return
+  dw, dh, sw, sh, tw, th, ox, oy = geom
+
+  # Bars are never drawn into, so one fill per (surface, geometry) is enough.
+  key = (id(new_surf), geom)
+  if key != _filled_key:
+    new_surf.fill((0, 0, 0))
+    _filled_key = key
+
+  if (tw, th) == (sw, sh):
+    new_surf.blit(surf, (ox, oy))
+    return
+
+  if _scale_buffer is None or _scale_buffer.get_size() != (tw, th):
+    buf = pygame.Surface((tw, th))
+    try:
+      buf = buf.convert()
+    except pygame.error:
+      pass
+    _scale_buffer = buf
+  pygame.transform.scale(surf, (tw, th), _scale_buffer)
+  new_surf.blit(_scale_buffer, (ox, oy))
 
 
 def update_display():
@@ -229,8 +366,8 @@ def raw_to_surf(raw_bytes: str, size: Tuple[int, int], format: str) -> pygame.Su
   Args:
       raw_bytes (str): raw data
       size (Tuple[int, int]): size of surface to be created
-      format (str): the format string that was used to encode the raw data
-          (https://www.pygame.org/docs/ref/image.html#pygame.image.tostring)
+      format (str): the format string that was used to encode the surface
+          (https://www.pygame.org/docs/ref/image.html#pygame.image.fromstring)
 
   Returns:
       pygame.Surface: the surface consisting of the raw image
@@ -327,6 +464,9 @@ KEYDOWN = pygame.KEYDOWN
 MOUSEBUTTONDOWN = pygame.MOUSEBUTTONDOWN
 MOUSEBUTTONUP = pygame.MOUSEBUTTONUP
 MOUSEMOTION = pygame.MOUSEMOTION
+# 🆕 SDL2 delivers the wheel as its own event with a signed .y / .x,
+# NOT as MOUSEBUTTONDOWN with button 4/5.
+MOUSEWHEEL = pygame.MOUSEWHEEL
 
 
 def get_pressed():

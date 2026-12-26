@@ -6,6 +6,7 @@ import GameDetailHeader from "./components/GameDetailHeader";
 import GameDetailActions from "./components/GameDetailActions";
 import CharactersPanel from "./components/CharactersPanel";
 import WorldLorePanel from "./components/WorldLorePanel";
+import ChapterStoryPanel from "./components/ChapterStoryPanel";
 import NewGameModal from "./components/NewGameModal";
 import ChapterGenerationModal from "./components/ChapterGenerationModal";
 import ConfirmDialogs from "./components/ConfirmDialogs";
@@ -102,6 +103,13 @@ export default function GameDetailPage() {
             {/* World & Lore — всё, что сгенерировалось на этапе создания игры (до пролога) */}
             <BlurFade delay={BLUR_FADE_DELAY * 2}>
               <WorldLorePanel game={data.game} />
+            </BlurFade>
+
+            {/* 🆕 Chapter Story — история конкретной главы: intro/battle/outro
+                из ChapterIdea + сценарий диалогов из живого events.json.
+                Панель сама прячется, пока глав нет. */}
+            <BlurFade delay={BLUR_FADE_DELAY * 2.5}>
+              <ChapterStoryPanel game={data.game} />
             </BlurFade>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

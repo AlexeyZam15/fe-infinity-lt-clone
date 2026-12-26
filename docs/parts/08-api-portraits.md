@@ -7,6 +7,7 @@
 | `GET` | `/games` | Список игр |
 | `GET` | `/games/:nid` | Детали (+ `creationError`, если создание упало) |
 | `GET` | `/game-roster?directory=X.ltproj` | `{ units, classes, portraits }` — **статический импорт** в роутере |
+| 🆕 `GET` | `/game-chapter-story?directory=X.ltproj` | Сценарий глав из живого `events.json` (читалка Chapter Story) |
 | `POST` | `/create-game` | `title`, `originalTitle`, `description`, `narrativeOverview`, `universe`, `tone`, `targetLanguage` |
 | `POST` | `/resume-game` | Возобновление incomplete по `gameNid`; пустой канон вселенной дозаливается детерминированно |
 | `POST` | `/generate-next-chapter` | `{ directory, gameNid, chapterPrompt, targetLanguage, nonlinear? }` |
@@ -45,13 +46,15 @@ dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled, expr
 (`heuristicPercent` из префильтр-балла). Хранение — `server/data/portrait-matches/<gameNid>.json`
 (вне графа модулей, атомарная запись, синхронное чтение); запись протухает по `inputHash`
 (лор + досье + метаданные портрета). Большие ростеры режутся на чанки по 10 персонажей на LLM-вызов.
-
 | Method | Path | Тело | Ответ |
 |--------|------|------|-------|
 | `GET` | `/portrait-match` | `?gameNid=X` | `{ success, matches: Record<unitNid, PortraitMatchRecord>, updatedAt }` |
-| `POST` | `/portrait-match` | `{ gameNid, unitNid, limit? }` | `{ success, unitNid, currentPortraitNid, candidates[], recordedCurrent }` |
-| `POST` | `/portrait-match/record` | `{ gameNid, unitNid, portraitNid, score, reasons?, verdict?, source? }` | `{ success, record }` |
-| `POST` | `/portrait-match/score-chapter` | `{ gameNid, chapterNumber?, unitNid?, unitNids?, force? }` | `{ success, scored, skipped, llm, average, total, matches }` |
+| `POST` | `/portrait-match` | `{ gameNid, unitNid, limit? }` |
+`{ success, unitNid, currentPortraitNid, candidates[], recordedCurrent }` |
+| `POST` | `/portrait-match/record` | `{ gameNid, unitNid, portraitNid, score, reasons?, verdict?, source? }` |
+`{ success, record }` |
+| `POST` | `/portrait-match/score-chapter` | `{ gameNid, chapterNumber?, unitNid?, unitNids?, force? }` |
+`{ success, scored, skipped, llm, average, total, matches }` |
 
 - **Auto-pick** (`POST /portrait-match`): скорит топ-`limit` (3–12, по умолчанию 8) свободных портретов + текущий;
   возвращает кандидатов с `{ portrait, score, reasons[], verdict?, source, prefilterScore, usedByOther, isCurrent }`,
@@ -76,11 +79,10 @@ dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled, expr
   расхождение «запросили ≠ получили» — `console.warn`;
 - кэш превью версионирован (`CACHE_VERSION = 2`): превью, сделанные прежним «чатовым» путём,
   помечаются `stale`.
-
-🆕 **`GET /portrait-manager/generate-result` — закрытие петли авто-сохранения.** Ответ `status:"idle"`
-(без картинки), когда кэш помечен `consumed` **ИЛИ** когда в библиотеке уже лежит PNG этого юнита
-(`base` / `base_aiN`) с mtime ≥ `savedAt` кэша (допуск 2 с) — во втором случае кэш самолечится
-(`consumed:true`, лог `cache marked consumed … (self-heal)`). `stale:true` — картинка от старого промпта/образа.
+  🆕 **`GET /portrait-manager/generate-result` — закрытие петли авто-сохранения.** Ответ `status:"idle"`
+  (без картинки), когда кэш помечен `consumed` **ИЛИ** когда в библиотеке уже лежит PNG этого юнита
+  (`base` / `base_aiN`) с mtime ≥ `savedAt` кэша (допуск 2 с) — во втором случае кэш самолечится
+  (`consumed:true`, лог `cache marked consumed … (self-heal)`). `stale:true` — картинка от старого промпта/образа.
 
 ### 🎯 GET /portraits — детальная логика
 
@@ -118,13 +120,62 @@ dossier, dossierTranslated, speciesCanon?, speciesUpdated?, raceBackfilled, expr
 сервер берёт сырой PNG из кэша `data/generated-portraits` (сравнение имён нормализовано к стему кэша).
 Исходник размером 128×112 отбрасывается. Успех add/update добавляет warning
 «Pre-atlas source kept untouched in assets/portraits/originals/<name>.source.png …».
-
 🆕 **Идемпотентный add:** если под именем уже лежит байт-в-байт тот же подготовленный PNG →
 `200 { success:true, unchanged:true, portrait:<existing>, warnings:[…] }` без создания записи и без 409.
-
 **Сборка атласа — БЕЗ эндпоинта** (офлайн в браузере, `client/.../atlas/`). После генерации атлас собирается
 **автоматически**, а результат **автоматически сохраняется и назначается** (update своего портрета либо add) —
 см. Конвейер 6/6.1.
+
+### 🆕 GET /game-chapter-story — сценарий главы для чтения
+
+**`server/routes/get-chapter-story.ts`**. Отдаёт текст главы **ровно в том виде, в котором его исполнит движок**:
+читает живой `game_data/events.json` проекта (в БД `_source` остаётся английским каноном, поэтому БД для
+чтения не годится) и `levels.json` ради заголовков.
+
+```text
+1. Валидация directory: обязателен *.ltproj, без "..", "/", "\" (anti-traversal, как /game-roster)
+2. events.json → для каждого события: name/trigger/condition + _source (перевод) и _source_original (EN)
+   ⚠️ в сохранённом events.json `commands` пуст — весь текст лежит в _source, парсим строки скрипта
+3. Разбор строк: speak (спикер + текст, tolerate speak-стиль первым аргументом), narrate/narration,
+   textbox/message/alert/banner/title_card/center_text, choice (displayText + опции через запятую)
+   Служебные команды (move_unit, give_item, win_game, …) в читаемый текст НЕ попадают — доступны в raw
+4. Чистка диалоговой разметки: |, {br}, {sub_break}, <br> → перенос; {w}/{wait}/{clear} снимаются;
+   {semicolon}/{lt}/{gt}/{lcb}/{rcb} разэскейпиваются; стилевые теги <red>… убираются
+5. Перевод: main = _source, original = _source_original, сопоставление ПО ИНДЕКСУ и по kind;
+   content-aware обмен, если в main латиница, а в original кириллица (инверсия полей самолечится);
+   при несовпадении длин оригинал не подставляется
+6. Группировка: level_nid → глава; события без level_nid → globalScenes (death quotes), дедуп по имени;
+   события `stub` и уровни без текстовых строк пропускаются; уровни-сироты не теряются
+```
+
+Ответ (`Cache-Control: no-store`, `Content-Type: application/json; charset=utf-8`):
+
+```typescript
+{
+  success: true,
+  directory: "_x.ltproj",
+  eventCount: number,
+  chapters: [{
+    levelNid: string, number: number | null, title: string,
+    scenes: [{
+      name: string, trigger: string, condition: string,
+      lines: [{ kind: "speak" | "narrate" | "text" | "choice",
+                speaker?: string, text: string, textOriginal?: string,
+                options?: string[], optionsOriginal?: string[],
+                raw: string, rawOriginal?: string }],
+      source: string[], sourceOriginal: string[]      // для «Raw event script»
+    }]
+  }],
+  globalScenes: StoryScene[]                          // death quotes / глобальные события
+}
+```
+
+Ошибки: `400` невалидный `directory`, `500` прочее (`{ success:false, error }`). Отсутствие/битый
+`events.json` не фатально — пустые `chapters`. Проза главы (`intro/battle/outro`) приходит с `GET /games/:nid`
+в `chapters[].idea`, этот эндпоинт её не дублирует.
+**Роут зарегистрирован в `routes/index.ts`** через **статический импорт** `handleGetChapterStory` —
+обязательное требование для горячих роутов (фикс паники `RefCell already borrowed` в Deno 2.9.8 при
+параллельных динамических импортах с пересекающимися графами).
 
 ### Portrait Live Refresh и Progress
 

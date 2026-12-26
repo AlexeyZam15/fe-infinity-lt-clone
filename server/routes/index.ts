@@ -12,6 +12,8 @@ import { handleTranslateLocale } from "@/routes/translate-locale.ts";
 import { handleTranslateJson } from "@/routes/translate-json.ts";
 import { handleNativePortraitPick } from "@/lib/native-portrait-picker.ts";
 import { handleGetGameRoster } from "@/routes/get-game-roster.ts";
+// 🆕 Читалка истории главы: живой events.json проекта (_source = перевод).
+import { handleGetChapterStory } from "@/routes/get-chapter-story.ts";
 import {
   handlePortraitMatch,
   handlePortraitMatchGet,
@@ -158,6 +160,8 @@ export async function handleRequest(req: Request): Promise<Response> {
     response = await handleGetGame(req);
   } else if (req.method === "GET" && url.pathname === "/game-roster") {
     response = await handleGetGameRoster(req);
+  } else if (req.method === "GET" && url.pathname === "/game-chapter-story") {
+    response = await handleGetChapterStory(req);
   } else if (req.method === "GET" && url.pathname === "/test-similarity-search") {
     response = await handleTestSimilaritySearch(req);
   } else if (req.method === "POST" && url.pathname === "/test-api-key") {
