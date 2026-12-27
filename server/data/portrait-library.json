@@ -1,6 +1,30 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-19T04:45:56.817Z",
-  "upserts": [],
+  "updatedAt": "2026-12-26T15:22:57.670Z",
+  "upserts": [
+    {
+      "originalName": "Sergeant Vexx",
+      "gender": "male",
+      "age": "mature adult",
+      "hairColor": "rust red wild matted tangle",
+      "hairstyle": "greasy and sweat-soaked",
+      "eyeColor": "dark",
+      "vibe": "grim industrial zealot",
+      "clothing": "scorched olive-drab carapace armor plates, brass fittings, oilcloth rags with bone toggles",
+      "smilingOffset": [
+        24,
+        37
+      ],
+      "blinkingOffset": [
+        24,
+        22
+      ],
+      "headgear": "rebreather mask pushed up onto the brow",
+      "species": "human",
+      "skinColor": "dark oily base with muted olive undertones, cracked leathery grain from heat exposure",
+      "facialExpression": "grim, cold contemptuous sneer",
+      "distinctiveFeatures": "prominent vertical burn scar running from right temple to jawline"
+    }
+  ],
   "deleted": []
 }

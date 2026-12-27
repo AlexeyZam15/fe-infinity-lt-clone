@@ -4,6 +4,7 @@ import { serve } from "https://deno.land/std@0.192.0/http/server.ts";
 import { handleRequest } from "./routes/index.ts";
 import { initVectorDbForElectron } from "./vector-db/init-electron.ts";
 import { applyPortraitLibraryOverlay } from "./portrait-processing/portrait-library-store.ts";
+import { warmNativePortraitPicker } from "./lib/native-portrait-picker.ts";
 
 // Log environment information
 console.log(`Starting server - ${getEnvironmentDescription()}`);
@@ -65,6 +66,12 @@ async function initializeServer() {
 
     // Start HTTP server with enhanced request handler
     serve(enhancedRequestHandler);
+
+    // 🆕 Прогрев нативного пикера — ПОСЛЕ старта HTTP и всей инициализации.
+    // Раньше он вызывался top-level в routes/index.ts (на импорте модулей) и
+    // конкурировал с инициализацией БД/библиотеки: event loop был занят,
+    // READY не читался вовремя и прогрев падал по таймауту.
+    setTimeout(() => warmNativePortraitPicker(), 300);
   } catch (error) {
     console.error("Server initialization failed:", error);
     // Allow server to start anyway, but requests will receive 503 until fixed

@@ -13,7 +13,9 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
     );
   }
 
-  let body: { targetLocale?: string; batchSize?: number; directory?: string; gameNid?: string } = {};
+  // 🆕 batchSize убран: AI-функция чанкует по СИМВОЛАМ (maxBatchChars, 8000),
+  // легаси-параметр «строк в батче» в её сигнатуре никогда не существовал.
+  let body: { targetLocale?: string; directory?: string; gameNid?: string } = {};
   try {
     body = await req.json();
   } catch (err) {
@@ -26,7 +28,7 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
     );
   }
 
-  const { targetLocale, batchSize, directory, gameNid } = body;
+  const { targetLocale, directory, gameNid } = body;
 
   if (!targetLocale || typeof targetLocale !== "string") {
     return new Response(
@@ -43,13 +45,12 @@ export async function handleTranslateLocale(req: Request): Promise<Response> {
   try {
     const result = await translateLocale({
       targetLocale,
-      batchSize: typeof batchSize === "number" ? batchSize : 30,
       directory,
       gameNid,
     });
 
     // 🆕 Перевод лора персонажей в БД (display-only копия characterIdea_translated).
-    // Не зависит от успеха перевода событий/UI —独立的 шаг, не фатальный.
+    // Не зависит от успеха перевода событий/UI — отдельный шаг, не фатальный.
     let charactersTranslated = 0;
     if (gameNid) {
       try {

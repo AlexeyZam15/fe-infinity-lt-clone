@@ -132,7 +132,6 @@ function mergeCharacters(
 
   let added = 0;
   let updated = 0;
-
   for (const nc of incoming) {
     const nid = characterNid(nc);
     if (!nid) continue;
@@ -150,7 +149,6 @@ function mergeCharacters(
       updated++;
     }
   }
-
   return { characters, added, updated };
 }
 
@@ -190,7 +188,6 @@ function extractTranslatableStrings(events: any[]): string[] {
 
 function applyTranslationsToEvents(events: any[], translations: string[], lang: string): void {
   let translationIndex = 0;
-
   // Безопасный take: если переводов не хватает — оставляем оригинал
   const take = (fallback: string): string => {
     const value = translations[translationIndex++];
@@ -248,8 +245,20 @@ export async function createNextChapter(params: {
   targetLanguage?: string;
   // false (по умолчанию) = линейная глава без выбора в конце
   nonlinear?: boolean;
+  // 🆕 true = клиент после записи главы сам сгенерирует портреты новых
+  // персонажей (офлайн-атлас живёт только в браузере) и ТОЛЬКО ПОСЛЕ этого
+  // запустит игру. Поэтому серверный автозапуск пролога здесь подавляется —
+  // иначе игра стартовала бы со старыми лицами.
+  autoPortraits?: boolean;
 }): Promise<void> {
-  const { projectNameEndingInDotLtProj, gameNid, chapterPrompt, targetLanguage, nonlinear = false } = params;
+  const {
+    projectNameEndingInDotLtProj,
+    gameNid,
+    chapterPrompt,
+    targetLanguage,
+    nonlinear = false,
+    autoPortraits = false,
+  } = params;
   const logger = getCurrentLogger();
 
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -288,14 +297,12 @@ export async function createNextChapter(params: {
 
     const isPrologue = game.chapters.length === 0;
     const chapterNumber = game.chapters.length;
-
     const promptKey = `${(chapterPrompt ?? "").trim()}\n[linearity:${nonlinear ? "nonlinear" : "linear"}]`;
 
     setCurrentLogger({ projectName: projectNameEndingInDotLtProj, chapterNumber });
 
     const cacheContext = { gameNid, chapterNumber, promptKey };
     const cachedCalls = await countCachedCalls(cacheContext);
-
     if (cachedCalls > 0) {
       logger.info("Resuming chapter generation — cached AI calls available", {
         gameNid, chapterNumber, cachedCalls,
@@ -358,7 +365,6 @@ export async function createNextChapter(params: {
             }
           },
         });
-
         stopHeartbeat();
 
         // 🆕 Подробные AI-досье внешности новых персонажей (display-only).
@@ -381,6 +387,32 @@ export async function createNextChapter(params: {
           });
         } catch (err) {
           logger.error("Appearance dossier generation failed — continuing without dossiers", {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+
+        // 🆕 ПРОЦЕНТЫ СООТВЕТСТВИЯ ПОРТРЕТОВ: каждый новый персонаж получает
+        // fit-оценку (0–100) назначенного портрета против лора + досье внешности.
+        // Один батч-LLM-вызов (кэшируется per-call кэшем главы), при отказе —
+        // детерминированный fallback. Нефатально: глава генерируется и без оценок.
+        // Записи пишутся ДО savePendingChapter → при resume проценты уже на диске.
+        // 🆕 Эти же проценты клиент использует как вход авто-генерации портретов.
+        try {
+          chapterGenerationProgress.set(gameNid, {
+            step: 16,
+            message: "Scoring portrait fit",
+          });
+          const { scoreChapterPortraitMatches } = await import("@/ai/portrait-match.ts");
+          const fit = await scoreChapterPortraitMatches({
+            gameNid,
+            characters: result.chapter.newCharacters ?? [],
+            tone: game.tone,
+            worldName: game.worldSummary?.worldName,
+            universe: universeCanon?.label,
+          });
+          logger.info("Portrait fit pass finished", { gameNid, ...fit });
+        } catch (err) {
+          logger.error("Portrait fit scoring failed — continuing without percentages", {
             error: err instanceof Error ? err.message : String(err),
           });
         }
@@ -422,7 +454,6 @@ export async function createNextChapter(params: {
 
       // === Шаг 3: запись в движок ===
       chapterGenerationProgress.set(gameNid, { step: 16, message: "Writing chapter to game engine" });
-
       const musicToCopyAll = isPrologue
         ? [...(game.previousChapterMusic || []).flat(), ...musicToCopy]
         : [...musicToCopy];
@@ -461,34 +492,44 @@ export async function createNextChapter(params: {
       });
 
       game.usedPortraits = Array.from(new Set(usedPortraits));
-
       if (!isPrologue) {
         game.previousChapterMusic = [...(game.previousChapterMusic || []), musicToCopy];
       }
-
       insertGame(game);
+
       await clearPendingChapter(gameNid);
     });
 
     await clearLlmCacheNamespace(cacheContext);
 
-    chapterGenerationProgress.set(gameNid, { step: 16, message: "Chapter generation complete" });
+    // 🆕 Автозапуск игры ОТКЛАДЫВАЕТСЯ, когда клиент сам генерирует портреты:
+    // сначала браузер собирает атласы и назначает лица, потом он же зовёт
+    // /run-game. Иначе игра стартовала бы со старыми портретами.
+    const deferGameLaunch = isPrologue && autoPortraits;
+    chapterGenerationProgress.set(gameNid, {
+      step: 16,
+      message: deferGameLaunch
+        ? "Chapter written — the browser is generating portraits before the game launches"
+        : "Chapter generation complete",
+    });
     setTimeout(() => { chapterGenerationProgress.delete(gameNid); }, 5000);
 
-    if (isPrologue) {
+    if (isPrologue && !deferGameLaunch) {
       runGame(projectNameEndingInDotLtProj);
+    } else if (deferGameLaunch) {
+      logger.info("Prologue auto-launch deferred — the browser generates portraits first", {
+        gameNid, chapterNumber, project: projectNameEndingInDotLtProj,
+      });
     }
   } catch (error) {
     stopHeartbeat();
     const message = error instanceof Error ? error.message : String(error);
     logger.error("Error in createNextChapter", { error: message, universe: undefined });
-
     chapterGenerationProgress.set(gameNid, {
       step: -1,
       message: `Error: ${message}`,
       error: true,
     });
-
     // Ни pending-кэш, ни per-call кэш НЕ чистим — повтор продолжит с сохранённого
     throw error;
   }

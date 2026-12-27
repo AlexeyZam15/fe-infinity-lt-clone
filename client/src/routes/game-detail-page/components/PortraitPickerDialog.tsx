@@ -8,10 +8,12 @@ import {
 import { PortraitManager } from "@/routes/portrait-manager-page";
 
 // ============================================================================
-// 🆕 Пикер замены портрета = САМ менеджер портретов (/#/portraits) в диалоге.
+// 🆕 Пикер назначения портрета = САМ менеджер портретов (/#/portraits) в диалоге.
 // Все фильтры, сортировки, досье, Edit/Add — те же, что на странице.
 // Режим selection добавляет: баннер, ✓ на карточке (быстрый assign),
 // «Use this portrait» в досье и подсветку текущего портрета.
+// Открывается кнопкой «Assign portrait» в карточке персонажа — она доступна
+// всегда, в том числе когда портрета у персонажа ещё нет.
 // ============================================================================
 
 interface PortraitPickerDialogProps {
@@ -50,7 +52,7 @@ export default function PortraitPickerDialog({
       >
         {/* Заголовок для a11y; видимая шапка — внутри самого менеджера */}
         <DialogHeader className="sr-only">
-          <DialogTitle>Replace portrait — {unitName}</DialogTitle>
+          <DialogTitle>Assign portrait — {unitName}</DialogTitle>
           <DialogDescription>
             Portrait library with filters and sorting. Pick a portrait and press “Use this portrait”.
           </DialogDescription>

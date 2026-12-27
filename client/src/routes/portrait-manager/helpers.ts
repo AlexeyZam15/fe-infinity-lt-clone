@@ -105,6 +105,35 @@ export function speciesLabel(key: string): string {
   return key;
 }
 
+// ============================================================================
+// 🆕 Разбор строки hair из appearanceDossier («jet black, greasy shoulder-length
+// mane») на цвет и стрижку. Запятая — основной разделитель (формат RANDOM ROLL);
+// без запятой — эвристика по ключевым словам стрижки; фоллбэк — всё в цвет.
+// Используется Save & assign в карточке персонажа (hairColor + hairstyle).
+// ============================================================================
+const HAIR_STYLE_HINT =
+  /\b(braid\w*|plait\w*|topknot|ponytail|mohawk|bobbed|bob|mane|bun|dreadlocks?|cornrows?|cropped|crop|shaved|shaven|slick\w*|matted|wisps?|bristles?|stubble|tangle|queue|knot|ridge|scalp|locks)\b/i;
+
+export function splitHairDescription(raw?: string): { color: string; style?: string } {
+  const s = (raw ?? "").replace(/\s+/g, " ").trim();
+  if (!s) return { color: "unspecified" };
+  const comma = s.indexOf(",");
+  if (comma > 0 && comma < s.length - 1) {
+    const color = s.slice(0, comma).trim();
+    const style = s.slice(comma + 1).trim();
+    if (color && style) return { color, style };
+  }
+  if (/^bald\b/i.test(s)) return { color: "bald", style: "bald" };
+  if (/^(shaved|shaven)\b/i.test(s)) return { color: "shaved", style: s };
+  const m = HAIR_STYLE_HINT.exec(s);
+  if (m && m.index > 0) {
+    const color = s.slice(0, m.index).trim().replace(/[,;]+$/, "");
+    const style = s.slice(m.index).trim();
+    if (color && style) return { color, style };
+  }
+  return { color: s };
+}
+
 export function metaToForm(m: Partial<PortraitMeta>, base: FormState): FormState {
   const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
   return {
@@ -118,6 +147,7 @@ export function metaToForm(m: Partial<PortraitMeta>, base: FormState): FormState
     species: str(m.species, base.species),
     skinColor: str(m.skinColor, base.skinColor),
     hairColor: str(m.hairColor, base.hairColor),
+    hairstyle: str(m.hairstyle, base.hairstyle),
     eyeColor: str(m.eyeColor, base.eyeColor),
     facialExpression: str(m.facialExpression, base.facialExpression),
     vibe: str(m.vibe, base.vibe),
@@ -143,6 +173,7 @@ export function formToMeta(form: FormState): PortraitMeta {
     gender: form.gender,
     age: form.age,
     hairColor: form.hairColor.trim(),
+    hairstyle: form.hairstyle.trim() || undefined,
     eyeColor: form.eyeColor.trim(),
     vibe: form.vibe.trim(),
     clothing: form.clothing.trim(),
@@ -173,6 +204,7 @@ export function formToFullMeta(form: FormState): PortraitMeta {
     species: form.species.trim(),
     skinColor: form.skinColor.trim(),
     hairColor: form.hairColor.trim(),
+    hairstyle: form.hairstyle.trim(),
     eyeColor: form.eyeColor.trim(),
     facialExpression: form.facialExpression.trim(),
     headgear: form.headgear.trim(),
@@ -192,7 +224,17 @@ export function describeAppearance(m: PortraitMeta): string {
   parts.push(`${article} ${m.age} ${m.species || "human"} ${m.gender}.`);
   const look: string[] = [];
   if (m.skinColor) look.push(`${m.skinColor} skin`);
-  if (m.hairColor) look.push(m.hairColor.toLowerCase() === "bald" ? "a bald head" : `${m.hairColor} hair`);
+  if (m.hairColor) {
+    if (m.hairColor.toLowerCase() === "bald") {
+      look.push("a bald head");
+    } else if (m.hairstyle) {
+      look.push(`${m.hairColor} hair — ${m.hairstyle}`);
+    } else {
+      look.push(`${m.hairColor} hair`);
+    }
+  } else if (m.hairstyle) {
+    look.push(`hair: ${m.hairstyle}`);
+  }
   if (m.eyeColor) look.push(`${m.eyeColor} eyes`);
   if (look.length) parts.push(`Features ${look.join(", ")}.`);
   if (m.vibe) parts.push(`Reads as ${m.vibe}.`);

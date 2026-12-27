@@ -12,6 +12,13 @@ export const PortraitMetadataSchema = z.object({
     z.literal("elderly"),
   ]),
   hairColor: z.string(),
+  // 🆕 Стрижка/причёска ОТДЕЛЬНО от цвета: 2–6 слов ('short cropped', 'long braided',
+  // 'topknot', 'shoulder-length mane'). 'bald' — голая голова, 'covered' — полностью
+  // под головным убором. Заполняется vision Fill JSON и бэкапиллом метаданных;
+  // legacy-записи могут не иметь поля — читатели трактуют отсутствие как «неизвестно».
+  hairstyle: z.string().optional().describe(
+    "Haircut / hair style in 2-6 words, e.g. 'short cropped', 'long braided', 'topknot', 'shoulder-length mane'. 'bald' for a bare head, 'covered' when fully hidden under headgear. Vision Fill JSON and the metadata backfill write it; legacy records may omit it."
+  ),
   eyeColor: z.string(),
   vibe: z
     .string()

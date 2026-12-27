@@ -8,6 +8,11 @@
 // Ошибки серверного пути НЕ глотаются — бросаются наверх, менеджер показывает
 // их в status-alert. probeServerPortraitPicker() заранее проверяет серверный
 // путь. Скрытый input не висит вечно, если браузер заблокировал диалог.
+//
+// 🆕 PROBE_TIMEOUT_MS поднят до 50 с: серверный прогрев PowerShell теперь
+// ждёт READY до 45 с (первый запуск после старта машины бывает медленным).
+// Прежние 25 с обрывали probe раньше, чем сервер успевал ответить, и клиент
+// молча оставался в «unknown».
 import { getApiBase } from "@/lib/unit-display";
 
 export const PORTRAITS_DIR_HINT =
@@ -16,7 +21,7 @@ export const PORTRAITS_DIR_HINT =
 const BACKEND = "http://localhost:8000";
 const NATIVE_CHANNEL = "dialog:open-portrait";
 const SERVER_PICK_TIMEOUT_MS = 3 * 60 * 1000;
-const PROBE_TIMEOUT_MS = 25 * 1000;
+const PROBE_TIMEOUT_MS = 50 * 1000;
 
 function origin(): string {
   return getApiBase() || BACKEND;
@@ -33,6 +38,7 @@ interface NativePick {
   fileName?: string;
   base64?: string;
 }
+
 interface ElectronBridge { ipcRenderer?: { invoke: (c: string, p?: unknown) => Promise<unknown> } }
 
 function bridge(): ElectronBridge | null {
@@ -103,8 +109,10 @@ export function probeServerPortraitPicker(): void {
         serverSupport = "no";
         if (data.error) console.warn("[portrait-picker] server picker unavailable:", data.error);
       }
-    } catch {
-      /* сеть моргнула — оставим unknown */
+    } catch (err) {
+      // Сеть моргнула / прогрев ещё идёт — оставляем unknown: клик по
+      // «Choose PNG» всё равно попробует серверный путь.
+      console.warn("[portrait-picker] probe failed (will try on click):", err);
     } finally {
       probing = false;
     }
@@ -125,21 +133,26 @@ async function pickServer(): Promise<File | null | undefined> {
   } finally {
     clearTimeout(t);
   }
+
   if (res.status === 404) {
     serverSupport = "no";
     return undefined;
   }
+
   const data = (await res.json().catch(() => null)) as NativePick | null;
   if (!data) throw new Error(`Server file dialog returned invalid response (HTTP ${res.status})`);
+
   if (data.unsupported) {
     serverSupport = "no";
     return undefined;
   }
+
   if (!res.ok || !data.success) {
     const err = new Error(data.error || `Server file dialog failed (HTTP ${res.status})`) as Error & { busy?: boolean };
     err.busy = data.busy === true;
     throw err;
   }
+
   return toFile(data);
 }
 
@@ -175,9 +188,11 @@ function pickHiddenInput(): Promise<File | null> {
     input.accept = "image/png,.png";
     input.style.display = "none";
     document.body.appendChild(input);
+
     let done = false;
     let focusLost = false;
     let blockTimer = 0;
+
     const finish = (f: File | null, err?: Error) => {
       if (done) return;
       done = true;
@@ -187,13 +202,16 @@ function pickHiddenInput(): Promise<File | null> {
       if (err) reject(err);
       else resolve(f);
     };
+
     const onFocus = () => {
       focusLost = true;
       setTimeout(() => finish(input.files?.[0] ?? null), 600);
     };
+
     input.addEventListener("change", () => finish(input.files?.[0] ?? null), { once: true });
     input.addEventListener("cancel", () => finish(null), { once: true });
     window.addEventListener("focus", onFocus);
+
     blockTimer = window.setTimeout(() => {
       if (!focusLost && document.hasFocus() && !input.files?.length) {
         finish(null, new Error(
@@ -201,6 +219,7 @@ function pickHiddenInput(): Promise<File | null> {
         ));
       }
     }, 1500);
+
     input.click();
   });
 }

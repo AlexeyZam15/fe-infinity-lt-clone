@@ -1,0 +1,87 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-26T07:40:15.933Z",
+  "matches": {
+    "Snag": {
+      "unitNid": "Snag",
+      "portraitNid": "Snag",
+      "score": 59,
+      "reasons": [
+        "Deterministic metadata match (LLM unavailable): species, age, colors, vibe and clothing overlap."
+      ],
+      "verdict": "Estimated from metadata overlap.",
+      "source": "heuristic",
+      "scoredAt": "2026-12-26T02:46:05.524Z",
+      "inputHash": "a7a87197aac5fd111a143c8fb4ebc655b1f1cc8aa90ba58510952cc9f0ad82de"
+    },
+    "Vexx": {
+      "unitNid": "Vexx",
+      "portraitNid": "Vexx",
+      "score": 100,
+      "reasons": [
+        "Perfect match on species (human), age (mature adult), and all physical traits",
+        "Rebreather mask, scorched carapace armor, and flamer tanks align exactly with lore",
+        "Prominent vertical burn scar from right temple to jawline matches hard lore fact",
+        "Weathered tan skin with ash particles, dark brown hair, and proud contemptuous expression match dossier"
+      ],
+      "verdict": "Near-perfect match across all traits and hard lore facts.",
+      "source": "llm",
+      "scoredAt": "2026-12-26T02:35:04.541Z",
+      "inputHash": "8ffc6e98c1c2185ca2937f60bab67ec1a81a3f579d786f0816339401bce3393a"
+    },
+    "Krivach": {
+      "unitNid": "Krivach",
+      "portraitNid": "Krivach",
+      "score": 59,
+      "reasons": [
+        "Deterministic metadata match (LLM unavailable): species, age, colors, vibe and clothing overlap."
+      ],
+      "verdict": "Estimated from metadata overlap.",
+      "source": "heuristic",
+      "scoredAt": "2026-12-26T02:46:05.524Z",
+      "inputHash": "e1c8ab49cc70e1b0063ab0f5b91bacdad70405492677723b75d9e6aa10f3451a"
+    },
+    "Burzok": {
+      "unitNid": "Burzok",
+      "portraitNid": "Burzok",
+      "score": 58,
+      "reasons": [
+        "Deterministic metadata match (LLM unavailable): species, age, colors, vibe and clothing overlap."
+      ],
+      "verdict": "Estimated from metadata overlap.",
+      "source": "heuristic",
+      "scoredAt": "2026-12-26T02:46:05.524Z",
+      "inputHash": "468d7e104c34b3755ec49bc5c92905f14d5b33eeb971e0fae5e35784df29d008"
+    },
+    "Shnyr": {
+      "unitNid": "Shnyr",
+      "portraitNid": "Shnyr",
+      "score": 85,
+      "reasons": [
+        "Correct species (grot), age (elderly), and sly bureaucratic runt vibe",
+        "Cunning greedy smirk expression matches dossier perfectly",
+        "Burn mottling mark on right cheek matches hard lore fact",
+        "Minor mismatch: hair is straw yellow topknot vs sand brown mohawk; headgear is nose ring vs dented iron helm"
+      ],
+      "verdict": "Strong fit with minor mismatches in hair and headwear details.",
+      "source": "llm",
+      "scoredAt": "2026-12-26T02:46:05.525Z",
+      "inputHash": "f056d8f2e280e95dc688c8e2c4a5444ab951c12b48b52c1411803abf7aa86dd4"
+    },
+    "Sergeant Vexx": {
+      "unitNid": "Sergeant Vexx",
+      "portraitNid": "Sergeant Vexx",
+      "score": 100,
+      "reasons": [
+        "Perfect match on species (human), age, and all physical traits from dossier",
+        "Rebreather mask pushed up, scorched carapace armor, and rust red hair align exactly",
+        "Prominent vertical burn scar from right temple to jawline matches hard lore fact",
+        "Proud contempt expression and grim industrial zealot vibe fit personality perfectly"
+      ],
+      "verdict": "Near-perfect match across all traits and hard lore facts.",
+      "source": "llm",
+      "scoredAt": "2026-12-26T07:40:15.933Z",
+      "inputHash": "caf5cb2559156f5fab861b550d385e096e6537b03c29c3dc638e0ffb7c656f4e"
+    }
+  }
+}

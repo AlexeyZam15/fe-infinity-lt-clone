@@ -10,16 +10,16 @@ import runGame from "@/run-game.ts";
 import { toFriendlyError } from "@/lib/friendly-error.ts";
 
 /**
- * 🆕 Откат ростера при перегенерации главы.
- *
- * Баг: chapters.pop() удалял главу, но её newCharacters оставались в
- * game.characters. Следующая генерация добавляла их снова → ростер удваивался
- * (16 записей на 8 юнитов), появлялись «призраки» вроде Krumpface и второй
- * Gorgutz с другими статами.
- *
- * Удаляем ТОЛЬКО тех, кто больше нигде не используется: ни в оставшихся
- * главах, ни на их картах. Портреты освобождаются, записи о смертях — тоже.
- */
+* 🆕 Откат ростера при перегенерации главы.
+*
+* Баг: chapters.pop() удалял главу, но её newCharacters оставались в
+* game.characters. Следующая генерация добавляла их снова → ростер удваивался
+* (16 записей на 8 юнитов), появлялись «призраки» вроде Krumpface и второй
+* Gorgutz с другими статами.
+*
+* Удаляем ТОЛЬКО тех, кто больше нигде не используется: ни в оставшихся
+* главах, ни на их картах. Портреты освобождаются, записи о смертях — тоже.
+*/
 function nidOf(c: {
   unitData?: { nid?: string };
   characterIdea?: { firstName?: string };
@@ -29,7 +29,8 @@ function nidOf(c: {
 
 export async function handleRegenerateCurrentChapter(req: Request): Promise<Response> {
   try {
-    const { directory, gameNid, chapterPrompt, targetLanguage, nonlinear } = await req.json();
+    const { directory, gameNid, chapterPrompt, targetLanguage, nonlinear, autoPortraits } = await req.json();
+
     if (!directory || !gameNid) {
       return new Response(JSON.stringify({ success: false, error: "Missing directory or gameNid" }), {
         status: 400, headers: { "Content-Type": "application/json" },
@@ -48,14 +49,17 @@ export async function handleRegenerateCurrentChapter(req: Request): Promise<Resp
       chapterNumber: existing.chapters.length - 1,
     });
     const logger = getCurrentLogger();
-    logger.info("Regenerating current chapter", { directory, gameNid, targetLanguage, nonlinear: nonlinear === true });
+    logger.info("Regenerating current chapter", {
+      directory, gameNid, targetLanguage,
+      nonlinear: nonlinear === true,
+      autoPortraits: autoPortraits === true,
+    });
 
     const lastChapter = existing.chapters[existing.chapters.length - 1];
     const levelNid = lastChapter.level.nid;
 
     await removeLastLevel({ projectNameEndingInDotLtProj: directory, gameNid });
     await removeEventsByLevelNid({ projectNameEndingInDotLtProj: directory, levelNid });
-
     existing.chapters.pop();
 
     // ============================================================
@@ -134,8 +138,18 @@ export async function handleRegenerateCurrentChapter(req: Request): Promise<Resp
           chapterPrompt,
           targetLanguage,
           nonlinear: nonlinear === true,
+          autoPortraits: autoPortraits === true,
         });
-        runGame(directory);
+        // 🆕 Когда включена авто-генерация портретов, игру запускает КЛИЕНТ —
+        // после того, как соберёт атласы и назначит новые лица. Иначе игра
+        // открывалась бы со старыми портретами ещё до конца прохода.
+        if (autoPortraits === true) {
+          logger.info("Game launch deferred to the client — portrait pass runs first", {
+            gameNid, directory,
+          });
+        } else {
+          runGame(directory);
+        }
       } catch (err) {
         const logger = getCurrentLogger();
         const friendly = toFriendlyError(err);

@@ -43,6 +43,7 @@ export const EMPTY_FORM: FormState = {
   species: "",
   skinColor: "",
   hairColor: "",
+  hairstyle: "",
   eyeColor: "",
   facialExpression: "",
   vibe: "",
@@ -51,8 +52,10 @@ export const EMPTY_FORM: FormState = {
   headgear: "",
   facialHair: "",
   accessories: "",
+  // Дефолты = фолбэки сборщика атласа (Раунд 222): глаза (24,24), рот (24,40).
+  // После Build atlas / авто-генерации перезаписываются окнами по перекраске.
   blinkX: "24",
   blinkY: "24",
-  smileX: "16",
+  smileX: "24",
   smileY: "40",
 };

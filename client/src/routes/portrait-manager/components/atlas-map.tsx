@@ -12,6 +12,9 @@ import type { ImageDims, PortraitMeta } from "../types";
  * живут в легенде под схемой и в hover-title каждой рамки.
  * Прочие слоты — тонкая нейтральная сетка без подписей (для ориентира).
  *
+ * Раскладка (Раунд 222): mini 32×32 в (96,16); углы (96,0)/(96,96) 32×16 — фон;
+ * глаза (96,48)/(96,64); рот (96,80); улыбка (0/32/64,80); talk (0/32/64,96).
+ *
  * atlasSize: сырой атлас 128×112 (edit/new) рисуем целиком с якорем (0,0);
  * иначе кропнутый рендер кладём только в main-регион.
  * STATIC: не-атлас показываем целиком с бейджем W×H.
@@ -24,13 +27,14 @@ const PH = 16;
 
 // Прочие слоты вне main — только визуальный ориентир, без номеров/подписей.
 const OTHER_SLOTS: Array<[number, number, number, number]> = [
-  [96, 0, 32, 32],
-  [96, 32, PW, PH],
-  [96, 48, PW, PH],
-  [96, 64, PW, PH],
-  [96, 80, 32, 32],
-  [0, 80, 96, PH],
-  [0, 96, 96, PH],
+  [96, 0, PW, PH],     // фон-угол
+  [96, 16, 32, 32],    // mini
+  [96, 48, PW, PH],    // eyes half
+  [96, 64, PW, PH],    // eyes closed
+  [96, 80, PW, PH],    // mouth default
+  [96, 96, PW, PH],    // фон-угол
+  [0, 80, 96, PH],     // smile row
+  [0, 96, 96, PH],     // talk row
 ];
 
 export default function AtlasMap({ meta, imgSrc, imgOk, atlasSize, staticPortrait }: {
@@ -41,7 +45,6 @@ export default function AtlasMap({ meta, imgSrc, imgOk, atlasSize, staticPortrai
   staticPortrait?: boolean;
 }) {
   const [natural, setNatural] = useState<ImageDims | null>(null);
-
   const inferredStatic = meta.staticPortrait === true ||
     (!!atlasSize && !(atlasSize.w === ATLAS_W && atlasSize.h === ATLAS_H));
   const isStatic = staticPortrait !== undefined ? staticPortrait : inferredStatic;
@@ -84,14 +87,12 @@ export default function AtlasMap({ meta, imgSrc, imgOk, atlasSize, staticPortrai
   // ----------------------------------------------------------------- ATLAS --
   const [bx, by] = meta.blinkingOffset;
   const [sx, sy] = meta.smilingOffset;
-
   const box = (x: number, y: number, w: number, h: number) => ({
     left: x * S,
     top: y * S,
     width: w * S,
     height: h * S,
   });
-
   const isRawAtlas = !!atlasSize && atlasSize.w === ATLAS_W && atlasSize.h === ATLAS_H;
 
   return (

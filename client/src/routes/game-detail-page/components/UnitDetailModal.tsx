@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   X,
   Sword,
@@ -7,6 +8,7 @@ import {
   Activity,
   ScrollText,
   Target,
+  ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ClassInfo, UnitData } from "@/types/game";
@@ -47,6 +49,7 @@ interface UnitDetailModalProps {
  *
  * Для дженериков статы/оружие берутся из класса (движок авто-левелит
  * дженериков от баз класса), для именованных — из UnitData.
+ * 🆕 Каждая секция — спойлер (клик по шапке).
  */
 export default function UnitDetailModal({
   onClose,
@@ -73,13 +76,12 @@ export default function UnitDetailModal({
   const description = unitData?.desc || classInfo?.desc;
   const lvLabel = levelRangeLabel(levels);
   const isGeneric = !unitData;
-
   const teamBadge =
     team === "player"
       ? "bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30"
       : team === "other"
-        ? "bg-green-500/15 text-green-700 dark:text-green-300 border-green-500/30"
-        : "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30";
+      ? "bg-green-500/15 text-green-700 dark:text-green-300 border-green-500/30"
+      : "bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30";
 
   return (
     <div
@@ -98,7 +100,6 @@ export default function UnitDetailModal({
         >
           <X className="h-4 w-4" />
         </Button>
-
         <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-6 p-6">
           {/* Левая колонка: портрет */}
           <div className="flex flex-col items-center">
@@ -136,7 +137,6 @@ export default function UnitDetailModal({
               </div>
             </div>
           </div>
-
           {/* Правая колонка */}
           <div className="space-y-4 min-w-0">
             <Section title="Overview" icon={<Users className="h-4 w-4" />}>
@@ -179,7 +179,6 @@ export default function UnitDetailModal({
                 )}
               </div>
             </Section>
-
             {description && (
               <Section
                 title="Description"
@@ -190,7 +189,6 @@ export default function UnitDetailModal({
                 </p>
               </Section>
             )}
-
             {classInfo && (
               <Section title="Class" icon={<BookOpen className="h-4 w-4" />}>
                 <div className="space-y-1.5">
@@ -231,7 +229,6 @@ export default function UnitDetailModal({
                 </div>
               </Section>
             )}
-
             {bases && (
               <Section title="Stats" icon={<Activity className="h-4 w-4" />}>
                 <StatsGrid
@@ -248,7 +245,6 @@ export default function UnitDetailModal({
                 )}
               </Section>
             )}
-
             {weaponRanks.length > 0 && (
               <Section
                 title="Weapon Proficiency"
@@ -267,7 +263,6 @@ export default function UnitDetailModal({
                 </div>
               </Section>
             )}
-
             {items.length > 0 && (
               <Section title="Equipment" icon={<Sword className="h-4 w-4" />}>
                 <div className="flex flex-wrap gap-1">
@@ -286,7 +281,6 @@ export default function UnitDetailModal({
                 </div>
               </Section>
             )}
-
             {ais && ais.length > 0 && (
               <Section title="AI Behavior" icon={<Target className="h-4 w-4" />}>
                 <div className="flex flex-wrap gap-1">
@@ -301,7 +295,6 @@ export default function UnitDetailModal({
                 </div>
               </Section>
             )}
-
             {klass && (
               <div className="pt-3 border-t text-xs text-muted-foreground">
                 Class nid:{" "}
@@ -325,6 +318,7 @@ export default function UnitDetailModal({
   );
 }
 
+/** 🆕 Секция = спойлер: клик по шапке сворачивает/раскрывает. По умолчанию раскрыта. */
 function Section({
   title,
   icon,
@@ -334,13 +328,26 @@ function Section({
   icon: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const [open, setOpen] = useState(true);
   return (
     <div className="space-y-2">
-      <h3 className="text-sm font-semibold flex items-center gap-1.5 text-foreground/90 border-b pb-1">
-        {icon}
-        {title}
-      </h3>
-      <div>{children}</div>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer border-b pb-1"
+      >
+        <h3 className="text-sm font-semibold flex items-center gap-1.5 text-foreground/90 min-w-0">
+          {icon}
+          {title}
+        </h3>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
+            open ? "rotate-180" : ""
+          }`}
+        />
+      </button>
+      {open && <div>{children}</div>}
     </div>
   );
 }

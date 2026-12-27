@@ -4,6 +4,7 @@ import { BattleBeat, ChapterIdea } from "@/ai/types/chapter-idea.ts";
 import { Event } from "@/types/events/event.ts";
 import cleanGameText from "@/lib/formatting/clean-game-text.ts";
 import { getCurrentLogger } from "@/lib/current-logger.ts";
+import { buildItemTransferCommands } from "@/ai/events/item-transfer-commands.ts";
 
 /**
  * Компилятор внутримбоевых моментов концепта.
@@ -12,13 +13,36 @@ import { getCurrentLogger } from "@/lib/current-logger.ts";
  * ["convoy", nid] — поэтому он используется только как резолвер имени
  * (probe с convoy), а получатель подставляется после.
  *
- * 🆕 Резолв больше не доверяет chooseItem слепо: при недоступных эмбеддингах
- * ([Similarity Search] Error → empty) он возвращал сырое имя вроде
- * "iron_sword"/"iron_helm", и команда give_item выдавала несуществующий
- * предмет. Теперь результат сверяется с каноном FE8, нормализуется по
- * регистру/подчёркиваниям, а при отсутствии аналога берётся семантический
- * фоллбэк. Возвращаем grantedItems, чтобы страховка безоружного старта
- * могла проверить, что выдано именно ОРУЖИЕ.
+ * Резолв не доверяет chooseItem слепо: при недоступных эмбеддингах он
+ * возвращал сырое имя вроде "iron_sword"/"iron_helm", и команда give_item
+ * выдавала несуществующий предмет. Результат сверяется с каноном FE8,
+ * нормализуется по регистру/подчёркиваниям, при отсутствии аналога берётся
+ * семантический фоллбэк.
+ *
+ * 🆕 ВРЕМЯ И ПОРЯДОК ИСПОЛНЕНИЯ:
+ * движок сортирует события ПО ВОЗРАСТАНИЮ priority
+ * (app/events/event_manager.py: sorted(..., key=lambda x: x.priority)),
+ * при равных приоритетах порядок не гарантирован. Поэтому:
+ *   • финальные биты (after_combat / battle_end) → trigger "level_end"
+ *     с приоритетами 10, 11, 12… ПО ПОРЯДКУ В МАССИВЕ battleBeats.
+ *     Outro и win-события генерятся с priority 20 → биты играют в конце
+ *     главы, ДО финальной сцены, и строго друг за другом по концепту.
+ *   • "after_combat" больше НЕ компилируется в combat_end + True:
+ *     такое событие срабатывало в конце ПЕРВОГО же боя, а не главы.
+ *   • внутрибоевые биты (turn / enemy_death) получают явные приоритеты
+ *     20 + индекс внутри своей группы.
+ *
+ * 🆕 СЕМАНТИКА take (конфискация):
+ * держатель предмета отслеживается по предыдущим выдачам (holders),
+ * забирающий = участник ≠ держатель (itemOwner приоритетен, если валиден),
+ * и выдаётся атомарная move_item (или remove_item + give_item как fallback).
+ *
+ * 🆕 grantedItems — СПИСОК, а не один слот, и только ВНУТРИБОЕВЫЕ выдачи.
+ * Баг «двойной топор»: scavenge_weapon писал grantedItems["Snag"]="Iron_Axe",
+ * следующий бит loot_helmet перезатирал его на "Secret_Book" (не оружие) →
+ * страховка безоружного старта в build-events считала, что оружия в бою не
+ * будет, и выдавала второй Iron_Axe уже в интро. Финальные (level_end)
+ * выдачи тоже не считаются: они играют ПОСЛЕ боя и юнита не вооружают.
  */
 
 export interface BeatConversation {
@@ -28,11 +52,20 @@ export interface BeatConversation {
 export interface AssembleBattleBeatsResult {
   introTailCommands: string[];
   events: Event[];
-  /** unit firstName → выданный валидный nid (для страховки безоружного старта). */
-  grantedItems: Record<string, string>;
+  /**
+   * unit firstName → ВСЕ валидные ниды, выданные ему ВО ВРЕМЯ боя
+   * (battle_start / turn / enemy_death), с учётом отобранного.
+   * Финальные выдачи (level_end) сюда не попадают.
+   */
+  grantedItems: Record<string, string[]>;
 }
 
 const PORTRAIT_SLOTS = ["Left", "Right", "MidLeft", "MidRight", "FarLeft", "FarRight"];
+
+/** 🆕 Финал главы: строго меньше priority outro/победы (20). */
+const FINALE_PRIORITY_BASE = 10;
+/** Внутрибоевые биты: как прежде базируются на 20, но с явным индексом. */
+const MID_BATTLE_PRIORITY_BASE = 20;
 
 /** Канонические ниды предметов FE8: The Sacred Stones. */
 const CANONICAL_ITEMS = new Set([
@@ -138,33 +171,72 @@ function serializeSource(objects: AIEvent["sourceObjects"]): string[] {
   );
 }
 
-/** Кому достаётся предмет при "take": первый участник, который его НЕ теряет. */
-function resolveItemRecipient(beat: BattleBeat): string | undefined {
-  if (beat.itemAction === "give") return beat.itemOwner;
-  if (beat.itemAction === "take") {
-    return (beat.participants ?? []).find((p) => p !== beat.itemOwner) ?? beat.itemOwner;
+/**
+ * Кто теряет и кто получает предмет.
+ * holders: resolved itemNid → текущий держатель (по предыдущим выдачам).
+ * Для take держатель важнее трактовки itemOwner: модель одинаково часто
+ * пишет туда и жертву, и грабителя.
+ */
+function resolveTransfer(
+  beat: BattleBeat,
+  itemNid: string,
+  holders: Map<string, string>,
+): { from?: string; to?: string } {
+  const participants = (beat.participants ?? []).filter(Boolean);
+
+  if (beat.itemAction === "give") {
+    const to = beat.itemOwner || participants[0];
+    return to ? { to } : {};
   }
-  return undefined;
+
+  if (beat.itemAction === "take") {
+    const holder = holders.get(itemNid);
+    if (holder) {
+      const ownerIsTaker = !!beat.itemOwner &&
+        beat.itemOwner !== holder &&
+        participants.includes(beat.itemOwner);
+      const to = ownerIsTaker
+        ? beat.itemOwner
+        : participants.find((p) => p !== holder);
+      return { from: holder, to };
+    }
+    // Предыдущей выдачи не было — доверяем схеме: itemOwner теряет предмет.
+    const from = beat.itemOwner;
+    const to = participants.find((p) => p !== from);
+    return { from, to };
+  }
+
+  return {};
 }
 
-function beatTiming(beat: BattleBeat): { trigger: Event["trigger"]; condition: string } | null {
-  switch (beat.when) {
+/** Куда ставим бит: интро / финал главы / ход / смерть врага. */
+type BeatPlacement =
+  | { kind: "intro" }
+  | { kind: "finale" }
+  | { kind: "turn"; turn: number }
+  | { kind: "enemy_death" };
+
+function placementOf(beat: BattleBeat): BeatPlacement {
+  // "battle_end" принимаем как явный синоним финала (старые/ручные идеи).
+  const when = String(beat.when ?? "after_combat");
+  switch (when) {
     case "battle_start":
-      return null;
+      return { kind: "intro" };
     case "turn":
-      return { trigger: "turn_change", condition: `game.turncount >= ${Math.max(1, beat.turn ?? 2)}` };
+      return { kind: "turn", turn: Math.max(1, beat.turn ?? 2) };
     case "enemy_death":
-      return { trigger: "unit_death", condition: "unit.team == 'enemy'" };
+      return { kind: "enemy_death" };
+    case "battle_end":
     case "after_combat":
     default:
-      return { trigger: "combat_end", condition: "True" };
+      return { kind: "finale" };
   }
 }
 
 function buildBeatSource(
   beat: BattleBeat,
   conversation: BeatConversation | undefined,
-  resolvedItemNid: string | undefined
+  transferCommands: string[],
 ): string[] {
   const objects: AIEvent["sourceObjects"] = [];
   const added = new Set<string>();
@@ -189,16 +261,14 @@ function buildBeatSource(
     objects.push({ command: "speak", args: ["hint", cleanGameText(beat.scene)] });
   }
 
-  const recipient = resolveItemRecipient(beat);
-  if (recipient && resolvedItemNid) {
-    objects.push({ command: "give_item", args: [recipient, resolvedItemNid] });
-  }
+  const source = serializeSource(objects);
+  // Передача предмета — после реплик, до снятия портретов.
+  source.push(...transferCommands);
 
-  for (const name of added) {
-    objects.push({ command: "remove_portrait", args: [name] });
-  }
-
-  return serializeSource(objects);
+  const tail = serializeSource(
+    [...added].map((name) => ({ command: "remove_portrait", args: [name] })),
+  );
+  return [...source, ...tail];
 }
 
 export default async function assembleBattleBeatEvents({
@@ -217,37 +287,108 @@ export default async function assembleBattleBeatEvents({
 
   const introTailCommands: string[] = [];
   const events: Event[] = [];
-  const grantedItems: Record<string, string> = {};
+  /** 🆕 unit → все ниды, выданные ВО ВРЕМЯ боя (список, не один слот). */
+  const grantedItems: Record<string, string[]> = {};
+  /** resolved itemNid → держатель, в порядке битов концепта. */
+  const holders = new Map<string, string>();
+
+  const addGranted = (unit: string, nid: string) => {
+    const list = grantedItems[unit] ?? [];
+    list.push(nid);
+    grantedItems[unit] = list;
+  };
+  const removeGranted = (unit: string, nid: string) => {
+    const list = grantedItems[unit];
+    if (!list) return;
+    const idx = list.indexOf(nid);
+    if (idx >= 0) list.splice(idx, 1);
+    if (list.length === 0) delete grantedItems[unit];
+  };
+
+  // Порядок в массиве battleBeats = порядок исполнения.
+  let finaleIndex = 0;
+  let turnIndex = 0;
+  let deathIndex = 0;
 
   for (const beat of beats) {
     if (!beat?.nid) continue;
 
-    let resolvedItemNid: string | undefined;
-    const recipient = resolveItemRecipient(beat);
-    if (recipient && beat.itemNid) {
-      resolvedItemNid = await resolveItemNid(beat.itemNid);
-      if (beat.itemAction === "give" && beat.itemOwner) {
-        grantedItems[beat.itemOwner] = resolvedItemNid;
+    const placement = placementOf(beat);
+    // Финальные биты играют ПОСЛЕ боя — вооружённость в бою не меняют.
+    const inBattle = placement.kind !== "finale";
+
+    let transferCommands: string[] = [];
+    if (beat.itemNid && (beat.itemAction === "give" || beat.itemAction === "take")) {
+      const resolvedItemNid = await resolveItemNid(beat.itemNid);
+      const transfer = resolveTransfer(beat, resolvedItemNid, holders);
+      const built = await buildItemTransferCommands({
+        action: beat.itemAction,
+        itemNid: resolvedItemNid,
+        from: transfer.from,
+        to: transfer.to,
+      });
+      transferCommands = built.commands;
+      if (built.warning) {
+        try {
+          getCurrentLogger()?.warn("[battle-beats] " + built.warning, {
+            beat: beat.nid, item: resolvedItemNid,
+          });
+        } catch { /* noop */ }
+      }
+
+      // Держатель предмета отслеживается всегда (в т.ч. в финале).
+      if (beat.itemAction === "give" && transfer.to) {
+        holders.set(resolvedItemNid, transfer.to);
+      } else if (beat.itemAction === "take") {
+        if (transfer.to) holders.set(resolvedItemNid, transfer.to);
+        else if (transfer.from) holders.delete(resolvedItemNid);
+      }
+
+      // А вот страховку безоружного старта кормим ТОЛЬКО внутрибоевыми.
+      if (inBattle) {
+        if (beat.itemAction === "give" && transfer.to) {
+          addGranted(transfer.to, resolvedItemNid);
+        } else if (beat.itemAction === "take") {
+          if (transfer.from) removeGranted(transfer.from, resolvedItemNid);
+          if (transfer.to) addGranted(transfer.to, resolvedItemNid);
+        }
       }
     }
 
-    const source = buildBeatSource(beat, conversations[beat.nid], resolvedItemNid);
+    const source = buildBeatSource(beat, conversations[beat.nid], transferCommands);
     if (source.length === 0) continue;
 
-    const timing = beatTiming(beat);
-    if (timing === null) {
+    if (placement.kind === "intro") {
       introTailCommands.push(...source);
       continue;
     }
 
+    let trigger: Event["trigger"];
+    let condition: string;
+    let priority: number;
+
+    if (placement.kind === "finale") {
+      trigger = "level_end";
+      condition = "True";
+      priority = FINALE_PRIORITY_BASE + finaleIndex++;
+    } else if (placement.kind === "turn") {
+      trigger = "turn_change";
+      condition = `game.turncount >= ${placement.turn}`;
+      priority = MID_BATTLE_PRIORITY_BASE + turnIndex++;
+    } else {
+      trigger = "unit_death";
+      condition = "unit.team == 'enemy'";
+      priority = MID_BATTLE_PRIORITY_BASE + deathIndex++;
+    }
+
     events.push({
       name: `Beat_${beat.nid}`,
-      trigger: timing.trigger,
+      trigger,
       level_nid: chapterNumber.toString(),
-      condition: timing.condition,
+      condition,
       commands: [],
       only_once: true,
-      priority: 20,
+      priority,
       _source: source,
     });
   }
@@ -258,7 +399,12 @@ export default async function assembleBattleBeatEvents({
       total: beats.length,
       introTail: introTailCommands.length,
       events: events.length,
+      finaleBeats: finaleIndex,
+      turnBeats: turnIndex,
+      enemyDeathBeats: deathIndex,
+      order: events.map((e) => `${e.name}@${e.trigger}:p${e.priority}`),
       grantedItems,
+      holders: Object.fromEntries(holders),
     });
   } catch { /* noop */ }
 

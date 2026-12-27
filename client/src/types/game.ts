@@ -12,6 +12,14 @@ export interface PortraitMetadata {
   gender: string;
   age: string;
   hairColor: string;
+  /**
+   * 🆕 Стрижка/причёска ОТДЕЛЬНО от цвета: 2–6 слов ('short cropped',
+   * 'long braided', 'topknot', 'shoulder-length mane'). 'bald' — голая голова,
+   * 'covered' — полностью под головным убором. Пишется vision Fill JSON,
+   * бэкапиллом метаданных и Save & assign (из appearanceDossier.hair).
+   * Legacy-записи поля не имеют — отсутствие = «неизвестно».
+   */
+  hairstyle?: string;
   eyeColor: string;
   vibe: string;
   clothing: string;
@@ -24,9 +32,71 @@ export interface PortraitMetadata {
   species?: string;
   skinColor?: string;
   distinctiveFeatures?: string;
+  facialExpression?: string;
   blinkingOffset: [number, number];
   smilingOffset: [number, number];
   staticPortrait?: boolean;
+}
+
+// ============================================================================
+// 🆕 Portrait fit: процент соответствия портрета описанию персонажа.
+// Сервер: server/ai/portrait-match.ts + роуты /portrait-match.
+// ============================================================================
+export interface PortraitMatchRecord {
+  unitNid: string;
+  portraitNid: string;
+  /** 0..100 */
+  score: number;
+  reasons: string[];
+  verdict?: string;
+  source: "llm" | "heuristic";
+  scoredAt: string;
+  inputHash: string;
+}
+
+export interface PortraitMatchCandidate {
+  portrait: PortraitMetadata;
+  score: number;
+  reasons: string[];
+  verdict?: string;
+  source: "llm" | "heuristic";
+  prefilterScore: number;
+  usedByOther: boolean;
+  isCurrent: boolean;
+}
+
+export interface PortraitMatchResponse {
+  success: boolean;
+  unitNid?: string;
+  currentPortraitNid?: string;
+  candidates?: PortraitMatchCandidate[];
+  recordedCurrent?: boolean;
+  error?: string;
+}
+
+export interface PortraitMatchListResponse {
+  success: boolean;
+  matches: Record<string, PortraitMatchRecord>;
+  updatedAt?: string;
+  error?: string;
+}
+
+export interface PortraitMatchRecordResponse {
+  success: boolean;
+  record?: PortraitMatchRecord;
+  error?: string;
+}
+
+/** 🆕 Ответ массового скоринга персонажей главы / всего ростера. */
+export interface PortraitMatchScoreChapterResponse {
+  success: boolean;
+  scored?: number;
+  skipped?: number;
+  llm?: boolean;
+  average?: number;
+  total?: number;
+  matches?: Record<string, PortraitMatchRecord>;
+  error?: string;
 }
 
 export interface CharacterIdea {

@@ -281,7 +281,11 @@ function servePng(
     return new Response(null, { status: 304 });
   }
   console.log(`[get-portrait] ✓ Serving: ${logLabel} (${responseBytes.length} bytes)`);
-  return new Response(responseBytes, {
+  // 🆕 TS 5.7+: imagescript encode() возвращает Uint8Array<ArrayBufferLike>,
+  // а BodyInit нового DOM-либа требует буфер строго типа ArrayBuffer.
+  // Копия в свежий ArrayBuffer-backed массив удовлетворяет оба мира
+  // (портреты — единицы КБ, накладные расходы пренебрежимы).
+  return new Response(new Uint8Array(responseBytes), {
     headers: {
       "Content-Type": "image/png",
       "Cache-Control": "no-cache, must-revalidate, max-age=0",
@@ -319,7 +323,9 @@ async function handleClassPortrait(
   }
   try {
     const fileBytes = await Deno.readFile(found.path);
-    let responseBytes = fileBytes;
+    // 🆕 Явная аннотация Uint8Array (= Uint8Array<ArrayBufferLike> в TS 5.7+):
+    // ниже переменная может получить и результат imagescript encode().
+    let responseBytes: Uint8Array = fileBytes;
     try {
       const dims = readPngDimensions(fileBytes);
       const x = found.icon_index[0] * CLASS_ICON_WIDTH;

@@ -1,30 +1,28 @@
 // ============================================================================
-// 🆕 BACKFILL METADATA v3: новые поля JSON для УЖЕ СОЗДАННЫХ портретов и
-// персонажей + 🆕 канонизация species (убирает дубли orc/Ork/Ork (Warboss)).
+// 🆕 BACKFILL METADATA v4: добор полей, ВЫВОДИМЫХ ИЗ ТЕКСТА, + канонизация species.
 //
-// 1) БИБЛИОТЕКА (all-portrait-options + runtime-оверлей):
-//    • species отсутствует        → детерминированно "human";
-//    • species НЕ канонический    → canonicalSpecies ("Ork (Warboss)" → "orc");
-//    • facialExpression / skinColor / не-человеческий species — пакетными LLM-вызовами
-//      ИЗ СУЩЕСТВУЮЩЕГО ОПИСАНИЯ портрета (vibe / clothing / traits / headgear…),
-//      temperature 0.2, chunks по 20 имён;
-//    • запись: runtime-оверлей (upsertPortraitInLibrary) + checkpoint + пересчёт
-//      детерминированного эмбеддинга (текст вектора меняется только там, где
-//      дописались/изменились строки; species="human" строку не добавляет).
-//    Прогресс — маркер data/portrait-checkpoints/portrait-metadata-backfill.json:
-//    🆕 версия 3 = повторный прогон также канонизирует species у уже обработанных.
+// ⚠️ hairstyle НАМЕРЕННО НЕ добирается текстовым LLM: в библиотечном описании
+//    есть только цвет волос ("hair: blue"), стрижки там нет — модель вернёт ""
+//    или выдумает "covered" из банданы. Это мусор для скоринга/эмбеддинга.
+//    Реальные источники hairstyle: vision Fill JSON (смотрит на PNG),
+//    Save & assign / games-pass из appearanceDossier.hair, ручная правка.
+//    Из текста — только детерминированно bald/covered ИЗ hairColor (не headgear).
 //
-// 2) ИГРЫ (db/games): у персонажей с appearanceDossier новые поля портрета
-//    добираются ДЕТЕРМИНИРОВАННО ИЗ ИХ ОПИСАНИЯ (без LLM):
-//    species ← canonicalSpecies(dossier.race) || "human";
-//    facialExpression ← read из dossier.expression; skinColor ← первый тон dossier.skin.
-//    🆕 существующий не-канонический species тоже сворачивается. insertGame при изменениях.
+// 1) БИБЛИОТЕКА:
+//    • cleanup-проход: снимает ложный hairstyle="covered", если hairColor не
+//      "covered" (LLM угадал его из headgear), и добирает bald/covered из hairColor;
+//    • species отсутствует → "human"; species НЕ канонический → canonicalSpecies;
+//    • facialExpression / skinColor / не-человеческий species — пакетный LLM
+//      ИЗ СУЩЕСТВУЮЩЕГО ОПИСАНИЯ (vibe / clothing / traits / headgear),
+//      temperature 0.2, chunks по 20;
+//    • запись: оверлей + checkpoint + пересчёт эмбеддинга только при изменении текста.
+//    Маркер version 4 (done[]) — повторный прогон не дёргает LLM заново.
 //
-// Запуск:
-//   • автоматически: scheduleMetadataBackfill() из GET /portrait-manager/list
-//     (один раз на процесс, fire-and-forget через 5 сек);
-//   • вручную: POST /portrait-manager/backfill-metadata
-//     или deno task portraits:backfill-metadata.
+// 2) ИГРЫ: детерминированно из appearanceDossier (race→species, read→facialExpression,
+//    первый тон skin→skinColor, 🆕 стилевая часть hair→hairstyle). insertGame при изменениях.
+//
+// Запуск: авто scheduleMetadataBackfill() из GET /portrait-manager/list;
+// вручную POST /portrait-manager/backfill-metadata / deno task portraits:backfill-metadata.
 // ============================================================================
 import { ensureDir } from "@std/fs";
 import { join } from "@std/path";
@@ -46,10 +44,9 @@ import type { PortraitMetadata } from "@/types/portraits/portrait-metadata.ts";
 const PORTRAIT_VECTOR_TYPES: VectorType[] = ["portraits-male", "portraits-female"];
 const SEED_DIR = getPathWithinServer("vector-db/seed-data");
 const MARKER_FILE = getPathWithinServer("data/portrait-checkpoints/portrait-metadata-backfill.json");
-// 🆕 v3: канонизация species у уже обработанных записей.
-const MARKER_VERSION = 3;
+// v4: cleanup ложных "covered" + hairstyle НЕ из текстового LLM.
+const MARKER_VERSION = 4;
 const CHUNK_SIZE = 20;
-
 const HUMAN_SPECIES = /^(human|humankind|mortal|person|man|woman|male|female|none|)$/i;
 
 export interface BackfillSummary {
@@ -60,6 +57,7 @@ export interface BackfillSummary {
   charactersUpdated: number;
   chunks: number;
   remaining: number;
+  hairstyleCleaned: number;
 }
 
 const EMPTY_SUMMARY: BackfillSummary = {
@@ -70,6 +68,7 @@ const EMPTY_SUMMARY: BackfillSummary = {
   charactersUpdated: 0,
   chunks: 0,
   remaining: 0,
+  hairstyleCleaned: 0,
 };
 
 let inFlight = false;
@@ -135,7 +134,26 @@ function cleanPhrase(raw: unknown, limit: number): string {
 }
 
 // ============================================================================
-// Пакетный LLM-вызов: новые поля ИЗ СУЩЕСТВУЮЩЕГО ОПИСАНИЯ
+// 🆕 Детерминированная гигиена hairstyle (БЕЗ LLM):
+//   • снимаем ложный "covered", угаданный из headgear (hairColor не "covered");
+//   • добираем bald/covered ТОЛЬКО из hairColor (это уже факт, не догадка).
+// ============================================================================
+function sanitizeHairstyle(m: PortraitMetadata): boolean {
+  const hc = (m.hairColor || "").toLowerCase();
+  let changed = false;
+  if (m.hairstyle === "covered" && hc !== "covered") {
+    delete m.hairstyle;
+    changed = true;
+  }
+  if (!m.hairstyle && (hc === "bald" || hc === "covered")) {
+    m.hairstyle = hc;
+    changed = true;
+  }
+  return changed;
+}
+
+// ============================================================================
+// Пакетный LLM-вызов: только species / skinColor / facialExpression (БЕЗ hairstyle)
 // ============================================================================
 const BackfillBatchSchema = z.object({
   items: z.array(z.object({
@@ -150,7 +168,7 @@ async function llmBackfillChunk(
   chunk: PortraitMetadata[],
 ): Promise<Map<string, { species: string; skinColor: string; facialExpression: string }>> {
   const list = chunk
-    .map((m, i) => `${i + 1}. NAME: ${m.originalName}\n   DESCRIPTION: ${describeForBackfill(m)}`)
+    .map((m, i) => `${i + 1}. NAME: ${m.originalName}\nDESCRIPTION: ${describeForBackfill(m)}`)
     .join("\n");
 
   const out = await generateStructuredData({
@@ -167,10 +185,8 @@ RULES:
 - skinColor: the concrete skin tone the description or species implies ("green" for orc, "pale" for a noble, "olive"…). If the description gives nothing and the species is human → "" (empty string).
 - facialExpression: ALWAYS a 2-6 word facial read derived from the vibe/features/clothing mood ("stern, unsmiling frown", "faint confident smirk", "calm neutral stare", "wide battle grin"). Brows/mouth/read only — never eye shape.
 - Keep values lowercase English, no sentences.
-
 PORTRAITS:
 ${list}
-
 Return {"items":[…]} with exactly ${chunk.length} entries in the same order.`,
   });
 
@@ -246,6 +262,29 @@ function expressionRead(expr: string): string {
   return read.slice(0, 80);
 }
 
+// 🆕 Разбор строки hair из appearanceDossier («jet black, greasy shoulder-length
+// mane») на цвет и стрижку. Запятая — основной разделитель (формат RANDOM ROLL).
+const HAIR_STYLE_HINT =
+  /\b(braid\w*|plait\w*|topknot|ponytail|mohawk|bobbed|bob|mane|bun|dreadlocks?|cornrows?|cropped|crop|shaved|shaven|slick\w*|matted|wisps?|bristles?|stubble|tangle|queue|knot|ridge|scalp|locks)\b/i;
+
+function hairParts(raw: string): { color: string; style: string } {
+  const s = raw.replace(/\s+/g, " ").trim();
+  if (!s) return { color: "", style: "" };
+  const comma = s.indexOf(",");
+  if (comma > 0 && comma < s.length - 1) {
+    return { color: s.slice(0, comma).trim(), style: s.slice(comma + 1).trim() };
+  }
+  if (/^bald\b/i.test(s)) return { color: "bald", style: "bald" };
+  if (/^(shaved|shaven)\b/i.test(s)) return { color: "shaved", style: s };
+  const m = HAIR_STYLE_HINT.exec(s);
+  if (m && m.index > 0) {
+    const color = s.slice(0, m.index).trim().replace(/[,;]+$/, "");
+    const style = s.slice(m.index).trim();
+    if (color && style) return { color, style };
+  }
+  return { color: s, style: "" };
+}
+
 function backfillGameCharacters(): { games: number; characters: number } {
   let games = 0;
   let characters = 0;
@@ -266,7 +305,6 @@ function backfillGameCharacters(): { games: number; characters: number } {
           pm.species = normSpecies(d.race);
           touched = true;
         } else {
-          // 🆕 сворачиваем не-канонический species ("Ork (Warboss)" → "orc").
           const canon = canonicalSpecies(pm.species);
           if (canon !== pm.species) {
             pm.species = canon;
@@ -284,6 +322,14 @@ function backfillGameCharacters(): { games: number; characters: number } {
           const tone = cleanPhrase(String(d.skin).split(/[,.]/)[0], 60).toLowerCase();
           if (tone) {
             pm.skinColor = tone;
+            touched = true;
+          }
+        }
+        // 🆕 Стрижка из dossier.hair (реальный источник, не догадка из цвета).
+        if (!pm.hairstyle && typeof d.hair === "string") {
+          const parts = hairParts(String(d.hair));
+          if (parts.style) {
+            pm.hairstyle = parts.style.slice(0, 80);
             touched = true;
           }
         }
@@ -312,9 +358,24 @@ export async function runBackfill(): Promise<BackfillSummary> {
   const summary: BackfillSummary = { ...EMPTY_SUMMARY, skipped: false };
   try {
     applyPortraitLibraryOverlay();
-    const done = await readMarker();
 
-    // 🆕 цели: нет species / нет facialExpression / species НЕ канонический.
+    // 🆕 Cleanup-проход (НЕ gated маркером): гигиена hairstyle по всей библиотеке.
+    for (const m of allPortraitOptions) {
+      const next: PortraitMetadata = { ...m };
+      if (sanitizeHairstyle(next)) {
+        upsertPortraitInLibrary(next);
+        await savePortraitMetadataToCheckpoint(`${next.originalName}.png`, next);
+        try {
+          if (await refreshVector(next.originalName, next)) summary.vectorsRefreshed++;
+        } catch (err) {
+          console.warn(`[portrait-backfill] vector refresh failed for "${next.originalName}":`, err instanceof Error ? err.message : String(err));
+        }
+        summary.hairstyleCleaned++;
+      }
+    }
+
+    const done = await readMarker();
+    // Цели: только species / facialExpression / канонизация. hairstyle НЕ цель.
     const targets = allPortraitOptions.filter(
       (m) =>
         (!m.species ||
@@ -341,20 +402,18 @@ export async function runBackfill(): Promise<BackfillSummary> {
         const next: PortraitMetadata = { ...m };
         let changed = false;
 
-        // species: если не указан — человек (детерминированно), иначе подсказка LLM.
         if (!next.species) {
           const fromLlm = llm?.get(m.originalName)?.species;
           next.species = fromLlm && fromLlm !== "human" ? fromLlm : "human";
           changed = true;
         } else {
-          // 🆕 канонизация существующего species.
           const canon = canonicalSpecies(next.species);
           if (canon !== next.species) {
             next.species = canon;
             changed = true;
           }
         }
-        // facialExpression / skinColor: только если поля пустые и LLM дал значение.
+
         if (!next.facialExpression) {
           const fx = llm?.get(m.originalName)?.facialExpression ?? "";
           if (fx) {
@@ -389,11 +448,10 @@ export async function runBackfill(): Promise<BackfillSummary> {
     summary.gamesUpdated = gamesPart.games;
     summary.charactersUpdated = gamesPart.characters;
     summary.remaining = 0;
-
     console.log(
       `[portrait-backfill] done: ${summary.portraitsUpdated} portrait(s) updated, ` +
-        `${summary.vectorsRefreshed} vector(s) refreshed, ${summary.gamesUpdated} game(s) / ` +
-        `${summary.charactersUpdated} character(s) backfilled from dossiers`,
+      `${summary.hairstyleCleaned} hairstyle(s) cleaned, ${summary.vectorsRefreshed} vector(s) refreshed, ` +
+      `${summary.gamesUpdated} game(s) / ${summary.charactersUpdated} character(s) backfilled from dossiers`,
     );
     return summary;
   } finally {
@@ -408,9 +466,9 @@ export function scheduleMetadataBackfill(): void {
   setTimeout(() => {
     runBackfill()
       .then((s) => {
-        if (s.portraitsUpdated || s.charactersUpdated) {
+        if (s.portraitsUpdated || s.charactersUpdated || s.hairstyleCleaned) {
           console.log(
-            `[portrait-backfill] auto-run: ${s.portraitsUpdated} portrait(s), ${s.charactersUpdated} character(s) filled`,
+            `[portrait-backfill] auto-run: ${s.portraitsUpdated} portrait(s), ${s.hairstyleCleaned} hairstyle(s) cleaned, ${s.charactersUpdated} character(s) filled`,
           );
         }
       })

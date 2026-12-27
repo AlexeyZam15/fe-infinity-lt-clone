@@ -1,14 +1,68 @@
 import apiCall from "@/lib/api-call";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Game } from "@/types/game";
+import { Game, Character } from "@/types/game";
+import {
+  DEFAULT_PORTRAIT_THRESHOLD,
+  PORTRAIT_PREP_MAX,
+  runPortraitPrep,
+  unitNidOf,
+} from "@/lib/portrait-auto-pipeline";
 import {
   ChapterPromptPhase,
   GameDetailActions,
   GameDetailDerived,
   GameDetailState,
   LoadingAction,
+  PortraitPrepState,
 } from "./types";
+
+const AUTO_PORTRAITS_KEY = "fe-infinity:chapter-auto-portraits";
+const PORTRAIT_THRESHOLD_KEY = "fe-infinity:chapter-portrait-threshold";
+
+function readBoolPref(key: string, fallback: boolean): boolean {
+  try {
+    const v = localStorage.getItem(key);
+    return v === null ? fallback : v === "1";
+  } catch { return fallback; }
+}
+
+function readNumPref(key: string, fallback: number): number {
+  try {
+    const v = Number(localStorage.getItem(key));
+    return Number.isFinite(v) && v > 0 ? v : fallback;
+  } catch { return fallback; }
+}
+
+/**
+ * 🆕 Скоуп прохода: персонажи только что созданной главы.
+ * Предпочитаем запись из game.characters (там перевод лора и свежий портрет),
+ * fallback — запись из chapter.newCharacters.
+ */
+function collectChapterCharacters(game: Game, chapterNumber?: number): Character[] {
+  const chapter = (game.chapters ?? []).find((c) => c.number === chapterNumber);
+  const nids = new Set<string>();
+  for (const c of chapter?.newCharacters ?? []) {
+    const nid = unitNidOf(c);
+    if (nid) nids.add(nid);
+  }
+  if (chapterNumber !== undefined) {
+    for (const c of game.characters ?? []) {
+      if (c.introducedInChapter === chapterNumber) {
+        const nid = unitNidOf(c);
+        if (nid) nids.add(nid);
+      }
+    }
+  }
+  const roster = new Map((game.characters ?? []).map((c) => [unitNidOf(c), c]));
+  const fromChapter = new Map((chapter?.newCharacters ?? []).map((c) => [unitNidOf(c), c]));
+  const out: Character[] = [];
+  for (const nid of nids) {
+    const c = roster.get(nid) ?? fromChapter.get(nid);
+    if (c) out.push(c);
+  }
+  return out;
+}
 
 export function useGameDetail() {
   const { nid } = useParams<{ nid: string }>();
@@ -48,14 +102,36 @@ export function useGameDetail() {
   const [chapterPromptDraftError, setChapterPromptDraftError] = useState<
     string | null
   >(null);
+
   // По умолчанию линейная глава — без навязанного выбора в конце.
-  // Флаг уходит на сервер в draft / generate / regenerate запросах.
   const [chapterNonlinear, setChapterNonlinear] = useState(false);
-  // Снимок линейности на момент последнего драфта — для подсказки в review
   const [chapterPromptDraftNonlinear, setChapterPromptDraftNonlinear] =
     useState(false);
-  // Фидбек для re-draft
   const [chapterPromptReDraftFeedback, setChapterPromptReDraftFeedback] = useState("");
+
+  // 🆕 Авто-генерация портретов как финальная стадия создания главы.
+  const [chapterAutoPortraits, setChapterAutoPortraits] = useState<boolean>(() =>
+    readBoolPref(AUTO_PORTRAITS_KEY, true)
+  );
+  const [chapterPortraitThreshold, setChapterPortraitThreshold] = useState<number>(() =>
+    readNumPref(PORTRAIT_THRESHOLD_KEY, DEFAULT_PORTRAIT_THRESHOLD)
+  );
+  const [portraitPrep, setPortraitPrep] = useState<PortraitPrepState | null>(null);
+  const [portraitsVersion, setPortraitsVersion] = useState(0);
+
+  const autoPortraitsRef = useRef(false);
+  const prepCancelRef = useRef(false);
+  const prepRunningRef = useRef(false);
+  const portraitThresholdRef = useRef(chapterPortraitThreshold);
+
+  useEffect(() => {
+    portraitThresholdRef.current = chapterPortraitThreshold;
+    try { localStorage.setItem(PORTRAIT_THRESHOLD_KEY, String(chapterPortraitThreshold)); } catch { /* ignore */ }
+  }, [chapterPortraitThreshold]);
+
+  useEffect(() => {
+    try { localStorage.setItem(AUTO_PORTRAITS_KEY, chapterAutoPortraits ? "1" : "0"); } catch { /* ignore */ }
+  }, [chapterAutoPortraits]);
 
   // Initial game fetch
   useEffect(() => {
@@ -105,8 +181,6 @@ export function useGameDetail() {
             return;
           }
 
-          // Вариант B: игра готова когда worldSummary + initialGameIdea заполнены
-          // (даже если chapters.length === 0 — первую главу генерируем отдельно)
           const hasChapters = res.game && res.game.chapters.length > 0;
           const hasWorldBuilt = res.game
             && !!res.game.initialGameIdea
@@ -144,9 +218,113 @@ export function useGameDetail() {
     }
   }, [newGameModalOpen, loading, nid, navigate]);
 
+  /**
+   * 🆕 Финальная стадия: авто-генерация портретов новых персонажей главы.
+   * Глава уже записана сервером; атлас собирается в браузере, поэтому проход
+   * идёт здесь, под тем же модалом. Ошибка одного портрета не роняет главу.
+   */
+  const startPortraitPrep = useCallback(async (game: Game) => {
+    if (prepRunningRef.current) return;
+    prepRunningRef.current = true;
+    prepCancelRef.current = false;
+
+    const threshold = portraitThresholdRef.current;
+    const lastChapter = game.chapters[game.chapters.length - 1];
+    const chapterNumber = lastChapter?.number;
+    const scope = collectChapterCharacters(game, chapterNumber);
+    const prologue = game.chapters.length === 1;
+
+    setLoadingAction("portraits");
+    setPortraitPrep({
+      threshold,
+      prologue,
+      total: 0,
+      done: 0,
+      stage: "score",
+      message: "Checking portrait fit for the new characters…",
+      results: [],
+      finished: false,
+      cancelled: false,
+      skipped: 0,
+    });
+
+    try {
+      const outcome = await runPortraitPrep({
+        gameNid: game.nid,
+        directory: game.directory,
+        characters: scope,
+        chapterNumber,
+        threshold,
+        maxCharacters: PORTRAIT_PREP_MAX,
+        shouldCancel: () => prepCancelRef.current,
+        onProgress: (p) =>
+          setPortraitPrep((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  total: p.total,
+                  done: p.done,
+                  current: p.current,
+                  stage: p.stage,
+                  message: p.message,
+                  results: p.results,
+                }
+              : prev
+          ),
+      });
+
+      // Ростер за модалкой должен увидеть новые portrait_nid и проценты.
+      setPortraitsVersion((v) => v + 1);
+      if (nid) {
+        try {
+          const fresh = await apiCall<{ success: boolean; game?: Game }>(`games/${nid}`);
+          if (fresh.success && fresh.game) setData(fresh);
+        } catch { /* не фатально */ }
+      }
+
+      if (outcome.targets === 0) {
+        setPortraitPrep(null);
+        setGeneratingChapterModalOpen(false);
+      } else {
+        const tail = outcome.deferred > 0
+          ? ` ${outcome.deferred} more left for the next pass (limit ${PORTRAIT_PREP_MAX}).`
+          : "";
+        setPortraitPrep((prev) =>
+          prev
+            ? {
+                ...prev,
+                finished: true,
+                cancelled: outcome.cancelled,
+                skipped: outcome.skipped,
+                current: undefined,
+                stage: "done",
+                total: outcome.results.length,
+                done: outcome.results.length,
+                message: (outcome.cancelled
+                  ? "Portrait generation stopped."
+                  : "Portrait generation finished.") + tail,
+              }
+            : prev
+        );
+      }
+    } catch (err) {
+      setPortraitPrep((prev) =>
+        prev
+          ? {
+              ...prev,
+              finished: true,
+              stage: "error",
+              message: err instanceof Error ? err.message : String(err),
+            }
+          : prev
+      );
+    } finally {
+      prepRunningRef.current = false;
+      setLoadingAction(null);
+    }
+  }, [nid]);
+
   // Poll for generate next chapter / regenerate completion.
-  // Дополнительно поллим /generation-progress: серверная ошибка сразу
-  // показывается (модалка остаётся открытой с текстом ошибки), есть таймаут.
   useEffect(() => {
     if (
       (loadingAction === "generate" || loadingAction === "regenerate") &&
@@ -157,7 +335,9 @@ export function useGameDetail() {
       const maxAttempts = 400; // ~20 минут при интервале 3с
 
       const stopWithError = (message: string) => {
+        autoPortraitsRef.current = false;
         setGenerationError(message);
+        setPortraitPrep(null);
         setLoadingAction(null);
         setOldChapterCount(null);
         clearInterval(pollId);
@@ -195,10 +375,16 @@ export function useGameDetail() {
           if (res.success && res.game) {
             setData(res);
             if (res.game.chapters.length > oldChapterCount) {
-              setLoadingAction(null);
-              setOldChapterCount(null);
-              setGeneratingChapterModalOpen(false);
               clearInterval(pollId);
+              setOldChapterCount(null);
+              // 🆕 Галка включена → не закрываем модал, а идём в стадию портретов.
+              if (autoPortraitsRef.current) {
+                autoPortraitsRef.current = false;
+                void startPortraitPrep(res.game);
+              } else {
+                setLoadingAction(null);
+                setGeneratingChapterModalOpen(false);
+              }
               return;
             }
           }
@@ -218,15 +404,8 @@ export function useGameDetail() {
       }, 3000);
       return () => clearInterval(pollId);
     }
-  }, [loadingAction, oldChapterCount, nid]);
+  }, [loadingAction, oldChapterCount, nid, startPortraitPrep]);
 
-  /**
-   * Какой blueprint уходит в полную генерацию:
-   * - review и перевод не тронут → английский оригинал (канон);
-   * - review и текст отредактирован → отредактированный текст (любой язык);
-   * - input → наш собственный концепт (или undefined, если пусто).
-   *   На практике из input генерация не запускается — сначала обязательный драфт.
-   */
   const resolveChapterBlueprint = useCallback((): string | undefined => {
     const text = chapterPrompt.trim();
     if (chapterPromptPhase === "review" && chapterPromptOriginal) {
@@ -253,11 +432,6 @@ export function useGameDetail() {
     }
   }, [data]);
 
-  // Обязательный структурный AI-черновик концепта главы.
-  // Вызывается: кнопкой Generate из фазы input (с нашим опциональным концептом),
-  // кнопкой Re-draft из review (с фидбеком), а также guard'ами confirm-хендлеров,
-  // если полная генерация запрошена без готового драфта.
-  // Английский оригинал хранится отдельно как канонический blueprint.
   const handleDraftChapterConcept = useCallback(async (
     feedback?: string,
     modeOverride?: "next" | "regenerate",
@@ -265,12 +439,11 @@ export function useGameDetail() {
     if (!data?.game || !nid) return;
     const mode = modeOverride ?? chapterPromptDialogMode;
     const userConcept = chapterPrompt.trim();
-    // Свой концепт запоминаем только на фазе input: при re-draft из review
-    // chapterPrompt содержит текст драфта, и затирать им пользовательский ввод
-    // нельзя — иначе "Back" вернёт драфт вместо исходного концепта.
+
     if (chapterPromptPhase === "input") {
       setChapterPromptUserConcept(userConcept);
     }
+
     setChapterPromptDraftError(null);
     setChapterPromptDrafting(true);
     try {
@@ -315,16 +488,18 @@ export function useGameDetail() {
   const handleConfirmNextChapter = useCallback(async () => {
     setConfirmNextChapterOpen(false);
     if (!data?.game || !nid) return;
-    // В любом случае сначала структурный AI-драфт: полная генерация
-    // разрешена только из фазы review (blueprint уже существует).
+
     if (chapterPromptPhase !== "review") {
       setChapterPromptDialogMode("next");
       setChapterPromptDialogOpen(true);
       await handleDraftChapterConcept(undefined, "next");
       return;
     }
+
     setChapterPromptDialogOpen(false);
     setGenerationError(null);
+    setPortraitPrep(null);
+    autoPortraitsRef.current = chapterAutoPortraits;
     setOldChapterCount(data.game.chapters.length);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("generate");
@@ -345,28 +520,33 @@ export function useGameDetail() {
         },
       });
       if (!response.success) {
+        autoPortraitsRef.current = false;
         setGenerationError(response.error || "Failed to generate next chapter");
         setLoadingAction(null);
         return;
       }
     } catch (err) {
+      autoPortraitsRef.current = false;
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept, chapterNonlinear]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept, chapterNonlinear, chapterAutoPortraits]);
 
   const handleConfirmRegenerate = useCallback(async () => {
     setConfirmRegenerateOpen(false);
     if (!data?.game || !nid) return;
-    // В любом случае сначала структурный AI-драфт (см. handleConfirmNextChapter).
+
     if (chapterPromptPhase !== "review") {
       setChapterPromptDialogMode("regenerate");
       setChapterPromptDialogOpen(true);
       await handleDraftChapterConcept(undefined, "regenerate");
       return;
     }
+
     setChapterPromptDialogOpen(false);
     setGenerationError(null);
+    setPortraitPrep(null);
+    autoPortraitsRef.current = chapterAutoPortraits;
     setOldChapterCount(data.game.chapters.length - 1);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("regenerate");
@@ -383,21 +563,17 @@ export function useGameDetail() {
         },
       });
     } catch (err) {
+      autoPortraitsRef.current = false;
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept, chapterNonlinear]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterPromptPhase, handleDraftChapterConcept, chapterNonlinear, chapterAutoPortraits]);
 
-  /**
-   * Повторный запуск после ошибки. Всегда через generate-next-chapter:
-   * если это был regenerate, сервер уже удалил старую главу до падения,
-   * и pending-кэш содержит именно её номер — генерация продолжится с неё.
-   * Структурная идея главы в этом случае уже существует (в состоянии клиента
-   * или в pending-кэше сервера), поэтому повторный драфт не нужен.
-   */
   const handleRetryGeneration = useCallback(async () => {
     if (!data?.game || !nid) return;
     setGenerationError(null);
+    setPortraitPrep(null);
+    autoPortraitsRef.current = chapterAutoPortraits;
     setOldChapterCount(data.game.chapters.length);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("generate");
@@ -418,14 +594,16 @@ export function useGameDetail() {
         },
       });
       if (!response.success) {
+        autoPortraitsRef.current = false;
         setGenerationError(response.error || "Failed to restart chapter generation");
         setLoadingAction(null);
       }
     } catch (err) {
+      autoPortraitsRef.current = false;
       setGenerationError(err instanceof Error ? err.message : String(err));
       setLoadingAction(null);
     }
-  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterNonlinear]);
+  }, [data, nid, selectedLanguage, resolveChapterBlueprint, chapterNonlinear, chapterAutoPortraits]);
 
   const handleGenerateNextChapter = useCallback(() => {
     if (!data?.game) return;
@@ -435,6 +613,8 @@ export function useGameDetail() {
   const handleTestGeneration = useCallback(async () => {
     if (!data?.game || !nid) return;
     setGenerationError(null);
+    setPortraitPrep(null);
+    autoPortraitsRef.current = false;
     setOldChapterCount(data.game.chapters.length);
     setGeneratingChapterModalOpen(true);
     setLoadingAction("test");
@@ -509,8 +689,26 @@ export function useGameDetail() {
   }, []);
 
   const handleCloseGenerationError = useCallback(() => {
+    autoPortraitsRef.current = false;
     setGenerationError(null);
+    setPortraitPrep(null);
     setGeneratingChapterModalOpen(false);
+  }, []);
+
+  // 🆕 Останов после текущего портрета: уже начатая генерация доедет до assign.
+  const handleSkipPortraitPrep = useCallback(() => {
+    if (!prepRunningRef.current) return;
+    prepCancelRef.current = true;
+    setPortraitPrep((prev) =>
+      prev ? { ...prev, message: "Stopping after the current portrait…" } : prev
+    );
+  }, []);
+
+  const handleClosePortraitPrep = useCallback(() => {
+    prepCancelRef.current = true;
+    setPortraitPrep(null);
+    setGeneratingChapterModalOpen(false);
+    setPortraitsVersion((v) => v + 1);
   }, []);
 
   const handleAutoRepair = useCallback(async () => {
@@ -549,8 +747,8 @@ export function useGameDetail() {
         (isNetworkError
           ? "Could not reach the server. Make sure it is running on http://localhost:8000."
           : "Auto-repair request failed.") +
-          "\n" +
-          details
+        "\n" +
+        details
       );
     } finally {
       setLoadingAction(null);
@@ -579,8 +777,6 @@ export function useGameDetail() {
           },
         });
         if (result.success) {
-          // 🆕 Перезапрашиваем игру, чтобы карточки персонажей сразу показали
-          // перевод лора (characterIdea_translated) без перезагрузки страницы.
           if (nid) {
             try {
               const fresh = await apiCall<{
@@ -596,15 +792,23 @@ export function useGameDetail() {
             }
           }
           alert(
-            `Translation completed successfully!\n${result.message}\nTotal translated: ${result.translatedCount} strings\n- UI strings: ${result.translatedCount - (result.eventsTranslated || 0)}\n- Event strings: ${result.eventsTranslated || 0}\n- Character profiles: ${result.charactersTranslated || 0}\nRestart the game to see changes.`
+            `Translation completed successfully!
+${result.message}
+Total translated: ${result.translatedCount} strings
+- UI strings: ${result.translatedCount - (result.eventsTranslated || 0)}
+- Event strings: ${result.eventsTranslated || 0}
+- Character profiles: ${result.charactersTranslated || 0}
+Restart the game to see changes.`
           );
         } else {
-          alert(`Translation failed:\n${result.message}`);
+          alert(`Translation failed:
+${result.message}`);
         }
       } catch (error) {
         console.error("Error during translation:", error);
         const details = error instanceof Error ? error.message : String(error);
-        alert(`Translation request failed:\n${details}`);
+        alert(`Translation request failed:
+${details}`);
       } finally {
         setLoadingAction(null);
       }
@@ -635,9 +839,6 @@ export function useGameDetail() {
     }
   }, [data, nid]);
 
-  // Открыть диалог на фазе "input" — наш опциональный концепт.
-  // Авто-запроса к AI при открытии нет: структурный драфт запускается
-  // кнопкой Generate (обязательный шаг перед полной генерацией).
   const handleOpenChapterPromptDialog = useCallback(
     (mode: "next" | "regenerate") => {
       setChapterPromptDialogMode(mode);
@@ -649,7 +850,6 @@ export function useGameDetail() {
       setChapterPromptDraftError(null);
       setChapterPromptDrafting(false);
       setChapterPromptReDraftFeedback("");
-      // Каждая новая глава по умолчанию линейная
       setChapterNonlinear(false);
       setChapterPromptDraftNonlinear(false);
       setChapterPromptDialogOpen(true);
@@ -657,7 +857,6 @@ export function useGameDetail() {
     []
   );
 
-  // Возврат из review к вводу своего концепта
   const handleBackToConceptInput = useCallback(() => {
     setChapterPromptPhase("input");
     setChapterPrompt(chapterPromptUserConcept);
@@ -696,6 +895,10 @@ export function useGameDetail() {
     chapterNonlinear,
     chapterPromptDraftNonlinear,
     chapterPromptReDraftFeedback,
+    chapterAutoPortraits,
+    chapterPortraitThreshold,
+    portraitPrep,
+    portraitsVersion,
   };
 
   const actions: GameDetailActions = {
@@ -725,6 +928,8 @@ export function useGameDetail() {
     setChapterNonlinear,
     setChapterPromptDraftNonlinear,
     setChapterPromptReDraftFeedback,
+    setChapterAutoPortraits,
+    setChapterPortraitThreshold,
     handlePlay,
     handleConfirmNextChapter,
     handleConfirmRegenerate,
@@ -742,6 +947,8 @@ export function useGameDetail() {
     handleOpenChapterPromptDialog,
     handleDraftChapterConcept,
     handleBackToConceptInput,
+    handleSkipPortraitPrep,
+    handleClosePortraitPrep,
   };
 
   const derived: GameDetailDerived = {
